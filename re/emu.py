@@ -181,6 +181,7 @@ CLK = {'ms': 0, 'step': float(os.environ.get('TIME_STEP', '1'))}
 TIMERS = []
 TID = [1]
 FB = {'w': 320, 'h': 200, 'bpp': 8, 'frames': []}
+LASTLOCK = [0]                 # last surface the demo locked (its framebuffer)
 FILES = {}
 NEXTFH = [0x100]
 COM = {}                   # object address -> tag ('dd' | 'surf' | 'clip')
@@ -475,8 +476,11 @@ def api(uc, addr, size, _):
                 log('  GetAttachedSurface ->', hex(so))
             elif idx == 22:               # GetSurfaceDesc(desc)
                 fill_desc(a[1], ds)
-            elif idx == 25:               # Lock(rect, desc, flags, h)
+            elif idx == 25:               # Lock(rect, desc, flags, h) -> surface memory
                 fill_desc(a[2], ds)
+                LASTLOCK[0] = this
+            elif idx == 26:               # Unlock: the demo has finished drawing the frame
+                got_frame(ds, 'unlock')
             elif idx in (5, 7):           # Blt / BltFast
                 got_frame(S.get(a[2], ds) if idx == 7 else ds, 'blt')
             elif idx == 11:               # Flip
@@ -539,6 +543,13 @@ def api(uc, addr, size, _):
         return
     if name in ('GetMenu', 'GetSubMenu', 'CreatePopupMenu', 'CreateMenu'):
         ret(1 if name != 'GetSubMenu' else 2, 0x00090009)
+        return
+    if name == 'BitBlt':
+        # the demo is windowed (DDSCL_NORMAL): it writes into the locked surface and then
+        # blits it to the window DC with GDI, so the locked surface is the frame
+        if LASTLOCK[0] and S.get(LASTLOCK[0], {}).get('w'):
+            got_frame(S[LASTLOCK[0]], 'bitblt')
+        ret(9, 1)
         return
     if name == 'GetDC':
         ret(1, 0x00020002)

@@ -34,7 +34,8 @@ class Model:
     def __init__(self):
         self.F = [0] + [1] * NCHAR
         self.C = [NCHAR - i for i in range(NCHAR)] + [0]
-        self.Z = [0] * (NCHAR + 2)
+        # 0x869b48: Z[j] = j-1 at start (probe dump), a link in the frequency order
+        self.Z = [max(j - 1, 0) for j in range(NCHAR + 2)]
 
     def update(self, i):
         F, C, Z = self.F, self.C, self.Z
@@ -57,7 +58,7 @@ class Model:
                 k -= 1
             return
         # 0x40146c: swap symbol i with j so the arrays stay sorted by frequency
-        a = Z[i]
+        a = Z[i]                       # 0x40146c: swap the two symbols in the order
         b = Z[j]
         Z[j] = a
         Z[i] = b

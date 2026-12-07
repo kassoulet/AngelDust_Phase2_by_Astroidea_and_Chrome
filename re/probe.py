@@ -85,7 +85,11 @@ def hook(uc, addr, size, ud):
         n[0] += 1
         emit({'ev': 'sym', 'n': n[0], 'sym': E.R(UC_X86_REG_EAX),
               'low': E.rd(0x415fa0), 'high': E.rd(0x415fa4),
-              'val': E.rd(0x415fa8), 'pos': E.rd(0x87645c)})
+              'val': E.rd(0x415fa8), 'pos': E.rd(0x87645c),
+              'mask': E.rd(0x415f9c), 'buf': E.rd(0x876454),
+              'F': [E.rd(0x869170 + 4 * i) for i in range(316)],
+              'C': [E.rd(0x86965c + 4 * i) for i in range(316)],
+              'Z': [E.rd(0x869b48 + 4 * i) for i in range(316)]})
         if n[0] >= arg:
             done[0] = True
             uc.emu_stop()
@@ -123,8 +127,24 @@ mu = E.mu
 E.W(UC_X86_REG_ESP, E.STACK - 0x100)
 mu.mem_write(E.STACK - 0x100, struct.pack('<I', E.STUB + E.imports.index(
     next(i for i in E.imports if i[0] == 'ExitProcess')) * 16))
-lo = 0x401329 if mode in ('syms', 'init', 'pos', 'match') else D
+lo = 0x401329 if mode in ('syms', 'init', 'pos', 'match', 'ring') else D
 mu.hook_add(UC_HOOK_CODE, hook, begin=lo, end=0x4018a0)
+if mode == 'ring':
+    from unicorn import UC_HOOK_MEM_WRITE, UC_HOOK_MEM_READ
+    seen = [0]
+
+    def mem_hook(uc, access, address, size, value, ud):
+        if E.R(UC_X86_REG_EIP) == 0x4017eb:
+            return
+        if seen[0] < 24:
+            seen[0] += 1
+            print('MEM', 'W' if access == 17 else ('R' if access == 16 else access),
+                  hex(address), 'val', hex(value), 'eip', hex(E.R(UC_X86_REG_EIP)),
+                  'edx', hex(E.R(UC_X86_REG_EDX)), 'edi', hex(E.R(UC_X86_REG_EDI)),
+                  'eax', hex(E.R(UC_X86_REG_EAX)), flush=True)
+    mu.hook_add(UC_HOOK_MEM_WRITE | UC_HOOK_MEM_READ, mem_hook,
+                begin=0x87b0db, end=0x87b0db + 0xfff)
+    E.LOG = False
 print('probe: mode', mode, 'budget', budget, flush=True)
 E.LOG = mode in ('entry', 'blocks')
 try:
