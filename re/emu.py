@@ -171,6 +171,9 @@ def ret(nargs, v=0):
     W(UC_X86_REG_ESP, sp + 4 + nargs * 4)
 
 
+LOGAFTER = os.environ.get('LOGAFTER') == '1'
+
+
 def log(*a):
     if LOG:
         print(*a, flush=True)
@@ -543,6 +546,18 @@ def api(uc, addr, size, _):
         return
     if name in ('GetMenu', 'GetSubMenu', 'CreatePopupMenu', 'CreateMenu'):
         ret(1 if name != 'GetSubMenu' else 2, 0x00090009)
+        return
+    if name == 'CreateDIBitmap':
+        # CreateDIBitmap(hdc, pbmih, fdwInit, lpbInit, lpbmi, fuUsage): the demo hands the
+        # presented frame as the initial bits, so that buffer is the frame
+        bmi = a[1]
+        if bmi and a[3]:
+            w = rd(bmi + 4)
+            h = rd(bmi + 8)
+            bits = rd(bmi + 14, 2)
+            if bits == 8 and 0 < w <= 640 and 0 < h <= 480:
+                got_frame({'w': w, 'h': h, 'bpp': 8, 'pitch': w, 'buf': a[3]}, 'dib')
+        ret(6, 0x2000 + (COUNT['CreateDIBitmap'] & 0xfff))
         return
     if name == 'BitBlt':
         # the demo is windowed (DDSCL_NORMAL): it writes into the locked surface and then

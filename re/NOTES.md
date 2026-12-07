@@ -179,3 +179,55 @@ harness does not capture yet. So there are still no goldens.
 
 The JS port of the decoder (`web/js/data/ovl.js`) and the site shell were not started:
 the decoder is not exact yet, so a JS port would only carry over an unresolved bug.
+
+## Session 3 (2026-12-07)
+
+Goal: make the decoder exact, capture frames, port to JS, site shell.
+
+### Decoder: exact for five symbols, then the arithmetic state diverges
+
+`probe.py syms` now records, per symbol, `low`, `high`, `value`, byte position, the bit
+mask (0x415f9c), the bit buffer, and the full F/C/Z arrays (0x869170 / 0x86965c /
+0x869b48).  Comparing `lzdec.py` against that (`re/lzcmp.py`):
+
+| symbol | original (search index) | model |
+|---|---|---|
+| 1 | 129 (lit 0x80) | same, state identical |
+| 2 | 35 (lit 0x22) | same |
+| 3 | 314 (match len 60, dist 2) | same, including the distance code |
+| 4 | 3 (lit 0x02) | same |
+| 5 | 1 (lit 0x00) | same |
+| 6 | 1 (lit 0x00) | model decodes 53 - arithmetic state already differs |
+
+The F/C/Z arrays after every update through symbol 6 are **identical** to the
+original's, so the model and both init tables are right; what differs is the arithmetic
+state after symbol 5 (model `(27392, 127488, 127315, pos 12)`, original
+`(20480, 108544, 108542, pos 13)` - one more byte consumed).  A brute force over all
+`(C[a], C[b])` interval pairs with the original's bit stream never reproduces the
+original's post-state, so the remaining difference is either the number of bits the
+normalization loop consumes or the interval arithmetic of that one symbol.  Not solved.
+
+Ring/bit mapping is settled (from UC_HOOK_MEM_WRITE/READ on 0x87b0db..): literals are
+written at `0x87b0db + rpos` with `rpos` incremented first, and a match reads
+`0x87b0dc + ((start + k) & 0xfff)` with `start = rpos - distance_code - 1`; the initial
+fill is `1 .. 0xfc4 = 0x20`.  That reproduces the demo's first match (`80 22` x30) and
+62 of block 0's 131072 bytes.
+
+### Frames: the demo runs, the captures are blank
+
+`emu.py` now presents every frame at `IDirectDrawSurface::Unlock` (and GDI `BitBlt` /
+`CreateDIBitmap`).  With that, the harness runs the demo properly: chunked runs of 250 M
+instructions advance 0.4 -> 6.7 s of virtual time and capture 2115 "frames", with
+`timeGetTime` and `FMUSIC_GetOrder/GetRow` being called ~700/45 times per chunk, i.e. the
+demo is in its music-driven frame loop.
+
+But every captured buffer is **all zeros** (`re/gold.py`: 1 distinct byte value, 64000
+samples) - at 17 ms and at 1.29 s alike.  So the surface the demo locks is not the buffer
+it draws the visible frame into, and the acted-on DIB path (`CreateDIBitmap`,
+`CreateCompatibleDC`, `BitBlt`, all imported; there is no `CreateDIBSection`) is not
+reached or the frame is written somewhere else.  **No usable golden frames yet.**
+
+### Still not done
+
+JS decoder port (`web/js/data/ovl.js`), site shell, palette emulation (the demo is 8-bit,
+so a frame is only viewable in colour once `CreatePalette`/`SetEntries` are stubbed).
