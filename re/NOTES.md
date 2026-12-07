@@ -128,3 +128,54 @@ plan on porting the coder rather than using the harness as the data server.
    0x401762, or the output buffer via 0x415fa0/0x872440) and write it in JS
    (`web/js/data/ovl.js`) with a node test against those dumps.
 2. Reach the demo's frame loop, then a flip-locked clock + goldens like the other demos.
+
+## Session 2 (2026-12-07)
+
+Goal: port the archive decoder to JS with a reference from the original; reach the demo's
+frame loop; site shell.
+
+### The decoder, measured
+
+`re/probe.py` runs the demo's own code and records the decoder's state (nothing is
+reimplemented there):
+
+- `probe.py init  out.json`    - the model arrays right after StartModel (0x4017e8)
+- `probe.py syms  out.jsonl N` - one record per decoded symbol (`sym`, `low`, `high`,
+                                 `value`, bit position) plus every literal and match
+- `probe.py match out.jsonl`   - the first match: ring position, distance code, start, len,
+                                 and the ring contents around it
+- `probe.py pos   out.jsonl`   - the value the distance decoder feeds its search
+- `probe.py blocks DIR`        - one file per call to 0x401762 (the whole overlay in 41 s)
+
+What the probes established (all measured):
+
+- 0x401762 is called **38 times** for the 36 archive blocks (block 0 = 131072 B out of
+  94507 in, block 1 = 768, then 65536 B chunks); each call decodes one whole buffer.
+- Block header = **little-endian** u32 output length (block 0: `00 00 02 00` = 131072),
+  not big-endian as first assumed.
+- Model init after StartModel: freq `freq[0]=0, freq[1..314]=1`, cumulative
+  `cum[0]=314, cum[j]=314-j, cum[314]=0` (314 symbols = 256 bytes + 58 match lengths).
+  Distance model: `total 28568`, `A[0]=28568`, `A[j]=A[j-1]-10000//(200+j)`, `A[4096]=0`.
+- First symbols of block 0: lit 0x80, lit 0x22, match len 60 dist 2 (ring position 4038,
+  distance code 1, start 4036). The probe agrees with `re/lzdec.py` on every char-decoder
+  state (low/high/value after each symbol) and on that first distance code.
+
+`re/lzdec.py` (`python3 lzdec.py --check /tmp/ad2/blocks`) models the coder in readable
+Python. **Status: not exact yet.** Block 0 reproduces the first 62 of 131072 bytes (two
+literals + the 60-byte match), then diverges; the model arrays and the char decoder are
+right (they match the probe state for state), so the remaining error is in the
+distance/ring bookkeeping after the first match. The 23 blocks that decode to full length
+show the same kind of early divergence.
+
+### Frame loop attempt
+
+With the archive decoder running entirely inside the emulator, `emu.py` gets past the
+overlay, calls `timeSetEvent(period 16)`, and keeps running, but the 8-billion-instruction
+run produced **no further captured frames** (only the pre-archive one). The demo's frame
+output goes through GDI (`BitBlt` on a window DC) rather than a DirectDraw Blt, which the
+harness does not capture yet. So there are still no goldens.
+
+### Not done
+
+The JS port of the decoder (`web/js/data/ovl.js`) and the site shell were not started:
+the decoder is not exact yet, so a JS port would only carry over an unresolved bug.
