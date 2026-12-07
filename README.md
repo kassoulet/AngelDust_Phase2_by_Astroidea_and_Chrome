@@ -1,0 +1,91 @@
+# angeldust2 - the heaven's gate (Chrometroidea, Jumper'97) - reverse engineering + web port
+
+> **Work in progress: nothing is ported yet.** This directory holds the first session of
+> reverse engineering only: the Windows port of the demo runs under a Unicorn harness up to
+> its packed data archive, and the archive layout is mapped. There is no `web/` player yet,
+> no golden frames of the demo itself and therefore no port. Everything below marked
+> *measured* was run; everything else is a plan.
+
+The demo is *angeldust phase II - the heaven's gate* by **chrometroidea** (tsc, atx, enok,
+mrz), released at **Jumper 1997** (Debrecen, Hungary). This directory is the **Windows port
+by nap/dilemma** (`ad2.exe` + `fmod.dll`), not the DOS original: it plays the same 320x200
+8-bit demo, windowed, and loads the music as an Impulse Tracker module through fmod.
+
+Originals (untracked, untouched): `ad2.exe` (253,952 B, Watcom C/C++32 PE32), `ad2.dat`
+(775,149 B, see below), `AD2.IT` (974,093 B, the soundtrack), `fmod.dll`, `AD2.NFO`,
+`file_id.diz`.
+
+## What the two shipped binaries are (measured)
+
+| | |
+|---|---|
+| `ad2.exe` | PE32, Watcom C/C++32, base 0x400000, OEP 0x40ae4a -> `jmp 0x40be0c` (`_cstart`); 6 sections (AUTO, .idata, DGROUP, .bss 0x454a00, .reloc, .rsrc), image 0x495200; 114 imports from KERNEL32/USER32/GDI32/WINMM/DDRAW/`fmod.dll`. The demo's DGROUP string table carries its own copy of `"ad2.dat"`, `"ad2.it"`, `"missing overlay file: ad2.exe"`, `"ASTROIDEA VIDEO ENGINE (AVE) 6.0"`, `"MOVS [MY OWN VECTOR SYSTEM] 0.20b"` and the text of the demo's scroller. |
+| `ad2.dat` | a complete **PMODE/W 1.33 DOS build** of the same demo (MZ stub, `ss:sp` 0x3d7:0x100, `cs:ip` 0:0x5e, `PMW1` overlay at 0x2d00; unpacked by `re/unpack.py`, the image prints `launching eva 7.0 (c) 96-97 tsc` and then asks for an overlay file named **`ad2.exe`** - i.e. this DOS build cannot run from this package, its data file is not the `ad2.exe` shipped here), **followed by the packed data archive the Windows build uses**. |
+
+`ad2.dat` layout (measured, `python3 re/ovl.py list`, and by logging the port's own
+`CreateFileA`/`SetFilePointer`/`ReadFile` calls):
+
+```
+[0, 171660)        PMODE/W DOS build of the demo
+[171660, 774853)   36 packed blocks, contiguous
+[774853, 775141)   36 x {u32 offset, u32 size}, offsets relative to 171660
+[775141, 775149)   footer {u32 603489, u32 296}   (603489 = 775149 - 171660, the distance
+                                                   from the block data to EOF; 296 = this
+                                                   table + footer)
+```
+
+Block 0 is 94,507 B compressed; the blocks start with a small bit-stream header
+(`00 00 02 00 ...`, `00 01 00 ...`, `00 fa 00 00 ...`). The decoder the port calls on each
+block is at VA 0x401762 (bit reader 0x401329, tree init 0x401501 / 0x40136a): an
+adaptive-Huffman LZ of the LHA family (`0x869170` frequency/weight tables, 0x876454 bit
+buffer, 0x87645c byte position, 0x872440 block base, 0x415f98 decoded size, 0x415fa0 output
+position, 12-bit ring buffer `0x87b0db`). Its exact parameters are **not yet decoded**.
+
+## Harness: the Windows port under Unicorn (`re/emu.py`)
+
+`cd re && python3 emu.py 300000000` boots `ad2.exe` from `_cstart` and reaches the point
+where it starts loading its archive (measured, `EMULOG=1`):
+
+- 8 `VirtualAlloc`, `GetVersion`, `GetEnvironmentStrings`, `GetModuleFileNameA/W`, the
+  Watcom RTL startup (argv, `_fmode`, locale), `SetUnhandledExceptionFilter`;
+- `DirectDrawCreate` -> `SetCooperativeLevel(8)` (= `DDSCL_NORMAL`, so a **windowed**
+  320x200 player), 9 display modes enumerated through a generated guest callback,
+  `CreateSurface` 320x200x8 primary (`caps` 0x200), `CreateClipper`, `SetRect`,
+  `AdjustWindowRectEx`, `CreateWindowExA`, `ShowWindow`, `UpdateWindow`;
+- `DialogBoxParamA` (an unhandled dialog, the setup dialog), **1 frame** captured through
+  `Blt` (320x200x8) before the archive is touched;
+- `_FSOUND_Init@12(44100, 0x20, 2)` and `_FMUSIC_LoadSong@4("ad2.it")` from `fmod.dll`
+  (so music playback is the original fmod + `AD2.IT`, to be replaced with libopenmpt in
+  the port);
+- then `CreateFileA("ad2.dat")`, the 8-byte footer read, one directory entry, and the first
+  block (94,507 B) into the decoder.
+
+Unicorn quirks found this session (documented for the next demo that needs Win32): a real
+flat GDT must be installed or the Watcom prologue's `push %ds` faults on a null selector;
+`emu_start` **cannot** be nested inside a hook, so guest callbacks (the DirectDraw mode
+enumeration callback, dialog procedures) are entered through generated trampoline code
+(`0x7f002000`, sentinel `ud2` at `0x7f003000`); `h7-final/re/h7emu.py` was the model.
+
+## What is exact / what is not
+
+- **Exact:** the unpacked `ad2.dat` DOS image (`re/unpack.py`) and its strings; the
+  `ad2.dat` archive layout above (cross-checked against the port's own file calls); the
+  boot sequence listed above up to the first archive block.
+- **Not exact / not done:** the archive decoder is not decoded, so no demo frame past the
+  first one has been captured, there are **no goldens**, no port, no player, no site, no
+  write-ups. The Win32 port's frame timing is not measured at all (its `timeGetTime` /
+  `Blt` loop has not been reached). Nothing has been compared against DOSBox or a real
+  machine. `AD2.IT` has not been listened to.
+- The 1 frame captured before the archive load is the demo's cleared window, not content.
+
+## Next steps
+
+1. Decode the 0x401762 block format (dump a block's decoded output from the harness and
+   compare with the raw block; the 36 blocks are in `/tmp/ad2/ovl` via `re/ovl.py dump`).
+   This is the data layer of the port: `web/js/data/ovl.js`.
+2. Make the harness reach the demo's own frame loop (`Blt` per frame + `timeGetTime`), give
+   it a flip-locked clock like the other demos, and capture goldens (`re/golden/`).
+3. Then the usual: one readable module per scene, timeline + seek, libopenmpt for `AD2.IT`,
+   README exactness table with measured numbers, then the site and the two write-ups.
+
+Long-form log: `re/NOTES.md`.

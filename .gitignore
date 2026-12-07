@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+re/golden*/
+# originals stay untracked
+/ad2.exe
+/ad2.dat
+/fmod.dll
+/AD2.IT
+/AD2.NFO
+/file_id.diz
