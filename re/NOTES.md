@@ -85,25 +85,34 @@ which is why the table is taken to start at 774853 with 36 entries; the assertio
 Block heads: `00 00 02 00 97 8c ...`, `00 03 00 00 ff 50 ...`, `00 00 01 00 bf 73 ...`
 (most blocks), `00 fa 00 00 ff 2f ...` (the last two). The decoder is at VA 0x401762:
 
-- 0x401762 `movzbl 0x3(%eax),%edx` ... builds a 32-bit big-endian value from the first four
-  bytes into 0x415f98, sets the bit position 0x87645c = 4, window 0x415fa4 = 0x20000,
-  out position 0x415fa0 = 0, stores the block base at 0x872440;
-- 0x401501 / 0x40136a initialise the tree; 0x401329 is the bit reader (bit buffer
-  0x876454, count 0x415f9c, byte position 0x87645c, base 0x872440 passed in EAX);
-- the main loop 0x401800.. decodes a symbol, `< 0x100` = literal, else a match
-  (`sub $0xfd,%esi`, ring buffer `0x87b0db` masked with 0xfff);
-- 0x401458..0x40146a is the adaptive tree update (linked lists at 0x869b48/0x6649f8).
+- 0x401762 reads the four header bytes big-endian (`movzbl 0x3/0x2/0x1/0(%eax)` into
+  0x415f98 by successive `shl 8`), sets the byte position 0x87645c = 4, low = 0x415fa0,
+  high-1 = 0x415fa4 = 0x20000, value = 0x415fa8, stores the block base at 0x872440, then
+  calls 0x401501 (reads 17 bits into the value) and 0x40136a (frequency init);
+- 0x401528 is the arithmetic **decode of one symbol**: `range = high - low + 1`,
+  `imul total`, `div` by `(high-1) - low`, i.e. `low + range*cum/total`, then picks the
+  interval with 0x401496 and updates low/high. A range coder with 32-bit `imul`/`div`,
+  cumulative frequencies at 0x869658, total at 0x86965c, and a 16-bit window (0x10000
+  subtracted from low/high/value when low >= 0x10000, 0x4015ba);
+- 0x401800.. is the output loop (`cmp 0x415f98,%ecx`, produced < size): a symbol < 0x100
+  is a literal, else a match of length `symbol - 0xfd` from the 12-bit ring buffer at
+  0x87b0db (`and $0xfff`);
+- 0x401458..0x40146a is the **frequency rescale/update** (doubling counters and halving
+  totals until a limit; linked lists at 0x869b48/0x6649f8), **not** a Huffman tree -
+  the first reading of this code as "adaptive Huffman LHA" was wrong.
 
-Still undecoded: how the 4-byte header maps to output size (block 0's header reads 512 as
-BE32 while the harness had already written 24,576 bytes of output), and the tree
-parameters - i.e. whether this is `-lh5-` or a variant.
+Still undecoded: the frequency model's constants (table sizes, rescale limit, the
+0x869170 arrays) and how the 4-byte header maps to the output length - block 0 claims
+0x200 = 512 while carrying 94,507 compressed bytes, so either the loader feeds the decoder
+sub-streams of its own or the field is not a byte count.
 
 **Negative/time-wasting result:** a first run looked hung (100 % CPU, `eip` parked at
-0x401458-0x4014c0). It is not hung: the decoder is simply slow under Unicorn (~150 M
-instructions for ~24 KB of output), and the hot loop is the tree update. A block hook
-counter (9.4 M hits at 0x401458) plus reading 0x87645c as a pointer instead of a byte
-position caused the false alarm - print 0x872440 (base) and 0x415fa0 (output position)
-when diagnosing, not 0x87645c.
+0x401458-0x4014c0, 9.4 M hits at 0x401458 counted with a block hook). It is *slow*, not
+demonstrably hung: after 150 M instructions it is still inside the first block's decode
+loop (`pos` 0x3da0, base 0x201b4230). Two false alarms made the diagnosis worse: 0x87645c
+is a byte position, not a pointer (the base is 0x872440), and 0x415fa0 is the coder's
+`low`, not an output position. Whether it ever terminates under Unicorn is not established;
+plan on porting the coder rather than using the harness as the data server.
 
 ### Status at the end of the session
 

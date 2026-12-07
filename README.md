@@ -34,12 +34,20 @@ Originals (untracked, untouched): `ad2.exe` (253,952 B, Watcom C/C++32 PE32), `a
                                                    table + footer)
 ```
 
-Block 0 is 94,507 B compressed; the blocks start with a small bit-stream header
-(`00 00 02 00 ...`, `00 01 00 ...`, `00 fa 00 00 ...`). The decoder the port calls on each
-block is at VA 0x401762 (bit reader 0x401329, tree init 0x401501 / 0x40136a): an
-adaptive-Huffman LZ of the LHA family (`0x869170` frequency/weight tables, 0x876454 bit
-buffer, 0x87645c byte position, 0x872440 block base, 0x415f98 decoded size, 0x415fa0 output
-position, 12-bit ring buffer `0x87b0db`). Its exact parameters are **not yet decoded**.
+Block 0 is 94,507 B compressed; each block starts with a big-endian 32-bit word that the
+decoder reads as its output length (`00 00 02 00` = 512 for block 0, `00 00 01 00` = 256
+for most blocks, `00 fa 00 00` for the last two) - these values are implausibly small for
+the compressed sizes, so either the loader calls the decoder on sub-streams or that field
+is not a byte count. Unresolved.
+
+The decoder is at VA 0x401762 and is an **adaptive arithmetic coder driving an LZ77 match
+coder**, not a Huffman coder: low/high/value live at 0x415fa0 / 0x415fa4 / 0x415fa8 (the
+range is recomputed at 0x401528 with a 32-bit `imul`/`div` against the cumulative
+frequencies at 0x869658 and the total at 0x86965c), the initial 17-bit value at 0x401501,
+the symbol-from-value walk at 0x401496, the frequency init/rescale at 0x40136a / 0x401458,
+the bit reader (base 0x872440, byte position 0x87645c, bit buffer 0x876454) at 0x401329,
+match lengths `symbol - 0xfd` and a 12-bit ring buffer at 0x87b0db. Exact constants of the
+frequency model are **not yet decoded**.
 
 ## Harness: the Windows port under Unicorn (`re/emu.py`)
 
