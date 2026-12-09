@@ -231,3 +231,46 @@ reached or the frame is written somewhere else.  **No usable golden frames yet.*
 
 JS decoder port (`web/js/data/ovl.js`), site shell, palette emulation (the demo is 8-bit,
 so a frame is only viewable in colour once `CreatePalette`/`SetEntries` are stubbed).
+
+## Session 4 (2026-12-07)
+
+Traced `DecodeChar` at instruction level (`probe.py trace`, a new mode that prints
+`EIP`, registers and the model state for every instruction in `0x4014c4..0x401646`) and
+found the two real bugs:
+
+1. **The decoded symbol is `Z[i]`, taken *before* the update.** `0x40163a` loads
+   `Z[search_index]` into ECX, `0x4013f2` saves/restores the caller's ECX, and the shared
+   epilogue at `0x4014c4` (`mov %ecx,%eax`) returns it. `lzdec.py` returned `i-1`, which
+   is only the same value while the frequency array has not been reordered yet - it
+   happens to be right for the first 5 symbols of block 0 and wrong from the first swap.
+   The arithmetic itself (interval, normalization, bit reader) was verified identical to
+   the original, instruction by instruction, for symbols 1-5.
+
+2. **Ring addressing.** The driver keeps `edx` (write position, starts `0xfc4`) and
+   writes at `0x87b0db + edx` after `inc edx`; reads are `0x87b0dc + (edi & 0xfff)` with
+   `edi = edx - dist - 1`; the per-block fill at `0x4017ea` covers `0x87b0db+1 ..
+   0x87b0db+0xfc3` only, so the top of the ring keeps the previous block's bytes and the
+   ring must live across calls (blocks are decoded in the demo's order, duplicates
+   included). `lzdec.Decoder.ring` is now shared, `reset_ring()` starts it at zeros.
+
+`probe.py blocks` now also records the demo's call sequence (`sequence.json`: one entry
+per `0x401762` call with `n`, `src`, `size` and the `ad2.dat` read offset+length). The
+demo makes **38** calls for the archive's 36 blocks: block 18 is decoded twice in a row
+and block 17 once more at the very end, which changes the ring leftovers.
+
+### Result (`python3 lzdec.py --check /tmp/ad2/blocks3`)
+
+**33 of 38 calls byte-exact** (131072, 768, 65536x6, 64000x11, 32000, 9600x2, 28012,
+14458, 64000x6, 768, ...). Block 0 is 131072/131072, and every block that follows in the
+demo's order is exact up to the first double-decode.
+
+Not exact yet: `blk11.bin` (4 bytes differ), `blk18.bin` (28), `blk19.bin` (28),
+`blk20.bin` (1251), `blk29.bin` (19). Every remaining difference is a single ring byte:
+we produce `0x00` (or `0xa2` in one place) where the demo has `0x20`, i.e. a read of a
+slot the demo never wrote after its fill - so the initial content of the ring area
+`0x87b0dc+0xfc3 .. +0xfff` must be `0x20` in the demo, not 0. Seeding the whole ring with
+`0x20` before the first block leaves the count at 33/38 and the same five files, so the
+gap is in what the *previous* calls leave behind, not in the initial fill. Not solved.
+
+Still not started: the JS port (`web/js/data/ovl.js`) - it depends on the decoder being
+exact - and the site shell.

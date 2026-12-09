@@ -83,6 +83,16 @@ class PosModel:
 
 
 class Decoder:
+    # The 0x4017ea fill only covers 0x87b0db+1 .. 0x87b0db+0xfc3, so the top of the ring
+    # keeps whatever the previous block left there, and later blocks read those leftovers.
+    # The ring therefore lives across calls; blocks must be decoded in the order the demo
+    # decoded them, and a fresh process starts from zeros.
+    ring = None
+
+    @classmethod
+    def reset_ring(cls):
+        cls.ring = bytearray(0x1001)
+
     def __init__(self, src):
         self.src = src
         self.pos = 4
@@ -96,7 +106,9 @@ class Decoder:
 
     def bit(self):
         if self.mask == 0:
-            self.buf = self.src[self.pos]
+            # the original reads from a flat buffer, so the last symbols of a block can pull
+            # bytes from past its declared length (block 0 of the archive consumes 2 of them)
+            self.buf = self.src[self.pos] if self.pos < len(self.src) else 0
             self.pos += 1
             self.mask = 0x80
         b = 1 if (self.buf & self.mask) else 0
@@ -138,8 +150,12 @@ class Decoder:
         self.high = self.low + (C[i - 1] * rng2) // total
         self.low = self.low + (C[i] * rng2) // total
         self.norm()
+        # 0x40163a loads Z[i] into ECX *before* the update, update() saves/restores that
+        # ECX (its prologue pushes the caller's), and the shared epilogue at 0x4014c4
+        # returns it -> the symbol is the Z[i] from before the reordering, not i-1.
+        sym = self.m.Z[i]
         self.m.update(i)
-        return i - 1
+        return sym
 
     def decode_pos(self):
         D = self.p.B
@@ -165,33 +181,67 @@ class Decoder:
         size = struct.unpack_from('<I', self.src, 0)[0]
         for _ in range(17):
             self.value = self.value * 2 + self.bit()
-        ring = bytearray(0x1000)
-        for i in range(1, 0xfc5):                # 0x4017ea: ring 1..0xfc4 = 0x20
+        # ring[0x87b0db + i] (0x4017ea fills 0x87b0db+1 .. 0x87b0db+0xfc3, the reads go to
+        # 0x87b0dc + (edi & 0xfff) = 0x87b0db + 1 + (edi & 0xfff), so one array of 0x1001
+        # bytes from 0x87b0db covers both ends, including the wrap write at edx == 0x1000)
+        if Decoder.ring is None:
+            Decoder.reset_ring()
+        ring = Decoder.ring
+        for i in range(1, 0xfc4):
             ring[i] = 0x20
         out = bytearray(size)
-        rpos = 0xfc4                             # next write position in the ring
+        edx = 0xfc4                              # 0x4017f9
         o = 0
         while o < size:
             s = self.decode_char()
             if s < 0x100:
+                edx += 1                         # 0x401821: inc edx, write at 0x87b0db+edx
                 out[o] = s
                 o += 1
-                ring[rpos & 0xfff] = s
-                rpos += 1
+                ring[edx] = s
+                edx &= 0xfff                     # 0x40182b
             else:
                 d = self.decode_pos()
-                ln = s - 0xfd
-                start = (rpos - d - 1) & 0xfff
-                for k in range(ln):
-                    b = ring[(start + k) & 0xfff]
-                    out[o] = b
+                ln = s - 0xfd        # 0x40183a: length = symbol - 0xfd
+                edi = (edx - d - 1) & 0xfff      # 0x401838..0x401848
+                for _ in range(ln):
+                    b = ring[1 + (edi & 0xfff)]  # 0x40185d: 0x87b0dc + (edi & 0xfff)
+                    edx += 1
+                    edi += 1
+                    if o < size:                 # the original's copy loop is unchecked
+                        out[o] = b
                     o += 1
-                    ring[rpos & 0xfff] = b
-                    rpos += 1
+                    ring[edx] = b
+                    edx &= 0xfff
         return bytes(out), self.pos
 
 
+CONTEXT = 16      # the original reads a few bytes past a block's end (into the next one)
+
+
+def calls_of(dat, seqpath=None):
+    """yield (compressed slice, name) in the order the demo decoded them.
+
+    With probe.py's sequence.json the order and the duplicates are the demo's own (it
+    decodes block 18 twice and block 17 once more at the end), which matters because the
+    ring carries leftovers from one call into the next.
+    """
+    d = open(dat, 'rb').read()
+    n = len(d)
+    data_bytes, dir_bytes = struct.unpack_from('<II', d, n - 8)
+    base = n - data_bytes
+    if seqpath and os.path.exists(seqpath):
+        import json
+        for c in json.load(open(seqpath)):
+            off, size = c['read']
+            yield d[off:off + size + CONTEXT], 'blk%02d.bin' % c['n']
+        return
+    for k, blk in enumerate(blocks_of(dat)):
+        yield blk, 'blk%02d.bin' % k
+
+
 def blocks_of(dat):
+    """yield each archive block, with 16 bytes of the following block as trailing context"""
     d = open(dat, 'rb').read()
     n = len(d)
     data_bytes, dir_bytes = struct.unpack_from('<II', d, n - 8)
@@ -199,28 +249,34 @@ def blocks_of(dat):
     count = (dir_bytes - 8) // 8
     for k in range(count):
         off, size = struct.unpack_from('<II', d, n - 8 - 8 * count + 8 * k)
-        yield d[base + off:base + off + size]
+        yield d[base + off:base + off + size + CONTEXT]
 
 
 def main():
     if sys.argv[1] == '--check':
         ref = sys.argv[2]
         dat = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'ad2.dat')
-        for k, blk in enumerate(blocks_of(dat)):
-            p = os.path.join(ref, 'blk%02d.bin' % k)
+        Decoder.reset_ring()
+        ok = 0
+        total = 0
+        for blk, name in calls_of(dat, os.path.join(ref, 'sequence.json')):
+            p = os.path.join(ref, name)
             if not os.path.exists(p):
-                print('%2d no reference' % k)
+                print('%s no reference' % name)
                 continue
             want = open(p, 'rb').read()
+            total += 1
             try:
                 got, used = Decoder(blk).run()
             except Exception as ex:            # noqa: BLE001
-                print('%2d %-10s ERROR %s' % (k, len(want), ex))
+                print('%-11s %-7d ERROR %s' % (name, len(want), ex))
                 continue
             bad = next((j for j in range(min(len(got), len(want))) if got[j] != want[j]), None)
-            print('%2d want %-7d got %-7d %s used %d/%d' % (
-                k, len(want), len(got), 'OK' if got == want else ('first diff %d' % bad),
-                used, len(blk)))
+            ok += got == want
+            print('%-11s want %-7d got %-7d %s used %d/%d' % (
+                name, len(want), len(got), 'OK' if got == want else ('first diff %d' % bad),
+                used, len(blk) - CONTEXT))
+        print('%d/%d calls exact' % (ok, total))
         return
     src = open(sys.argv[1], 'rb').read()
     out, used = Decoder(src).run()

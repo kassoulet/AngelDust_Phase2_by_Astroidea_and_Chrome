@@ -186,6 +186,7 @@ TID = [1]
 FB = {'w': 320, 'h': 200, 'bpp': 8, 'frames': []}
 LASTLOCK = [0]                 # last surface the demo locked (its framebuffer)
 FILES = {}
+LASTREAD = {}
 NEXTFH = [0x100]
 COM = {}                   # object address -> tag ('dd' | 'surf' | 'clip')
 S = {}                     # surface object address -> info dict
@@ -354,6 +355,8 @@ def api(uc, addr, size, _):
         b = f[0].read(n)
         mu.mem_write(buf, b)
         wr(pr, len(b))
+        if f[1] == 'ad2.dat':
+            LASTREAD['ad2.dat'] = (f[0].tell() - len(b), len(b))
         if not QUIET:
             log('ReadFile', repr(f[1]), n, '->', len(b), 'at', f[0].tell())
         ret(5, 1)

@@ -30,7 +30,8 @@ os.environ['EMULOG'] = '0'
 import emu as E                                       # noqa: E402
 from unicorn import UcError, UC_HOOK_CODE             # noqa: E402
 from unicorn.x86_const import (UC_X86_REG_EAX, UC_X86_REG_EDX, UC_X86_REG_EBP,  # noqa: E402
-                               UC_X86_REG_EDI, UC_X86_REG_ESP, UC_X86_REG_EIP)
+                               UC_X86_REG_EBX, UC_X86_REG_ECX, UC_X86_REG_ESI, UC_X86_REG_EDI,
+                               UC_X86_REG_ESP, UC_X86_REG_EIP)
 
 D = 0x401762            # block decoder entry: EAX = block, EDX = destination
 AFTER_INIT = 0x4017e8   # just after StartModel() returns
@@ -46,6 +47,8 @@ else:
     ev = open(out, 'w')
 n = [0]
 dst = [0]
+srcof = [0]
+seq = []
 done = [False]
 blocks = [0]
 
@@ -71,6 +74,7 @@ def hook(uc, addr, size, ud):
     if addr == D:
         n[0] = 0
         dst[0] = E.R(UC_X86_REG_EDX)
+        srcof[0] = E.R(UC_X86_REG_EAX)
         if mode == 'entry':
             src = E.R(UC_X86_REG_EAX)
             E.log('ENTRY src', hex(src), 'dst', hex(dst[0]), 'head', bytes(E.mu.mem_read(src, 24)).hex())
@@ -91,6 +95,17 @@ def hook(uc, addr, size, ud):
               'C': [E.rd(0x86965c + 4 * i) for i in range(316)],
               'Z': [E.rd(0x869b48 + 4 * i) for i in range(316)]})
         if n[0] >= arg:
+            done[0] = True
+            uc.emu_stop()
+    elif mode == 'trace' and 0x4014c4 <= addr <= 0x401646:
+        # instruction-level view of DecodeChar: registers after the instruction, model state
+        print('%s eax %08x ebx %08x ecx %08x edx %08x esi %08x edi %08x | low %6d high %6d val %6d mask %3d buf %3d pos %d cum %d' % (
+            hex(addr), E.R(UC_X86_REG_EAX), E.R(UC_X86_REG_EBX), E.R(UC_X86_REG_ECX),
+            E.R(UC_X86_REG_EDX), E.R(UC_X86_REG_ESI), E.R(UC_X86_REG_EDI),
+            E.rd(0x415fa0), E.rd(0x415fa4), E.rd(0x415fa8), E.rd(0x415f9c),
+            E.rd(0x876454), E.rd(0x87645c), E.rd(0x6649f8)), flush=True)
+        n[0] += 1
+        if n[0] > arg:
             done[0] = True
             uc.emu_stop()
     elif addr == LIT and mode == 'syms':
@@ -117,6 +132,9 @@ def hook(uc, addr, size, ud):
         p = os.path.join(out, 'blk%02d.bin' % blocks[0])
         open(p, 'wb').write(bytes(E.mu.mem_read(dst[0], sz)))
         E.log('block', blocks[0], 'dst', hex(dst[0]), 'size', sz, 'pos', E.rd(0x87645c))
+        seq.append({'n': blocks[0], 'src': hex(srcof[0]), 'size': sz,
+                    'read': E.LASTREAD.get('ad2.dat')})
+        open(os.path.join(out, 'sequence.json'), 'w').write(json.dumps(seq, indent=1))
         blocks[0] += 1
         if arg and blocks[0] >= arg:
             done[0] = True
@@ -127,7 +145,7 @@ mu = E.mu
 E.W(UC_X86_REG_ESP, E.STACK - 0x100)
 mu.mem_write(E.STACK - 0x100, struct.pack('<I', E.STUB + E.imports.index(
     next(i for i in E.imports if i[0] == 'ExitProcess')) * 16))
-lo = 0x401329 if mode in ('syms', 'init', 'pos', 'match', 'ring') else D
+lo = 0x401329 if mode in ('syms', 'init', 'pos', 'match', 'ring', 'trace') else D
 mu.hook_add(UC_HOOK_CODE, hook, begin=lo, end=0x4018a0)
 if mode == 'ring':
     from unicorn import UC_HOOK_MEM_WRITE, UC_HOOK_MEM_READ
