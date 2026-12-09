@@ -11,7 +11,8 @@ DOS build (which ships as ad2.dat).  Everything outside the PE is faked:
   * the clock is virtual: timeGetTime advances TIME_STEP ms per call, timeSetEvent
     callbacks fire from the main thread when the clock passes them
   * DirectDraw: surfaces are fake memory; Blt/Flip of a surface is a captured frame
-  * fmod: FMUSIC_* return a fake song whose order/row come from ORDER/ROW
+  * fmod: FMUSIC_* return a fake song; its order/row come from libopenmpt playing AD2.IT
+    at the virtual clock (re/itclock.py), or from ORDER/ROW with ITCLOCK=0
 Unknown APIs are logged and return 0, so the trace shows what the demo wants next.
 
 Unicorn detail: a real flat GDT must be installed, otherwise `push %ds` (which the Watcom
@@ -191,6 +192,34 @@ NEXTFH = [0x100]
 COM = {}                   # object address -> tag ('dd' | 'surf' | 'clip')
 S = {}                     # surface object address -> info dict
 ORDER, ROW = [0], [0]
+
+# The port animates with the tracker position: 0x4010b3 asks _FMUSIC_GetOrder/GetRow once per
+# frame, the presentation fade is `level = 256 - 4*row` (0x404dc4) and the order drives scene
+# changes.  There is no fmod here, so by default the position comes from libopenmpt playing
+# AD2.IT at the harness clock (re/itclock.py); ITCLOCK=0 falls back to the fixed ORDER/ROW.
+MUSIC = None
+_MUSIC_AT = {}
+
+
+def music_pos():
+    global MUSIC
+    if MUSIC is None:
+        MUSIC = False
+        if os.environ.get('ITCLOCK', '1') != '0':
+            try:
+                import itclock
+                MUSIC = itclock.song(os.path.join(DEMO, 'AD2.IT'))
+                print('itclock: position from libopenmpt, %d (order,row) positions, %.0f s'
+                      % (len(MUSIC.tl), MUSIC.duration))
+            except Exception as ex:                      # no libopenmpt: fixed position
+                print('itclock unavailable:', ex)
+    if MUSIC:
+        ms = int(CLK['ms'])
+        p = _MUSIC_AT.get(ms)
+        if p is None:
+            p = _MUSIC_AT[ms] = MUSIC.at(ms)
+        return p
+    return ORDER[0], ROW[0]
 CALLS = [0]
 THREADS = []
 COUNT = collections.Counter()
@@ -546,9 +575,9 @@ def api(uc, addr, size, _):
         elif fn in ('_FMUSIC_PlaySong', '_FMUSIC_StopSong', '_FMUSIC_FreeSong'):
             ret(1, 1)
         elif fn == '_FMUSIC_GetOrder':
-            ret(1, ORDER[0])
+            ret(1, music_pos()[0])
         elif fn == '_FMUSIC_GetRow':
-            ret(1, ROW[0])
+            ret(1, music_pos()[1])
         elif fn == '_FMUSIC_SetPanSeperation':
             ret(2, 0)
         else:

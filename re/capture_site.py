@@ -11,13 +11,13 @@ The demo's frame path (measured, see re/NOTES.md session 6):
                      --CreateDIBitmap + BitBlt-->  window
 
 and its colour table is the 256 RGB triplets at `0x864a68` (filled by 0x409d04 from 768-byte
-RGB sources, `<<2` per byte; 0x4010e0 is the 6-bit variant).  The last stage, the crossfade
-into the DIB source (0x418abf), blends the dithered frame with a "previous frame" buffer at
-0x2011b030 that the harness never sees written, and in this run its level sits at 247..255 of
-255, so that copy comes out near-black; this capture therefore takes the dithered stage
-(0x20156030), the picture the demo has built for the fade, in the demo's own palette.
+RGB sources, `<<2` per byte; 0x4010e0 is the 6-bit variant).  The crossfade at 0x418abf blends
+the dithered frame with a buffer that is zeroed every frame (0x41872a on [0x8764f0]) at a level
+of `256 - 4*row` from the tracker row (0x404dc4), so the picture fades in over each pattern;
+with re/itclock.py supplying the position from libopenmpt, this capture takes the buffer the
+demo presents, `[0x864d7c]`, in the demo's own palette.
 
-usage: python3 capture_site.py OUTDIR [NFRAMES] [MINSTEP_MS] [START_MS env START]
+usage: python3 capture_site.py OUTDIR [NFRAMES] [MINSTEP_MS]   (env START, MAXCHUNKS, CHUNK)
 """
 import json
 import os
@@ -30,12 +30,12 @@ from unicorn.x86_const import UC_X86_REG_EIP, UC_X86_REG_ESP  # noqa: E402
 from PIL import Image                                 # noqa: E402
 
 PAL = 0x864a68
-PTR = 0x20156030
+PTR = 0x864d7c          # global holding the presented 8-bit buffer
 
 out = sys.argv[1]
-want = int(sys.argv[2]) if len(sys.argv) > 2 else 120
-step = float(sys.argv[3]) if len(sys.argv) > 3 else 20.0
-start = float(os.environ.get('START', '600'))
+want = int(sys.argv[2]) if len(sys.argv) > 2 else 150
+step = float(sys.argv[3]) if len(sys.argv) > 3 else 133.0
+start = float(os.environ.get('START', '0'))
 maxchunks = int(os.environ.get('MAXCHUNKS', '2000'))
 chunk = int(os.environ.get('CHUNK', '5000000'))
 os.makedirs(out, exist_ok=True)
@@ -65,7 +65,7 @@ for c in range(maxchunks):
         ramp = []
         for i in range(256):
             ramp += [pal[3 * i], pal[3 * i + 1], pal[3 * i + 2]]
-    addr = PTR                                  # fixed buffer (the DIB source is [0x864d7c])
+    addr = E.rd(PTR)
     buf = bytes(E.mu.mem_read(addr, 64000))
     name = 'f%04d.png' % len(meta)
     im = Image.frombytes('P', (320, 200), buf)
@@ -83,7 +83,7 @@ for c in range(maxchunks):
 
 json.dump({'width': 320, 'height': 200,
            'palette': 'the demo\'s own 256-entry table (0x864a68), embedded in each PNG',
-           'source': 're/capture_site.py: dithered stage 0x20156030, palette 0x864a68',
+           'source': 're/capture_site.py: presented buffer [0x864d7c], palette 0x864a68',
            'frames': meta}, open(os.path.join(out, 'capture.json'), 'w'), indent=1)
 json.dump({'entries': 256,
            'note': '256 RGB triplets as the demo converts them to 32bpp (each byte is the '

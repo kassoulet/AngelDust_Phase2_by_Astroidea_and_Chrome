@@ -4,8 +4,9 @@
 > Unicorn harness, its packed archive is mapped and the archive decoder is ported to readable
 > JS (`web/js/data/ovl.js`) and byte-exact against the original on all 38 calls. The demo's
 > own 256-entry colour table is recovered (it builds a 32bpp DIB and never calls a palette
-> API), and golden frames are captured in colour from its dithered frame buffer. There is no
-> readable port of the scenes, no timeline and no music yet.
+> API), the whole frame path is mapped, and golden frames are captured in colour from the
+> buffer the demo presents, including its music-row-driven fade-in. There is no readable port
+> of the scenes, no timeline and no music playback yet.
 > Everything below marked *measured* was run; everything else is a plan.
 
 The demo is *angeldust phase II - the heaven's gate* by **chrometroidea** (tsc, atx, enok,
@@ -113,26 +114,29 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   `<fc fc fc>`, slightly cyan (`0x80` = `<54 a0 94>`). Because index order is brightness order,
   the noise stage is a brightness dither. Dumped by `re/pal_probe.py`; it is constant over the
   first 8.4 s of the run (2 distinct tables: all-zero at start-up, then this one at 17 ms).
-- **Not exact, the last stage**: the crossfade `0x418abf` blends the dithered frame with
-  `0x2011b030`, which **nothing writes** in the run (write hook over the whole run: no
-  writers), and the fade level it receives stays at 247..255 of 255 (measured 255 @ 626 ms,
-  250 @ 1746, 247 @ 2850, 249 @ 3970, 255 @ 5090 ms and after), so what reaches the DIB
-  source is almost black (mean 0.3 of 255 at 1122 ms, where the dithered stage has mean 43.4
-  and the engine buffer 31.8). The site's frames are therefore the dithered stage
-  `0x20156030` in the demo's palette, **not** the post-crossfade frame; how the crossfade
-  behaves on a real machine is not established. The DirectDraw surface the demo locks
-  (`0x864d80` -> buffer `0x2002d000`) is **blank** at Lock, Unlock and Blt, and a 12 M
-  instruction write histogram shows no writes into either surface buffer, so the surface path
-  is not the one that gets the picture. The Win32 port's frame timing against a real machine is
-  not measured at all. Nothing has been compared against DOSBox or a real PC. `AD2.IT` has not
-  been listened to. No readable effect port, no timeline, no seek yet.
+- **Measured, the fade**: the crossfade `0x418abf` blends the dithered frame with
+  `[0x8764f0]`, which the frame routine **zeroes every frame** (`0x41872a`, 64000 bytes), at a
+  level of `256 - 4*row` plus a small sine term, where `row` is `_FMUSIC_GetRow()` read at
+  `0x4010b3` (`level = 256 - 4*[0x87654c]` at `0x404dc4`). So the picture fades in over each
+  pattern of `AD2.IT`. Measured on the presented buffer: mean 0.2 at 626 ms, 7.2 at 2850 ms,
+  20.4 at 9539 ms, 40.6 at 18466 ms, 42.9 (full, max 253) at 20481 ms - the first pattern is
+  ~20 s long at ~320 ms per row.
+- **Measured, the clock**: the harness has no fmod, so `re/itclock.py` asks **libopenmpt**
+  (the same library the port will use for music) for the position of `AD2.IT` at the harness
+  clock: 2017 (order, row) positions over 279.9 s, e.g. 0 ms -> (0,0), 5 s -> (0,16),
+  30 s -> (1,32). That is a model of the position, not fmod's own player; fmod is not run.
+- **Not exact, the rest**: the DirectDraw surface the demo locks (`0x864d80` -> buffer
+  `0x2002d000`) is **blank** at Lock, Unlock and Blt, and a 12 M instruction write histogram
+  shows no writes into either surface buffer, so the surface path is not the one that gets the
+  picture. The Win32 port's frame timing against a real machine is not measured at all.
+  Nothing has been compared against DOSBox or a real PC. `AD2.IT` has not been listened to (it
+  is only read for the position). No readable effect port, no timeline, no seek yet.
 
 ## Next steps
 
-1. Explain the presentation crossfade: who is supposed to write `0x2011b030`, and what drives
-   its 247..255 fade level (the 8-bit stage there is near-black in this harness).
-2. Decode what the 38 archive blocks are (the 64000-byte ones are 320x200 pages) and start
+1. Decode what the 38 archive blocks are (the 64000-byte ones are 320x200 pages) and start
    the per-scene readable port on top of `web/js/data/ovl.js`.
-3. Then the usual: timeline + seek, libopenmpt for `AD2.IT`, the write-ups.
+2. Then the usual: timeline + seek from the libopenmpt position, music playback through
+   libopenmpt, the write-ups.
 
 Long-form log: `re/NOTES.md`.

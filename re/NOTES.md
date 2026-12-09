@@ -439,3 +439,87 @@ median step 21 ms, 6.5 MB, written into `web/data/capture/` + `web/data/capture.
 ### Still not done
 
 The crossfade stage, a readable per-scene port, timeline/seek, music, the two write-ups.
+
+## Session 7 (2026-12-09)
+
+Goal: close the crossfade gap from session 6 - who fills the "previous frame" buffer, and what
+drives the fade level.
+
+### The crossfade is a music-driven fade-in, and the buffer is zeroed every frame
+
+The frame routine at 0x404d3f..0x404e78 is:
+
+```
+404d85: push 0xfa00 / push 0x8764f0 / call 0x41872a     ; memset([0x8764f0], 0, 64000)
+404dac: call 0x4010b3                                   ; order/row from fmod
+404dc4: eax = [0x87654c] (row); level = 0x100 - 4*row
+404dd9: if level != 0x100 or [0x87650c] != 1 -> keep, else level = 0
+404df4: level += round(A*sin(t*0.5))                    ; clamped at 0xff, no lower clamp
+404e38: eax = 0x7c2a28; edx = [0x8764e4]; call 0x401180 ; noise pass -> 0x20156030
+404e48: eax = [0x8764f0]                                ; base, just zeroed
+404e61: call 0x418abf(base, [0x8764e4], base+0xfa00, level)
+404e73: call 0x409d3f(base+0xfa00)                      ; present
+```
+
+so `dst = level*0/255 + (255-level)*dithered/255`: the "previous frame" buffer is deliberately
+black, and the crossfade is the demo's **fade-in**, `level = 256 - 4*row`.
+
+`0x4010b3` is the whole story:
+
+```
+4010b5: push 0x876540 / call _FMUSIC_GetOrder ; [0x876550] = order
+4010cb: call _FMUSIC_GetRow ; [0x87c127] = al ; [0x87654c] = row
+```
+
+The harness's fmod stub returned `ROW[0]` = 0 forever, so the level sat at 256 -> clamped 255
+and the presented frame was black. That was the session 6 "gap": not a missing writer, but a
+frozen music position.
+
+### The position now comes from libopenmpt
+
+`re/itclock.py` (new) loads `AD2.IT` through `libopenmpt.so` (ctypes), walks every
+(order, row) with `openmpt_module_set_position_order_row` and records
+`openmpt_module_get_position_seconds`, then inverts that into `at(ms) -> (order, row)`.
+Measured: 2017 positions, duration 279.9 s, 0 ms -> (0,0), 5 s -> (0,16), 30 s -> (1,32),
+60 s -> (3,53). `emu.py`'s `_FMUSIC_GetOrder`/`_FMUSIC_GetRow` now return that position at
+`CLK['ms']` (`ITCLOCK=0` restores the fixed ORDER/ROW).
+
+Note: libopenmpt's `set_position_order_row` returns 0 even when the seek works, so the walk
+ignores the return value and checks where the module landed.
+
+### Result: the picture fades in over the first pattern
+
+Presented buffer `[0x864d7c]`, mean of 255:
+
+| ms | row | level | mean | max |
+|---|---|---|---|---|
+| 626 | 2 | 250 | 0.18 | 2 |
+| 2850 | 9 | 211 | 7.24 | 44 |
+| 5090 | 16 | 192 | 10.46 | 63 |
+| 9539 | 30 | 135 | 20.35 | 121 |
+| 11778 | 37 | 99 | 26.30 | 156 |
+| 16227 | 51 | 61 | 32.92 | 195 |
+| 18466 | 59 | 15 | 40.61 | 240 |
+| 20481 | 1 (order 1) | 10 | 42.89 | 253 |
+
+The first pattern is ~20 s long (~320 ms per row in libopenmpt's timing), so the intro fades in
+over it; the frame at 20.5 s is the full-brightness "LIES are filling up my body" screen.
+
+### Site capture, redone from the presented buffer
+
+`re/capture_site.py` now reads `[0x864d7c]` (the buffer the demo presents) instead of the
+dithered stage, with the palette at 0x864a68:
+
+```
+EMULOG=0 python3 capture_site.py /tmp/ad2/cap4 150 133
+... 150 frames, ms 0 -> 20730, 5.3 MB
+```
+
+written into `web/data/capture/` + `web/data/capture.json` (+ `palette.json`). The frames are
+~133 ms apart (the fade is slow, so 7.5 fps of captures is enough to show it); the player uses
+the recorded times.
+
+### Still not done
+
+The readable per-scene port, timeline/seek, music playback (the module is only read for the
+position), the two write-ups.
