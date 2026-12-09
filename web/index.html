@@ -14,7 +14,7 @@
 </header>
 <main>
   <div class="stage">
-    <canvas id="screen" width="320" height="200" aria-label="Captured demo output, 320x200 index buffer shown at 4:3"></canvas>
+    <canvas id="screen" width="320" height="200" aria-label="Captured demo output, 320x200 frames in the demo's own palette, shown at 4:3"></canvas>
     <button id="big" class="big" aria-label="Play">&#9654;</button>
   </div>
   <div class="bar">
@@ -27,16 +27,19 @@
   The canvas is the demo's 320&times;200 index buffer, stretched to 4:3 (DOS pixels are not square).</p>
 
   <p class="wip"><b>Work in progress.</b> What plays here is <em>not</em> a port: it is a sequence of
-  frames captured from the original <code>ad2.exe</code> running under a Unicorn harness, shown
-  through a grey ramp because the demo's colour table has not been recovered yet. The archive
-  decoder is ported to readable JavaScript and byte-exact; the scenes are not ported.</p>
+  frames captured from the original <code>ad2.exe</code> running under a Unicorn harness, in the
+  demo's own 256-entry colour table (recovered from the code that expands its frame to 32bpp).
+  The frames are the dithered stage the demo builds for its DIB; the last crossfade, which the
+  harness does not reproduce, is documented on the <a href="porting.html">porting page</a>.
+  The archive decoder is ported to readable JavaScript and byte-exact; the scenes are not
+  ported.</p>
 
   <h2>What is done</h2>
   <table>
     <tr><th>Archive decoder</th><td>readable JS (<code>web/js/data/ovl.js</code>), byte-exact on all 38 decoder calls of <code>ad2.dat</code> against dumps from the demo's own code</td></tr>
     <tr><th>Harness</th><td><code>re/emu.py</code>: Win32 + DirectDraw + fmod stubs, virtual clock, frame capture</td></tr>
-    <tr><th>Frames</th><td>captured from the buffer the demo draws into (<code>0x20156030</code>), 100 frames of the intro screen</td></tr>
-    <tr><th>Not done</th><td>colour table, per-scene readable port, timeline/seek of the real demo, music</td></tr>
+    <tr><th>Frames</th><td>150 frames of the intro screen (ms 608&ndash;4767, ~20 ms apart) from the demo's dithered frame buffer <code>0x20156030</code>, in its palette at <code>0x864a68</code></td></tr>
+    <tr><th>Not done</th><td>per-scene readable port, timeline/seek of the real demo, music</td></tr>
   </table>
   <p id="status" class="note"></p>
 </main>

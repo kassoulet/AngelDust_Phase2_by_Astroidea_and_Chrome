@@ -355,3 +355,87 @@ buffer) or the default `0x7c2a28` (the render target); raw 64000-byte index fram
 
 The colour table, how `0x20156030` reaches the screen on a real machine, the per-scene readable
 port, timeline/seek, site pages.
+
+## Session 6 (2026-12-09)
+
+Goal: find the colour table and how the frame reaches the screen, then capture goldens in colour.
+
+### The demo has no palette API at all - it builds a 32bpp DIB itself
+
+`objdump -p ad2.exe` lists GDI32 imports `BitBlt, CreateCompatibleDC, CreateDIBitmap, DeleteDC,
+DeleteObject, GetStockObject, SelectObject` - no palette entry point.  The single
+`CreateDIBitmap` call site (0x408966) hands it the `BITMAPINFO` built at 0x4088e6: `biSize 0x28`,
+`biWidth 0x140`, `biHeight -0xc8` (top-down), `biPlanes 1`, `biBitCount 0x20`, then 48 bytes
+copied from 0x4171dc (`ff/ff00/ff0000` masks + 32 zero bytes).  So the demo converts its 8-bit
+frame to 32bpp and Blts that; no palette object is ever involved.
+
+### Frame path, stage by stage (all measured with code/write hooks)
+
+```
+0x7c2a28  engine frame (index, 320x200)                     [.bss]
+0x423fbc  + signed noise mask from 0x664ee0 (128000 B, window  0x87646c scrolls 0x367/call)
+          saturating add; shift from [0x87c119] (1 -> >>1, 3 -> >>3)
+0x20156030  dithered frame
+0x418abf  crossfade with "previous frame" 0x2011b030 through tables 0x6549f8 / 0x6648f8
+0x2012aa30
+0x4185b3  copy to the presented 8-bit buffer [0x864d7c] = 0x20000128 (alloc 0xfa00 @0x409e64)
+0x4090cb  index -> RGB via 0x864a68[a*3], <<2 per channel
+0x865018  320x200x32 DIB (alloc 0x3e800 @0x409e5f) -> CreateDIBitmap + BitBlt
+```
+
+Details measured: `0x423fbc` is a hand-written asm loop (`mov (%ebp),%ah` / `sar %cl,%ah` /
+`lodsb` / `add %ah,%al` / `stosb`) with the noise table indexed by `0x87646c`, the counter that
+0x401180 advances by 0x367 and wraps at 0xfa00.  The noise table is filled at 0x40115c by
+0x1f400 calls of `(rand*127)>>7` (+-127) with a byte store at `0x664ee0 + i`.  `0x418abf` is
+
+```
+cl = table[arg4*256 + *esi++]        ; table[a*256+b] = round(a*b/255), built by 0x40212b
+al = *ebp++                          ; second source
+cl += table[(255-arg4)*256 + al]
+*edi++ = cl
+```
+
+so it is a weighted blend of two index images; `0x6549f8` and `0x6648f8` are the two 255-entry
+copies of the same multiply table.  At runtime the table reads back `table[0x80*256+0x80] = 64`
+and `table[255*256+255] = 255`, i.e. exactly `a*b/255`.
+
+### The colour table: 0x864a68, a monotonic ramp
+
+`re/pal_probe.py` (new) samples 0x864a68 every chunk: only two distinct tables in 8.4 s - the
+all-zero one at 0 ms and the real one from 17 ms on (252 non-zero entries).  It is
+`00 00 00` at index 0, `00 04 04` at 4, `<54 a0 94>` at 0x80, `<fc fc fc>` at 0xff: a 256-step
+ramp from black to white with a cyan cast.  Since index order is brightness order, the noise
+stage is a brightness dither.  0x409d04 loads it from a 768-byte RGB source (R at +2, G at +1,
+B at +0) with `<<2` per byte; 0x4010e0 is a 6-bit variant of the same loader (it halves each
+byte, clamps at 0x3f, then `<<2`).  Dumped as `pal001.bin` and `web/data/palette.json`.
+
+### The last stage does not work in the harness
+
+* Nothing writes the "previous frame" buffer 0x2011b030 (UC_HOOK_MEM_WRITE over 60 M
+  instructions of the frame loop: no writers).
+* The fade level passed to 0x418abf stays at 247..255 of 255 (255 @ 626 ms, 250 @ 1746,
+  247 @ 2850, 249 @ 3970, 255 @ 5090 ms, then 255 through 8.4 s), i.e. the crossfade is
+  almost entirely the (never written, zero) previous frame.
+* Consequence at 1122 ms: engine 0x7c2a28 mean 31.8, dithered 0x20156030 mean 43.4, crossfade
+  output 0x2012aa30 mean 1.01, presented 0x20000128 mean 0.96 - the on-screen path is 2-3 % of
+  the dithered frame, which cannot be what the demo shows.
+
+So the site's frames are the dithered stage 0x20156030 (the picture the demo has built for the
+fade) in the demo's own palette, and the README says the post-crossfade frame is not
+reproduced.  Where the previous-frame buffer and the level come from is open.
+
+### New/updated tools
+
+```
+re/pal_probe.py     OUTDIR [NCHUNKS] [CHUNK]     distinct palettes + the frame at each change
+re/frame_probe.py   OUTDIR [NCHUNKS] [CHUNK]     RGB dumps of candidate buffers per chunk
+re/capture_site.py  OUTDIR [N] [MINSTEP_MS]      site frames: 0x20156030 + palette 0x864a68
+```
+
+`re/capture_site.py` now takes the palette into the PNG and writes `palette.json`;
+`EMULOG=0 python3 capture_site.py /tmp/ad2/cap3 150 20` produced 150 frames, ms 608 -> 4767,
+median step 21 ms, 6.5 MB, written into `web/data/capture/` + `web/data/capture.json`.
+
+### Still not done
+
+The crossfade stage, a readable per-scene port, timeline/seek, music, the two write-ups.

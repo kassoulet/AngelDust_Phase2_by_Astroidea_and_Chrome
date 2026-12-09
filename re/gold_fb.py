@@ -10,9 +10,9 @@ with src 0x7c2a28 and dst 0x20156030, count 0xfa00).  The DirectDraw surface it 
 buffer is the frame.
 
 One .raw file per capture (320x200 index bytes) plus frames.json with the virtual time and a
-value histogram.  The demo never calls a DirectDraw palette API (measured: no CreatePalette,
-SetPalette or SetEntries in the call log), so these are index frames; the port needs the
-demo's own colour table for RGB.
+value histogram.  The demo's colour table is the 256 RGB triplets at 0x864a68 (see
+re/NOTES.md session 6: the demo expands indices to 32bpp itself and never calls a palette
+API), so 0x864a68 converts these index frames to colour.
 """
 import collections
 import json

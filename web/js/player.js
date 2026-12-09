@@ -2,8 +2,8 @@
 //
 // There is no readable port of the demo's scenes yet, so this plays the frames the original
 // produced under the Unicorn harness (re/capture_site.py), at the virtual times recorded with
-// them.  The frames are 8-bit index images shown through a grey ramp: the demo's colour table
-// has not been recovered (it never calls a DirectDraw palette API).
+// them.  Each PNG is an 8-bit index frame with the demo's own 256-entry colour table (the
+// table at 0x864a68 that 0x4090cb expands into its 32bpp DIB) embedded as a palette.
 
 const canvas = document.getElementById('screen');
 const ctx = canvas.getContext('2d');

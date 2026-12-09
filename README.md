@@ -2,9 +2,10 @@
 
 > **Work in progress: no effect is ported yet.** The Windows port of the demo runs under a
 > Unicorn harness, its packed archive is mapped and the archive decoder is ported to readable
-> JS (`web/js/data/ovl.js`) and byte-exact against the original on all 38 calls. Golden frames
-> are captured from the buffer the demo draws into, but only as 8-bit indices: the demo's
-> colour table is not located yet, so there is no player and no port of the scenes.
+> JS (`web/js/data/ovl.js`) and byte-exact against the original on all 38 calls. The demo's
+> own 256-entry colour table is recovered (it builds a 32bpp DIB and never calls a palette
+> API), and golden frames are captured in colour from its dithered frame buffer. There is no
+> readable port of the scenes, no timeline and no music yet.
 > Everything below marked *measured* was run; everything else is a plan.
 
 The demo is *angeldust phase II - the heaven's gate* by **chrometroidea** (tsc, atx, enok,
@@ -95,28 +96,43 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   `38/38 calls exact, 36 archive entries, 141 ms` (measured 2026-12-09). The ring is kept
   across calls because the original's is, but decoding each call with a fresh zeroed ring
   gives the same 38/38 - no call reads above `0xfc4` before writing it.
-- **Not done:** the demo draws into the image's `.bss` frame buffer at `0x7c2a28` (320x200,
-  pitch 320), whose content the demo then copies and dithers into a heap buffer at
-  `0x20156030` (routine entered at `0x42401a`, called from `0x401187` with `src 0x7c2a28`,
-  `dst 0x20156030`, count `0xfa00`); that heap buffer changes every frame (`re/gold_fb.py`
-  with `FBADDR=0x20156030` samples it, 256 distinct values). The DirectDraw surface the demo
-  locks (`0x864d80` -> buffer `0x2002d000`) is **blank** at Lock, Unlock and Blt in this
-  harness (1 distinct value), and a 12 M-instruction write histogram of the frame loop shows
-  no writes into either surface buffer - so the surface path is not the one that gets the
-  picture. There is **no** `CreatePalette`, `SetPalette` or `SetEntries` call anywhere in
-  the demo's run (the harness stubs all three; they are never reached), so the demo's colour
-  table is internal and not yet located: the captured index frames are non-blank but can only
-  be viewed through a ramp. No readable effect port, no timeline, no seek yet. The Win32
-  port's frame timing against a real machine is not measured at all. Nothing has been
-  compared against DOSBox or a real PC. `AD2.IT` has not been listened to.
+- **Measured, the whole frame path** (every stage traced, see `re/NOTES.md` session 6):
+  `engine 0x7c2a28` (320x200 index, pitch 320) -> **`0x423fbc`** adds the signed noise table at
+  `0x664ee0` (128,000 bytes, window scrolls `0x367` bytes per call) to each index, saturating
+  at 0/0xff -> `0x20156030` -> **`0x418abf`** crossfades it with a "previous frame" buffer at
+  `0x2011b030` through the two 256x256 multiply tables at `0x6549f8`/`0x6648f8`
+  (`table[a*256+b] = round(a*b/255)`, built by `0x40212b`) -> `0x2012aa30` -> **`0x4185b3`**
+  copies it into the presented 8-bit buffer `[0x864d7c]` = `0x20000128` (allocated `0xfa00` at
+  `0x409e64`) -> **`0x4090cb`** expands 8-bit to 32bpp through the RGB table at **`0x864a68`**
+  (`<<2` per channel, written by `0x409d04`; `0x4010e0` is the 6-bit variant) -> `0x865018`,
+  the `BITMAPINFO` DIB (`0x4088de`, 320x-200, 32bpp, masks `ff/ff00/ff0000`) that
+  `CreateDIBitmap`+`BitBlt` put in the window. That is why the binary has no `CreatePalette`,
+  `SetPalette` or `SetEntries` call at all (measured: the harness stubs all three, none is
+  reached) - the demo never uses a palette API, it does its own 32bpp conversion.
+- **Measured, the colour table**: `0x864a68` is a monotonic 256-step ramp, black to
+  `<fc fc fc>`, slightly cyan (`0x80` = `<54 a0 94>`). Because index order is brightness order,
+  the noise stage is a brightness dither. Dumped by `re/pal_probe.py`; it is constant over the
+  first 8.4 s of the run (2 distinct tables: all-zero at start-up, then this one at 17 ms).
+- **Not exact, the last stage**: the crossfade `0x418abf` blends the dithered frame with
+  `0x2011b030`, which **nothing writes** in the run (write hook over the whole run: no
+  writers), and the fade level it receives stays at 247..255 of 255 (measured 255 @ 626 ms,
+  250 @ 1746, 247 @ 2850, 249 @ 3970, 255 @ 5090 ms and after), so what reaches the DIB
+  source is almost black (mean 0.3 of 255 at 1122 ms, where the dithered stage has mean 43.4
+  and the engine buffer 31.8). The site's frames are therefore the dithered stage
+  `0x20156030` in the demo's palette, **not** the post-crossfade frame; how the crossfade
+  behaves on a real machine is not established. The DirectDraw surface the demo locks
+  (`0x864d80` -> buffer `0x2002d000`) is **blank** at Lock, Unlock and Blt, and a 12 M
+  instruction write histogram shows no writes into either surface buffer, so the surface path
+  is not the one that gets the picture. The Win32 port's frame timing against a real machine is
+  not measured at all. Nothing has been compared against DOSBox or a real PC. `AD2.IT` has not
+  been listened to. No readable effect port, no timeline, no seek yet.
 
 ## Next steps
 
-1. Find where the demo sets its 256-colour table (no DirectDraw palette call is made) and
-   how `0x20156030` reaches the screen, so the index frames can be shown in colour.
+1. Explain the presentation crossfade: who is supposed to write `0x2011b030`, and what drives
+   its 247..255 fade level (the 8-bit stage there is near-black in this harness).
 2. Decode what the 38 archive blocks are (the 64000-byte ones are 320x200 pages) and start
    the per-scene readable port on top of `web/js/data/ovl.js`.
-3. Then the usual: timeline + seek, libopenmpt for `AD2.IT`, the site pages and the two
-   write-ups.
+3. Then the usual: timeline + seek, libopenmpt for `AD2.IT`, the write-ups.
 
 Long-form log: `re/NOTES.md`.

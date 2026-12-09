@@ -37,21 +37,37 @@
     and exactly the five calls that used to differ.</li>
   </ul>
 
-  <h2>Where the frames are</h2>
-  <p>The demo renders into its own 320&times;200 buffer in the image's <code>.bss</code>
-  (<code>0x7c2a28</code>) and once per frame copies and dithers it into a heap buffer at
-  <code>0x20156030</code> (routine at <code>0x42401a</code>, called from
-  <code>0x401187</code> with a 64,000-byte count). The DirectDraw surface it locks
-  (<code>0x864d80</code>) stays blank in the harness, and the demo never calls
-  <code>CreatePalette</code>, <code>SetPalette</code> or <code>SetEntries</code> &mdash; its
-  colour table is internal and not yet located. The frames on the player page are therefore
-  index data shown through a grey ramp.</p>
+  <h2>Where the frames are, and how they get their colour</h2>
+  <p>The frame path is now mapped stage by stage (all measured):</p>
+  <pre><code>engine            0x7c2a28   320x200 index image, drawn by the demo's own effects
+0x423fbc          adds the signed noise table at 0x664ee0 (window scrolls 0x367 bytes
+                  per call) to every index, saturating at 0/0xff
+  ->               0x20156030   dithered frame
+0x418abf          crossfades it with a "previous frame" buffer (0x2011b030), through the
+                  256x256 multiply tables at 0x6549f8 / 0x6648f8 (table[a*256+b] = a*b/255)
+  ->               0x2012aa30
+0x4185b3          copies it to the presented 8-bit buffer ([0x864d7c] = 0x20000128)
+0x4090cb          expands it 8-bit -> 32bpp through the RGB table at 0x864a68 (one byte
+                  per channel, source value &lt;&lt; 2)
+  ->               0x865018   320x200x32 DIB, then CreateDIBitmap + BitBlt to the window</code></pre>
+  <p>So the demo needs no palette API at all: it builds a 32bpp DIB itself and Blts it. That is
+  why no DirectDraw palette call exists anywhere in the binary. The colour table at
+  <code>0x864a68</code> is a monotonic 256-step ramp from black to near-white with a slight
+  cyan tint (index 0x80 is <code>54 a0 94</code>, index 0xff is <code>fc fc fc</code>), which is
+  what makes the noise stage a brightness dither: adding to an index brightens the pixel.
+  The player page embeds exactly that table as the PNG palette; the table itself is dumped as
+  <a href="data/palette.json">data/palette.json</a>.</p>
+  <p>The harness does not yet reproduce the crossfade stage: <code>0x2011b030</code> is never
+  written in the run, and the fade level passed to <code>0x418abf</code> stays at 247..255 of
+  255, so the copy that reaches the DIB comes out almost black (mean 0.3 of 255). The captured
+  frames are therefore the dithered stage, not the post-crossfade one. The DirectDraw surface
+  the demo locks (<code>0x864d80</code>) stays blank in the harness and is not the frame.</p>
 
   <h2>What is exact / what is not</h2>
   <table>
-    <tr><th>Exact</th><td>the archive layout; the decoder in Python and in JS, all 38 calls byte for byte</td></tr>
-    <tr><th>Measured, not exact</th><td>the captured frames: they are one valid run of the demo under a virtual clock, not what a real PC interleaves</td></tr>
-    <tr><th>Not done</th><td>colour table, readable per-scene port, timeline and seek, music through libopenmpt, write-ups</td></tr>
+    <tr><th>Exact</th><td>the archive layout; the decoder in Python and in JS, all 38 calls byte for byte; the colour table as the demo expands it</td></tr>
+    <tr><th>Measured, not exact</th><td>the captured frames: they are one valid run of the demo under a virtual clock, not what a real PC interleaves, and they stop before the presentation crossfade</td></tr>
+    <tr><th>Not done</th><td>the crossfade stage in the harness, readable per-scene port, timeline and seek, music through libopenmpt, write-ups</td></tr>
   </table>
   <p>Nothing here has been compared against DOSBox or a real machine, and no browser test of
   this page has been run yet.</p>
