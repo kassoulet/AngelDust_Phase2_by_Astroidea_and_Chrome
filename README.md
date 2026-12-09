@@ -34,11 +34,11 @@ Originals (untracked, untouched): `ad2.exe` (253,952 B, Watcom C/C++32 PE32), `a
                                                    table + footer)
 ```
 
-Block 0 is 94,507 B compressed; each block starts with a big-endian 32-bit word that the
-decoder reads as its output length (`00 00 02 00` = 512 for block 0, `00 00 01 00` = 256
-for most blocks, `00 fa 00 00` for the last two) - these values are implausibly small for
-the compressed sizes, so either the loader calls the decoder on sub-streams or that field
-is not a byte count. Unresolved.
+Block 0 is 94,507 B compressed and starts with a **little-endian** u32 output length
+(`00 00 02 00` = 131072 for block 0, 65536 / 64000 / 32000 / 9600 for the rest). The
+blocks are decoded in an order that is *not* the table order: the demo makes 38 decoder
+calls for the 36 blocks, decoding block 18 twice in a row and block 17 again at the end
+(`re/probe.py blocks` records the sequence).
 
 The decoder is at VA 0x401762 and is an **adaptive arithmetic coder driving an LZ77 match
 coder**, not a Huffman coder: low/high/value live at 0x415fa0 / 0x415fa4 / 0x415fa8 (the
@@ -79,20 +79,31 @@ enumeration callback, dialog procedures) are entered through generated trampolin
 - **Exact:** the unpacked `ad2.dat` DOS image (`re/unpack.py`) and its strings; the
   `ad2.dat` archive layout above (cross-checked against the port's own file calls); the
   boot sequence listed above up to the first archive block.
-- **Not exact / not done:** the archive decoder is not decoded, so no demo frame past the
-  first one has been captured, there are **no goldens**, no port, no player, no site, no
-  write-ups. The Win32 port's frame timing is not measured at all (its `timeGetTime` /
-  `Blt` loop has not been reached). Nothing has been compared against DOSBox or a real
-  machine. `AD2.IT` has not been listened to.
-- The 1 frame captured before the archive load is the demo's cleared window, not content.
+- **Exact:** `re/lzdec.py` decodes **33 of the demo's 38 archive calls byte-exactly**
+  (131072, 768, 65536 x6, 64000 x11, 32000, 9600 x2, 28012, 14458, remainder), measured
+  with `cd re && python3 lzdec.py --check /tmp/ad2/blocks3` against dumps taken from the
+  demo's own decoder (`re/probe.py blocks`). The two bugs that had to be fixed: the
+  decoded symbol is `Z[i]` *before* the frequency update (not `i-1`), and the 12-bit ring
+  is a single buffer that persists across calls, written at `0x87b0db + edx` and read at
+  `0x87b0dc + ((edx - dist - 1) & 0xfff)`, with a per-call fill of `+1 .. +0xfc3` only.
+- **Not exact:** the other 5 calls (`blk11` 4 bytes, `blk18` 28, `blk19` 28, `blk20` 1251,
+  `blk29` 19) read ring bytes the demo leaves at `0x20`; the model has 0 there. So the
+  archive data layer is **not** finished and nothing is ported or shipped from it.
+- **Not done:** the harness runs the demo's frame loop (`timeGetTime` + fmod order/row,
+  2,115 presented frames in 6.7 s of virtual time) but every captured surface is blank
+  (all zeros), so there are **no goldens**, no port, no player, no site, no write-ups.
+  The palette path is not emulated either, so 8-bit index frames could not be shown in
+  colour. The Win32 port's frame timing against a real machine is not measured at all.
+  Nothing has been compared against DOSBox or a real PC. `AD2.IT` has not been listened
+  to.
 
 ## Next steps
 
-1. Decode the 0x401762 block format (dump a block's decoded output from the harness and
-   compare with the raw block; the 36 blocks are in `/tmp/ad2/ovl` via `re/ovl.py dump`).
-   This is the data layer of the port: `web/js/data/ovl.js`.
-2. Make the harness reach the demo's own frame loop (`Blt` per frame + `timeGetTime`), give
-   it a flip-locked clock like the other demos, and capture goldens (`re/golden/`).
+1. Close the last 5 decoder calls (the `0x20` ring bytes), then port the decoder to
+   `web/js/data/ovl.js` with a node test replaying the demo's 38-call sequence.
+2. Find the buffer the demo actually draws the frame into (its `Unlock` surface is blank;
+   `CreateDIBitmap`/`CreateCompatibleDC`/`Blt` are imported) and stub the DirectDraw
+   palette, then capture goldens (`re/gold2/`).
 3. Then the usual: one readable module per scene, timeline + seek, libopenmpt for `AD2.IT`,
    README exactness table with measured numbers, then the site and the two write-ups.
 
