@@ -7,8 +7,10 @@
 > palettes. The demo's 256-entry colour table is recovered (it builds a 32bpp DIB and never
 > calls a palette API), the whole frame path is mapped, and **order 0 is a readable JS port**
 > (`web/js/scenes/order00.js`): its frames are byte-identical to the original's on 50 frames
-> sampled across the whole order (0-16.3 s). The site still plays captured frames; the rest
-> of the orders, the timeline/seek and the music are not ported yet.
+> sampled across the whole order (0-16.3 s) and on 120 consecutive presents, and the site
+> player now switches between the captured frames and that port. Order 1 is not ported yet,
+> but its whole per-frame chain is mapped (tunnel warp + page crossfade, below); the rest of
+> the orders, the timeline/seek and the music are still to do.
 > Everything below marked *measured* was run; everything else is a plan.
 
 The demo is *angeldust phase II - the heaven's gate* by **chrometroidea** (tsc, atx, enok,
@@ -169,20 +171,73 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   state and prints `stateful run: 120/120 frames exact`.  The level uses the `0x40a698`
   truncation helper,
   not rounding (verified: level 251 at t 6.6, where `10*sin(t/2)` is -1.58).
+- **Exact, the player's clock**: the original presents twice per 19 ms tick during order 0,
+  i.e. one present every 9.5 ms, so present *k* is the one at *k*\*9.5 ms and the whole scene
+  state is a function of the time: `t = ts[k]` (float32 sum of 0.2, *k* times),
+  `window = advance^k(0)`, row from the module. `web/tools/test-scene0.mjs` now checks that
+  mapping itself against both oracle sets and prints `port clock (present k at k*9.5 ms):
+  50/50 frames exact` and `120/120 frames exact` (measured 2026-12-09) - the clock the site
+  player uses in port mode, measured over 0-16.3 s, not extrapolated past it.
+- **Measured, order 1's frame chain** (`0x404efe`..`0x4050b0`, `re/NOTES.md` session 9): per
+  frame it copies a scrolled window of a 128,000-byte texture into a scratch buffer
+  (`0x41a0e0`), draws a rotozoomed texture band into it (`0x41a1ba`: 0x140 columns x 5 rows
+  per texel row, 16.16 steps from the tables at `0x842928`/`0x863a28`, column map at
+  `0x843a28`), rebuilds the 256-byte row-offset table at `0x5177b8` (`0x4027e6`), warps the
+  scratch through the polar tables (`0x41b4a0`: per pixel `u = uv[3i]`,
+  `v = uv[3i+1] + rowtab[uv[3i+1]]`, `dst[i] = src[W[((v&0xff)<<8) | u]]`), and crossfades that
+  tunnel frame with the dithered LIES page at `level = 4*row + trunc(30*sin(t))` with `t`
+  frozen at 421.2073 (`0x8764b0` stops advancing in this order).  A memory-write hook on the
+  crossfade's first source (`0x2012aa30`) sees 448,000 writes, all from `0x41b4d6` inside the
+  warp - 7 frames x 64,000 pixels - so the warp *is* what fills it.  **Order 1 is not ported:**
+  with the warp missing, both a plain fade of the page and a blend against a static first source
+  are 0/45 exact against the 45 captured order-1 frames (first diff at byte 15 and 105), and
+  porting it needs the tables (`0x5178b8`, `0x5466b8`) and the scratch composition generated,
+  not dumped.
 - **Not exact, the rest**: the DirectDraw surface the demo locks (`0x864d80` -> buffer
   `0x2002d000`) is **blank** at Lock, Unlock and Blt, and a 12 M instruction write histogram
   shows no writes into either surface buffer, so the surface path is not the one that gets the
   picture. The Win32 port's frame timing against a real machine is not measured at all.
   Nothing has been compared against DOSBox or a real PC. `AD2.IT` has not been listened to (it
   is only read for the position). Only order 0 is ported: orders 1+ (each with its own page
-  and extra drawing calls), the timeline/seek over the whole demo and the music are still to
-  do. The site player still plays captured frames, not the JS port.
+  and extra drawing calls), the timeline/seek over the demo and the music are still to do. No
+  browser test of the page has been run (there is no Chrome on this machine).
+
+## The later orders: what the routines draw
+
+Read from the disassembly and, where stated, measured in the harness.
+
+- **`0x419a75`** - a **scaled blit**. Arguments are x, y, width, height, a fixed-point zoom
+  and the source/destination buffers; it clips to 320x200 and steps the source with
+  `idiv 0x3200000` / `0x800000` fixed-point arithmetic. Order 2 uses it to draw entry 14 (a
+  256x256 texture, `0x812a28`) into `0x8764e4` with a zoom factor (`0x405314`, `0x405464`),
+  i.e. a picture that zooms in. Order 2 also clears its buffer with `0x41872a` and blurs it
+  with `0x41a454` (a 3x3 average of the four neighbours over 64,000 bytes) and adds an 80x50
+  sprite from `0x41a500` (`0x41a487`, saturating add).
+- **`0x4027e6`** - fills the **256-byte per-row offset table** at `0x5177b8` with
+  `trunc([0x86510c])` for all 256 rows: a flat scroll of the warp's `v` coordinate. The
+  sibling entry `0x402811` fills the same table with a sine profile
+  (`trunc(sin(i/20 + t/20) * ... )`), so the table can also bend the tunnel row by row.
+- **`0x41b4a0(dst, src)`** - the **polar warp** (the tunnel proper), `pusha`-saved, 64000
+  iterations:
+  `ax = word[0x5178b8 + 3*i]` (u = al, v = ah); `ah += byte[0x5177b8 + ah]`; `idx = (v<<8)|u`;
+  `dst[i] = src[dword[0x5466b8 + 4*idx]]`. `0x5178b8` is a 320x200x3 polar map (angle,
+  radius, and a third byte) and `0x5466b8` a 256x256 dword table of source pixel offsets,
+  both built once at `0x402477` from `atan2`/`sqrt` and `sin`/`cos` (`0x402439` fills a
+  257-byte sine table at `0x843927`, `0x402875` a 0x1400-entry table at `0x4ac234`).
+- **`0x41a0e0(dest)`** - composes the tunnel's **source image** for the frame: copies
+  64,000 bytes of the circular 128,000-byte texture at `[0x8764ec]` starting at
+  `0x578 - [0x41a0c2] + 320*([0x41a0c0]>>1)` bytes in, then calls `0x41a428` (band scroll:
+  `[0x41a078] -= 8`, `[0x41a07c] += 4`) and `0x41a1ba`, which draws the rotozoomed band from
+  the page at `0x762a28` into five scanlines per texel row (`+0x280, +0x3c0, +0x500, +0x640,
+  +0x780`), clamped by `[0x41a080]`..`[0x41a084]`. So order 1's background is *not* the page:
+  it is a scrolled texture with a rotozooming band, warped through the polar tables, and the
+  page is only the other half of the crossfade.
 
 ## Next steps
 
-1. Port the remaining order loops (`0x404efe` onward), one scene module each, diffed the same
-   way with `re/frame_oracle.py`; they add their own page buffers and extra drawing calls
-   (`0x41a0e0`, `0x4027e6`, `0x41b4a0`, `0x419a75`).
+1. Generate order 1's tables in JS (`0x402477`'s polar map and 256x256 offset table, the
+   `0x86510c` row table) and port `0x41a0e0`/`0x41a1ba`'s scratch composition, then diff the
+  45 captured order-1 frames the same way as order 0.
 2. Then the usual: timeline + seek from the libopenmpt position, music playback through
    libopenmpt, the write-ups.
 

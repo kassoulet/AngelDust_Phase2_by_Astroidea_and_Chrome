@@ -96,11 +96,67 @@ level formula: 50/50 exact
   120 consecutive presents from 3.4 s (<code>START=350 SKIP=1</code>), stepped by the scene's
   own state the way a player would use it, all 120 frames are exact too.</p>
 
+  <h2>The first scene in the player</h2>
+  <p>The player page has two frame sources behind the buttons above the timeline: the captured
+  frames, and the readable port of order 0. The port needs only the two blocks the demo itself
+  decodes for this scene, written to <code>web/data/order0/</code> by the ported decoder
+  (<code>re/mkorder0data.py</code>): the page from archive call 10
+  (<code>page.bin</code>) and the palette from call 1 (<code>palette.bin</code>). It keeps the
+  original's present clock rather than replaying: order 0 presents twice per 19&nbsp;ms tick,
+  so present <i>k</i> is at <i>k</i>&times;9.5&nbsp;ms and its state is
+  <code>t = ts[k]</code> (float32 sum of 0.2), <code>window = advance<sup>k</sup>(0)</code>,
+  with the tracker row from a libopenmpt position table
+  (<a href="data/order0/itpos.json">itpos.json</a>). Seeking is therefore a pure function of
+  time. The test now checks that clock against the harness frames as well:</p>
+  <pre><code>port clock (present k at k*9.5 ms): 50/50 frames exact
+port clock (present k at k*9.5 ms): 120/120 frames exact   (FRAMEDIR=/tmp/ad2/frames-seq)</code></pre>
+  <p>So the clock is measured over 0&ndash;16.3&nbsp;s, not extrapolated past it. No browser test
+  of the page has been run (there is no Chrome on this machine).</p>
+
+  <h2>The later orders: what the effect routines draw</h2>
+  <p>Order 1 (<code>0x404efe</code>) is not ported yet, but its whole per-frame chain is mapped.
+  It is a tunnel of a texture, crossfaded with the page:</p>
+  <ul>
+    <li><code>0x41a0e0(dest)</code> composes the tunnel's source image: a 64,000-byte window of
+    the circular 128,000-byte texture at <code>[0x8764ec]</code>, starting at
+    <code>0x578 - [0x41a0c2] + 320*([0x41a0c0]&gt;&gt;1)</code> bytes in, then
+    <code>0x41a428</code> (band scroll: <code>[0x41a078] -= 8</code>,
+    <code>[0x41a07c] += 4</code>) and <code>0x41a1ba</code>, which draws a <b>rotozoomed band</b>
+    of the page at <code>0x762a28</code>: 0x140 columns, five scanlines per texel row
+    (<code>+0x280, +0x3c0, +0x500, +0x640, +0x780</code>), 16.16 steps from the sine/cosine
+    tables at <code>0x842928</code>/<code>0x863a28</code> and a 16-bit column map at
+    <code>0x843a28</code>.</li>
+    <li><code>0x4027e6</code> refills the 256-byte row-offset table at <code>0x5177b8</code> with
+    <code>trunc([0x86510c])</code> (a flat scroll of the warp's v coordinate); the sibling entry
+    <code>0x402811</code> fills it with a sine profile instead.</li>
+    <li><code>0x41b4a0(dst, src)</code> is the <b>polar warp</b>: per pixel
+    <code>u = uv[3i]</code>, <code>v = uv[3i+1] + rowtab[uv[3i+1]]</code>,
+    <code>dst[i] = src[ W[((v&amp;0xff)&lt;&lt;8) | u] ]</code>, with <code>uv</code> the
+    320x200x3 polar map at <code>0x5178b8</code> and <code>W</code> the 256x256 dword table at
+    <code>0x5466b8</code>, both generated once at <code>0x402477</code> from
+    <code>atan2</code>/<code>sqrt</code> and <code>sin</code>/<code>cos</code>.</li>
+    <li>then the crossfade blends that tunnel frame (the first source) with the dithered page
+    at <code>level = 4*row + trunc(30*sin(t))</code>, with <code>t</code> frozen at 421.2073 for
+    the whole order, so the page dissolves into the tunnel.</li>
+  </ul>
+  <p>Measured in the harness: a write hook on that first source (<code>0x2012aa30</code>) sees
+  448,000 writes, all from <code>0x41b4d6</code> inside the warp (7 frames of 64,000 pixels),
+  and the crossfade call at order 1 row 8 is
+  <code>(0x2012aa30, 0x20156030, 0x2011b030, 38)</code>. Order 1 itself is not ported: with the
+  warp missing, a plain fade of the page and a blend against a static first source are both
+  0/45 exact against the 45 captured order-1 frames, so the port needs those tables and the
+  scratch composition generated in JS, not dumped.</p>
+  <p><code>0x419a75</code>, used by order 2, is a <b>scaled blit</b> (x, y, w, h, fixed-point
+  zoom, source, destination; clipped to 320x200, <code>idiv 0x3200000</code>): order 2 zooms
+  entry 14 (<code>0x812a28</code>) into <code>0x8764e4</code>, then clears with
+  <code>0x41872a</code>, blurs with <code>0x41a454</code> (3x3 average of the four neighbours)
+  and adds the 80x50 sprite at <code>0x41a500</code> (<code>0x41a487</code>).</p>
+
   <h2>What is exact / what is not</h2>
   <table>
     <tr><th>Exact</th><td>the archive layout; the decoder in Python and in JS, all 38 calls byte for byte; the colour table as the demo expands it; the noise LCG, the fade table and the first scene's frames</td></tr>
     <tr><th>Measured, not exact</th><td>the captured frames and the sampled scene frames: one valid run of the demo under a virtual clock, not what a real PC interleaves; the tracker position is libopenmpt's, not fmod's</td></tr>
-    <tr><th>Not done</th><td>orders 1+ (each has its own effect), timeline and seek, music playback (the module is only used for the position so far), write-ups</td></tr>
+    <tr><th>Not done</th><td>orders 1+ (each has its own effect; order 1's chain is mapped, its tables and scratch composition are not generated yet), timeline and seek over the whole demo, music playback (the module is only used for the position so far), write-ups</td></tr>
   </table>
   <p>Nothing here has been compared against DOSBox or a real machine, and no browser test of
   this page has been run yet.</p>

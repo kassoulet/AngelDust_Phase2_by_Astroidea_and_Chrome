@@ -8,7 +8,7 @@
 import fs from 'fs';
 import { OvlArchive } from '../js/data/ovl.js';
 import { Order0Scene } from '../js/scenes/order00.js';
-import { levelForRow, crossfade } from '../js/effects/fade.js';
+import { levelForRow, stepTime, crossfade } from '../js/effects/fade.js';
 import { dither, advance } from '../js/effects/noise.js';
 
 const ROOT = new URL('../../', import.meta.url).pathname;
@@ -76,4 +76,23 @@ if (consecutive) {
 } else {
   console.log('stateful run: skipped (oracle set is not consecutive presents)');
 }
-process.exit(levelBad || stepBad || bad || seqBad ? 1 : 0);
+// The player's clock (web/js/player.js): the original runs 2 presents per 19 ms tick during
+// order 0, i.e. one present every 9.5 ms, so present k is the one at k * 9.5 ms and the whole
+// state is a function of the time: t = ts[k], window = advance^k(0), row from the module.  On a
+// consecutive set this must reproduce the same frames as the stepping run above.
+let clock = 0, clockBad = 0;
+const ts = [0], offs = [0];
+for (let k = 1; k <= 2200; k++) { ts.push(stepTime(ts[k - 1])); offs.push(advance(offs[k - 1])); }
+for (const m of meta) {
+  const k = Math.floor(m.ms / 9.5);
+  const got = crossfade(dither(scene.page, scene.noise, offs[k], m.mode),
+    levelForRow(m.row, ts[k]));
+  const want = new Uint8Array(fs.readFileSync(`${DIR}/${m.file}`));
+  let first = -1;
+  for (let i = 0; i < got.length; i++) if (got[i] !== want[i]) { first = i; break; }
+  if (first < 0) clock++;
+  else { clockBad++; console.log(`clock ${m.file} (ms ${m.ms}, present ${k}): first byte ${first}`); }
+}
+console.log(`port clock (present k at k*9.5 ms): ${clock}/${meta.length} frames exact`);
+
+process.exit(levelBad || stepBad || bad || seqBad || clockBad ? 1 : 0);

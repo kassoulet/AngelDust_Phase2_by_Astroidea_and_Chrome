@@ -42,6 +42,20 @@ export class Order0Scene {
     this.pixels = new Uint8Array(this.page.length);
   }
 
+  // The browser has no archive: the site ships the two blocks themselves (web/data/order0/,
+  // written by web/tools/mkorder0data.mjs with the same decoder), so build the scene from them.
+  static fromBuffers(page, palette) {
+    const scene = Object.create(Order0Scene.prototype);
+    scene.page = page;
+    scene.palette = palette;
+    scene.noise = watcomNoise();
+    scene.offset = 0;
+    scene.t = 0;
+    scene.dithered = new Uint8Array(page.length);
+    scene.pixels = new Uint8Array(page.length);
+    return scene;
+  }
+
   // level for the current t and the given tracker row
   level(row) {
     return levelForRow(row, this.t);

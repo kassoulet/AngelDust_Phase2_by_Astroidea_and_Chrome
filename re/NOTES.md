@@ -630,3 +630,75 @@ scene's own state (level from the row, window and float32 t advanced by the scen
 `stateful run: 120/120 frames exact`, which is the path a player would take.
 `node web/tools/test-ovl.mjs` still prints 38/38 calls exact. The site player still plays the
 captured frames: the port is not wired into it, and orders 1+ are not ported.
+
+## Session 9 (2026-12-09): order 1's chain, and the port in the player
+
+### Probe: what the order-1 crossfade actually blends
+
+The first read of `0x404ffe..0x405047` said "level, `[0x8764f0]`, `[0x8764e4]`, `[0x8764f0]+0xfa00`"
+and I took the pushed immediate for an address. It is not: `ff 35 f0 64 87 00` is
+`push dword ptr [0x8764f0]`, i.e. the *pointer* `0x2011b030`, the same buffer order 0 zeroes.
+A hook on the crossfade entry (`0x418abf`) at order 1 row 8 read the pushed arguments off the
+stack: `(0x2012aa30, 0x20156030, 0x2011b030, 38)`, and the function's prologue maps them to
+`esi = arg1` (read with `lods`), `ebp = arg2`, `edi = arg3` (written with `stos`). So order 1
+reads `0x2012aa30` (``arg1``) and writes `0x2011b030` (``arg3``) - the opposite of order 0,
+where arg3 is `0x2011b030 + 0xfa00`. The destination is the presented buffer: the present call
+at `0x40504f` does `mov [0x8764f0],%eax; call 0x409d3f`.
+
+Models tested against the 45 captured order-1 frames (``START=2150 SKIP=10``), all 0/45:
+fade of the page alone (first diff byte 15), blend with a *static* first source dumped at one
+frame (first diff 105 at that frame, later frames differ from byte 0). Cause: the warp rewrites
+`0x2012aa30` every frame - a `UC_HOOK_MEM_WRITE` hook on that buffer counts 448,000 writes in
+73 ms of demo, every one at `0x41b4d6`, i.e. 7 frames x 64,000 pixels from inside `0x41b4a0`.
+That is why a dumped base cannot work: the tunnel frame is new on every present.
+
+### The four routines (disassembly of `dgroup.bin`, VA 0x415000+)
+
+- `0x41b4a0(dst, src)`: 64,000 iterations,
+  `ax = word[0x5178b8+3*i]`; `ah += byte[0x5177b8+ah]`; `idx = (v<<8)|u`;
+  `dst[i] = src[dword[0x5466b8 + 4*idx]]`. Polar warp: `0x5178b8` is a 320x200x3
+  (angle, radius, x) map, `0x5466b8` a 256x256 dword table of source offsets, `0x5177b8` the
+  256-byte per-row offset table.
+- `0x4027e6`: refills `0x5177b8+1 .. +0x100` with `trunc([0x86510c])` - a flat scroll. The
+  sibling entry `0x402811` fills the same table with `trunc(sin(i/20 + t/20)*arg/...)`.
+- `0x41a0e0(dest)`: `esi = [0x8764ec] + (0x578 - [0x41a0c2]) + 320*([0x41a0c0]>>1)`, then
+  `rep movsl` of 0xfa00 bytes (wrap at 0xfa00, one fixup) into `dest`; then `0x41a428`
+  (`[0x41a078] -= 8`, `[0x41a07c] += 4`) and `0x41a1ba`, a rotozoomed band of the page at
+  `0x762a28` written five scanlines per texel row (`+0x280`, `+0x3c0`, `+0x500`, `+0x640`,
+  `+0x780`), 16.16 steps from the word tables at `0x842928`/`0x863a28`, column map at
+  `0x843a28`, row range clamped by `[0x41a080]`..`[0x41a084]`.
+- `0x419a75(x, y, w, h, zoom, src, dst)`: scaled blit, clipped to 320x200; order 2 zooms entry
+  14 (`0x812a28`) into `0x8764e4` (`0x405314`, `0x405464`), then clears with `0x41872a`,
+  blurs with `0x41a454` (3x3 average of the four neighbours) and adds the 80x50 sprite at
+  `0x41a500` (`0x41a487`).
+
+So order 1 = `dst = blend(tunnel, dither(page 10), level)` with
+`level = 4*row + trunc(30*sin(t))` and `t` frozen at 421.2073 for the whole order (the timer
+that advances `0x8764b0` is not the one order 1 runs), and the tunnel = polar warp of
+`0x41a0e0`'s scratch. Porting it needs the tables generated (`0x402477` builds the polar map
+and the 0x5466b8 table from `atan2`/`sqrt`/`sin`/`cos`; `0x402439`/`0x402875` build the sine
+tables) and the scratch composition - deliberately not shipped as dumped tables.
+
+### The player's present clock, measured
+
+Order 0 presents twice per 19 ms tick (delta pattern 17, 2 ms), so with `k = floor(ms/9.5)`
+the harness's consecutive presents 350..469 at 3,326..4,464 ms come out exactly. Added to
+`web/tools/test-scene0.mjs`:
+
+```
+node web/tools/test-scene0.mjs                      -> port clock (present k at k*9.5 ms): 50/50 frames exact
+FRAMEDIR=/tmp/ad2/frames-seq node web/tools/test-scene0.mjs -> port clock: 120/120 frames exact
+```
+
+so the site player can seek by recomputing `t = ts[k]` (float32 sum of 0.2), `window =
+advance^k(0)` and the row instead of replaying. Measured over 0..16.3 s only; the cadence
+between 16.3 s and the order change at 20.4 s is not sampled.
+
+### Port wired into the page
+
+The player has two sources behind buttons: the captured frames (default) and "JS port, order
+0". The port loads `web/data/order0/page.bin`, `palette.bin` (written by
+`re/mkorder0data.py` through `web/tools/mkorder0data.mjs`, i.e. by the ported decoder) and
+`itpos.json` (order-0 rows from libopenmpt). It renders with `Order0Scene.fromBuffers` and
+`dither`/`crossfade`, and shows the present number, row, level and t. No browser test was run
+(no Chrome on this machine; the snap Firefox BiDi tools others use were not set up here).

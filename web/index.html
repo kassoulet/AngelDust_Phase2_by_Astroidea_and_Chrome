@@ -17,6 +17,11 @@
     <canvas id="screen" width="320" height="200" aria-label="Captured demo output, 320x200 frames in the demo's own palette, shown at 4:3"></canvas>
     <button id="big" class="big" aria-label="Play">&#9654;</button>
   </div>
+  <div class="bar modes">
+    <button id="m-capture" class="on" title="Frames captured from the original under the Unicorn harness">Captured frames</button>
+    <button id="m-port" title="Readable JavaScript port of the first scene (music order 0)">JS port &middot; order 0</button>
+    <span id="modenote" class="time"></span>
+  </div>
   <div class="bar">
     <button id="play" title="Play / pause (Space)">&#9654;</button>
     <span id="tcur" class="time">0:00.0</span>
@@ -26,23 +31,32 @@
   <p class="note"><b>Space</b> play/pause &middot; <b>&larr; &rarr;</b> &plusmn;0.2 s &middot; <b>Home/End</b> start/end.
   The canvas is the demo's 320&times;200 index buffer, stretched to 4:3 (DOS pixels are not square).</p>
 
-  <p class="wip"><b>Work in progress.</b> What plays here is <em>not</em> the port: it is a sequence of
-  frames captured from the original <code>ad2.exe</code> running under a Unicorn harness, in the
+  <p class="wip"><b>Work in progress.</b> The default source is <em>not</em> the port: it is a sequence
+  of frames captured from the original <code>ad2.exe</code> running under a Unicorn harness, in the
   demo's own 256-entry colour table (recovered from the code that expands its frame to 32bpp).
   These are the frames the demo presents, including its fade-in, which is driven by the tracker
   row: the harness takes the position from libopenmpt playing <code>AD2.IT</code>. The archive
   decoder is ported to readable JavaScript and byte-exact, and the first scene (music order 0)
-  now has a readable JS port that matches the original frame for frame; it is not wired into
-  this player yet, and the later orders are not ported.</p>
+  has a readable JS port that matches the original frame for frame: press <b>JS port &middot; order 0</b>
+  to watch it render in this player. The later orders are not ported yet.</p>
+
+  <p class="note">The <b>JS port</b> button draws order 0 with <code>web/js/scenes/order00.js</code>,
+  the code <code>web/tools/test-scene0.mjs</code> diffs against the harness frames. Its only assets
+  are the two blocks the demo itself decodes for this scene: the page from archive call 10
+  (<code>data/order0/page.bin</code>) and the palette from call 1 (<code>data/order0/palette.bin</code>).
+  It keeps the original's present clock, one present every 9.5&nbsp;ms of playback with the frame time
+  advancing 0.2 per present, and takes the tracker row from a libopenmpt position table
+  (<code>data/order0/itpos.json</code>), so seeking recomputes the scene's state from the time;
+  a port frame is not claimed to be the same frame the capture shows at that millisecond.</p>
 
   <h2>What is done</h2>
   <table>
     <tr><th>Archive decoder</th><td>readable JS (<code>web/js/data/ovl.js</code>), byte-exact on all 38 decoder calls of <code>ad2.dat</code> against dumps from the demo's own code</td></tr>
     <tr><th>Harness</th><td><code>re/emu.py</code>: Win32 + DirectDraw + fmod stubs, virtual clock, frame capture</td></tr>
     <tr><th>Frames</th><td>150 frames of the intro (ms 0&ndash;20730, ~133 ms apart) from the buffer the demo presents, <code>[0x864d7c]</code>, in its palette at <code>0x864a68</code></td></tr>
-    <tr><th>First scene</th><td><code>web/js/scenes/order00.js</code> (page 10, noise, fade): 50/50 sampled frames byte-identical to the original over the whole first order, 0&ndash;16.3 s; <code>web/tools/test-scene0.mjs</code></td></tr>
+    <tr><th>First scene</th><td><code>web/js/scenes/order00.js</code> (page 10, noise, fade): 50/50 sampled frames byte-identical to the original over the whole first order, 0&ndash;16.3 s, and 120/120 consecutive presents; <code>web/tools/test-scene0.mjs</code>. Wired into this player behind the <b>JS port</b> button.</td></tr>
     <tr><th>Clock</th><td>the tracker position comes from libopenmpt playing <code>AD2.IT</code> (<code>re/itclock.py</code>); the fade level is <code>256 - 4*row</code></td></tr>
-    <tr><th>Not done</th><td>orders 1+ (each has its own effect), timeline/seek over the real demo, music, wiring the port into this player</td></tr>
+    <tr><th>Not done</th><td>orders 1+ (each has its own effect; see <a href="porting.html">porting notes</a>), timeline/seek over the real demo, music</td></tr>
   </table>
   <p id="status" class="note"></p>
 </main>
