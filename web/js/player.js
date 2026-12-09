@@ -1,8 +1,8 @@
 // Player for the captured golden frames (data/capture.json + data/capture/*.png).
 //
-// There is no readable port of the demo's scenes yet, so this plays the frames the original
-// produced under the Unicorn harness (re/capture_site.py), at the virtual times recorded with
-// them.  Each PNG is an 8-bit index frame with the demo's own 256-entry colour table (the
+// Only the first scene has a readable port so far (js/scenes/order00.js), and it is not wired
+// into this player, so this plays the frames the original produced under the Unicorn harness
+// (re/capture_site.py), at the virtual times recorded with them.  Each PNG is an 8-bit index frame with the demo's own 256-entry colour table (the
 // table at 0x864a68 that 0x4090cb expands into its 32bpp DIB) embedded as a palette.
 
 const canvas = document.getElementById('screen');

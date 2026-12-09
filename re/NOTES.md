@@ -523,3 +523,110 @@ the recorded times.
 
 The readable per-scene port, timeline/seek, music playback (the module is only read for the
 position), the two write-ups.
+
+## Session 8 (2026-12-09)
+
+Goal: find out what the 38 archive blocks are, and start the readable per-scene port.
+
+### The blocks are the demo's pictures
+
+Hooking the decoder call `0x401762` (EAX = block, EDX = destination) on a fresh run logs all
+38 calls before the first frame. The destination is `0x401876(index, EAX = dest)`; the
+`0x40a8fe` call between two decodes is just `putchar('.')` (EAX = 0x2e) and preserves EDX, so
+the destination seen at each decode is the one set before the previous dot. Measured map
+(call, archive entry = call except after the duplicate, output bytes, dest):
+
+```
+ 0  0   131072 0x006055f8      6  6   65536 0x00762a28     17 17  64000 0x006d9a10
+ 1  1      768 0x2000fb30      7  7   64000 0x0068b810     18 18  32000 0x006ca010
+ 2  2    65536 0x007d2a28      8  8   64000 0x007e2a28     19 18  32000 0x006d1d10
+ 3  3    65536 0x00792a28      9  9   64000 0x007a2a28     20 19  19318 0x00876564
+ 4  4    65536 0x007f2a28     10 10   64000 0x007c2a28     21 20  64000 0x006aac10
+ 5  5    65536 0x00843a28     11 11   64000 0x007b2a28     22 21  64000 0x006ba610
+ ...                          12 12   64000 0x00782a28     23 22  28012 0x006842e0
+                              13 13   64000 0x00772a28     24 23  14458 0x006e9a10
+                              14 14   65536 0x00812a28     25 24  64000 0x0069b210
+                              15 15   64000 0x00822a28     26 25  64000 0x00743328
+                              16 16   64000 0x00802a28     27 26   9600 0x006ed4a8
+                                                           28 27   9600 0x006f1fa8
+                                                           29 28   9600 0x006efa28
+                                                           30 29  64000 0x00752d28
+                                                           31 30    768 0x2007d838
+                                                           32 31  64000 0x00723928
+                                                           33 32  65536 0x00733328
+                                                           34 33  65536 0x00703f28
+                                                           35 34  64000 0x00713f28
+                                                           36 35  64000 0x006f4528
+                                                           37 17  64000 0x2007e030
+```
+
+Rendered as 320x200 / 256x256 greyscale (Pillow) the 64,000-byte ones are the demo's pages
+(starfield, portrait, the two-women photo, and all the text screens) and the 65,536-byte ones
+are 256x256 textures (plasma, radial sun, blobs, stars, a photo). The two 768-byte blocks are
+6-bit palettes: `0x864a68` (the RGB table `0x4090cb` expands with) is exactly
+`4 * entry1` with the channels swapped (`out[3i]=4*in[3i+2]`, `out[3i+1]=4*in[3i+1]`,
+`out[3i+2]=4*in[3i]`), 768/768 bytes. So the page shown by order 0 is entry 10, the "LIES are
+filling up my body" screen, at `0x7c2a28`.
+
+### One hand-written loop per music order
+
+After the load (`0x40488f..0x404d3f`) the demo has a block of code per order. The first one
+(`0x404dac..0x404ed9`) is the whole of order 0: level = `256 - 4*row + trunc(10*sin(t/2))`,
+noise pass on `0x7c2a28` (mode 1), crossfade over the zeroed `0x8764f0`, present, `t += 0.2`.
+Each later block repeats that with its own page buffer and extra calls (`0x41a0e0`,
+`0x4027e6`, `0x41b4a0`, `0x419a75`, ...), i.e. each order has a different effect.
+
+### The noise table is a Watcom rand() LCG
+
+`0x423fbc` walks 128,000 bytes at `0x664ee0` (window `0x87646c += 0x367`, reset to 0 at
+`0xfa00`). A write hook on that range showed one writer, `0x40116f`, filling it from
+`0x409efa` = Watcom `rand()`:
+
+```
+seed = seed * 0x41C64E6D + 0x3039     mod 2^32
+rand() = (seed >> 16) & 0x7fff
+```
+
+the fill stores `rand() >> 7` (bits 23..30 of the seed). Starting from the RTL's seed 1 the
+generator reproduces the dumped table 128,000/128,000 bytes. (The seed was recovered by
+inverting the LCG from the dumped bytes, then turned out to be 1: the demo never calls
+`srand`.) The fill writes one byte past the end, at `0x6842e0`, which is where archive entry
+22 is loaded; indices 0..0x1f3ff are the table the noise pass reads.
+
+The noise pass itself (three code paths, mode `[0x87c119]`): sign-extended byte, arithmetic
+`sar` by 1 (mode 1) or 3 (mode 3) or by CL (mode 0), saturating add to the index. Measured
+exactly on three dumped dithered buffers.
+
+### The fade table is a float formula, not integer
+
+`0x40212b` builds 0x6549f8 as `flds 255.0; fild a; fdiv; fild b; fmul; call 0x40a698;
+fistpl`, so `table[a*256+b] = trunc((a/255)*b)`. All 65,536 entries match that in double
+precision; plain `a*b/255` differs on 12 entries, all exact multiples (e.g. 147*85 = 49*255,
+table 48). `0x40a698` is the truncation helper used before every `fistpl` here, which is also
+why the level sine is truncated, not rounded (level 251 at t 6.6: `10*sin(t/2) = -1.58`).
+
+### frame_oracle.py
+
+`re/frame_oracle.py` hooks the present call `0x409d3f` and dumps the buffer in **EAX** (Watcom
+passes that argument in a register; the stack at the entry is the return address and unrelated
+data). Reading `[0x864d7c]` instead gives the *previous* frame - that cost one debugging round
+and is why the first 40-frame set looked lagged by one. It also hooks `0x423fbc` to record the
+noise window offset the frame used (the recorded `0x87646c` is already post-increment, and the
+reset to 0 loses the remainder, i.e. exactly one frame in the 50-frame set).
+
+### Result
+
+```
+EMULOG=0 SKIP=35 python3 frame_oracle.py /tmp/ad2/frames 50     # 50 frames, 0..16,301 ms
+cd . && node web/tools/test-scene0.mjs
+window step: 50/50 exact
+level formula: 50/50 exact
+50/50 frames exact, 41 ms
+```
+
+50 presents sampled every 35th present, tracker rows 0..52, level 255..43, all byte-identical.
+A second set (`START=350 SKIP=1`, 120 consecutive presents from 3.4 s) is stepped with the
+scene's own state (level from the row, window and float32 t advanced by the scene) and prints
+`stateful run: 120/120 frames exact`, which is the path a player would take.
+`node web/tools/test-ovl.mjs` still prints 38/38 calls exact. The site player still plays the
+captured frames: the port is not wired into it, and orders 1+ are not ported.

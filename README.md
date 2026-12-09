@@ -1,12 +1,14 @@
 # angeldust2 - the heaven's gate (Chrometroidea, Jumper'97) - reverse engineering + web port
 
-> **Work in progress: no effect is ported yet.** The Windows port of the demo runs under a
+> **Work in progress: the first scene is ported.** The Windows port of the demo runs under a
 > Unicorn harness, its packed archive is mapped and the archive decoder is ported to readable
-> JS (`web/js/data/ovl.js`) and byte-exact against the original on all 38 calls. The demo's
-> own 256-entry colour table is recovered (it builds a 32bpp DIB and never calls a palette
-> API), the whole frame path is mapped, and golden frames are captured in colour from the
-> buffer the demo presents, including its music-row-driven fade-in. There is no readable port
-> of the scenes, no timeline and no music playback yet.
+> JS (`web/js/data/ovl.js`) and byte-exact against the original on all 38 calls. The blocks
+> turn out to be the demo's own pictures: 320x200 pages, 256x256 textures and two 6-bit
+> palettes. The demo's 256-entry colour table is recovered (it builds a 32bpp DIB and never
+> calls a palette API), the whole frame path is mapped, and **order 0 is a readable JS port**
+> (`web/js/scenes/order00.js`): its frames are byte-identical to the original's on 50 frames
+> sampled across the whole order (0-16.3 s). The site still plays captured frames; the rest
+> of the orders, the timeline/seek and the music are not ported yet.
 > Everything below marked *measured* was run; everything else is a plan.
 
 The demo is *angeldust phase II - the heaven's gate* by **chrometroidea** (tsc, atx, enok,
@@ -51,6 +53,26 @@ the symbol-from-value walk at 0x401496, the frequency init/rescale at 0x40136a /
 the bit reader (base 0x872440, byte position 0x87645c, bit buffer 0x876454) at 0x401329,
 match lengths `symbol - 0xfd` and a 12-bit ring buffer at 0x87b0db. Exact constants of the
 frequency model are **not yet decoded**.
+
+## What the blocks are (measured)
+
+The demo decodes all 36 entries into fixed buffers before the first frame (`0x401876(index,
+EAX = destination)`, logged with a hook on the decoder at `0x401762`). The 38 calls of
+`DEMO_CALL_ORDER` decode 36 distinct entries: entry 18 twice in a row (calls 18 and 19, into
+`0x6ca010` and `0x6d1d10`) and entry 17 again at the end (call 37, into `0x2007e030`).
+
+| entries | bytes | what they are |
+|---|---|---|
+| 7-13, 15-17, 20, 21, 24, 25, 29, 31, 34, 35 | 64,000 | **320x200 pages**: starfield, portrait, the two-women photo, and the text pages ("LIES are filling up my body", "it's a DUTY...", "LOVE is flatulence", "is this the gate of heaven ALREADY?", "[önuralom]", "[nincsenek álmaim]", "I don't care if you happy birthday", "YOU but idiot", "I tried ALL them", "adult", "2", "CHROME ASTROIDEA", "and", Japanese text) |
+| 2-6, 14, 32, 33 | 65,536 | **256x256 textures** (plasma, radial, blobs, stars, a photo) |
+| 1, 30 | 768 | **6-bit palettes**; entry 1 is the one used at the start (0x864a68 = 4 x the BGR-swapped bytes) |
+| 18 (32,000), 19 (19,318), 22 (28,012), 23 (14,458), 26-28 (9,600 x3) | - | not full pages; not identified yet |
+| 0 | 131,072 | the only entry decoded first (0x6055f8); its content is not a plain page |
+
+Order 0 reads the page at `0x7c2a28`, which is archive entry 10 (the "LIES" page), and the
+palette at `0x864a68`, built from entry 1.  The demo then runs **one hand-written loop per
+music order** (`0x404d3f` onward): each loop renders frames, with its own page buffer,
+dither amplitude (`0x87c119`) and fade formula, until the tracker order advances.
 
 ## Harness: the Windows port under Unicorn (`re/emu.py`)
 
@@ -102,7 +124,8 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   `0x664ee0` (128,000 bytes, window scrolls `0x367` bytes per call) to each index, saturating
   at 0/0xff -> `0x20156030` -> **`0x418abf`** crossfades it with a "previous frame" buffer at
   `0x2011b030` through the two 256x256 multiply tables at `0x6549f8`/`0x6648f8`
-  (`table[a*256+b] = round(a*b/255)`, built by `0x40212b`) -> `0x2012aa30` -> **`0x4185b3`**
+  (`table[a*256+b] = trunc((a/255)*b)`, built by `0x40212b`; see the exactness list below)
+  -> `0x2012aa30` -> **`0x4185b3`**
   copies it into the presented 8-bit buffer `[0x864d7c]` = `0x20000128` (allocated `0xfa00` at
   `0x409e64`) -> **`0x4090cb`** expands 8-bit to 32bpp through the RGB table at **`0x864a68`**
   (`<<2` per channel, written by `0x409d04`; `0x4010e0` is the 6-bit variant) -> `0x865018`,
@@ -125,17 +148,41 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   (the same library the port will use for music) for the position of `AD2.IT` at the harness
   clock: 2017 (order, row) positions over 279.9 s, e.g. 0 ms -> (0,0), 5 s -> (0,16),
   30 s -> (1,32). That is a model of the position, not fmod's own player; fmod is not run.
+- **Exact, the noise window**: the 128,000 bytes at `0x664ee0` are Watcom `rand()` (seed
+  1, never re-seeded: `seed = seed*0x41C64E6D + 0x3039`, `rand() = (seed>>16)&0x7fff`)
+  reduced to `rand() >> 7`, i.e. bits 23..30 of the seed.  The readable generator in
+  `web/js/effects/noise.js` reproduces the harness dump 128,000/128,000 bytes (checked with a
+  numpy LCG inversion; the same table is what makes the scene test below bit-exact).
+- **Exact, the fade table**: the 256x256 table at `0x6549f8`, built by `0x40212b`, is
+  `trunc((a / 255) * b)` in floating point - all 65,536 entries match, including the exact
+  multiples where integer `a*b/255` would be one higher.  `web/js/effects/fade.js` uses
+  exactly that formula.
+- **Exact, the first scene**: `web/js/scenes/order00.js` renders order 0 (page entry 10,
+  palette entry 1, noise mode 1, `level = 256 - 4*row + trunc(10*sin(t/2))` clamped at 255,
+  `t` a float32 advancing 0.2 per frame, noise window += 0x367 reset to 0 at 0xfa00).  Against
+  frames dumped from the demo's own present call (`re/frame_oracle.py`) every 35th present for
+  50 presents (0-16,301 ms of virtual time, tracker rows 0-52):
+  `cd . && node web/tools/test-scene0.mjs` prints `window step: 50/50 exact`, `level formula:
+  50/50 exact`, `50/50 frames exact, 41 ms`.  A second set of 120 consecutive presents from
+  3.4 s (`START=350 SKIP=1 python3 frame_oracle.py /tmp/ad2/frames-seq 120`, then
+  `FRAMEDIR=/tmp/ad2/frames-seq node web/tools/test-scene0.mjs`) is stepped by the scene's own
+  state and prints `stateful run: 120/120 frames exact`.  The level uses the `0x40a698`
+  truncation helper,
+  not rounding (verified: level 251 at t 6.6, where `10*sin(t/2)` is -1.58).
 - **Not exact, the rest**: the DirectDraw surface the demo locks (`0x864d80` -> buffer
   `0x2002d000`) is **blank** at Lock, Unlock and Blt, and a 12 M instruction write histogram
   shows no writes into either surface buffer, so the surface path is not the one that gets the
   picture. The Win32 port's frame timing against a real machine is not measured at all.
   Nothing has been compared against DOSBox or a real PC. `AD2.IT` has not been listened to (it
-  is only read for the position). No readable effect port, no timeline, no seek yet.
+  is only read for the position). Only order 0 is ported: orders 1+ (each with its own page
+  and extra drawing calls), the timeline/seek over the whole demo and the music are still to
+  do. The site player still plays captured frames, not the JS port.
 
 ## Next steps
 
-1. Decode what the 38 archive blocks are (the 64000-byte ones are 320x200 pages) and start
-   the per-scene readable port on top of `web/js/data/ovl.js`.
+1. Port the remaining order loops (`0x404efe` onward), one scene module each, diffed the same
+   way with `re/frame_oracle.py`; they add their own page buffers and extra drawing calls
+   (`0x41a0e0`, `0x4027e6`, `0x41b4a0`, `0x419a75`).
 2. Then the usual: timeline + seek from the libopenmpt position, music playback through
    libopenmpt, the write-ups.
 
