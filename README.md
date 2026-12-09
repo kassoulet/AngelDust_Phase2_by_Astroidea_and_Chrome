@@ -1,10 +1,11 @@
 # angeldust2 - the heaven's gate (Chrometroidea, Jumper'97) - reverse engineering + web port
 
-> **Work in progress: nothing is ported yet.** This directory holds the first session of
-> reverse engineering only: the Windows port of the demo runs under a Unicorn harness up to
-> its packed data archive, and the archive layout is mapped. There is no `web/` player yet,
-> no golden frames of the demo itself and therefore no port. Everything below marked
-> *measured* was run; everything else is a plan.
+> **Work in progress: no effect is ported yet.** The Windows port of the demo runs under a
+> Unicorn harness, its packed archive is mapped and the archive decoder is ported to readable
+> JS (`web/js/data/ovl.js`) and byte-exact against the original on all 38 calls. Golden frames
+> are captured from the buffer the demo draws into, but only as 8-bit indices: the demo's
+> colour table is not located yet, so there is no player and no port of the scenes.
+> Everything below marked *measured* was run; everything else is a plan.
 
 The demo is *angeldust phase II - the heaven's gate* by **chrometroidea** (tsc, atx, enok,
 mrz), released at **Jumper 1997** (Debrecen, Hungary). This directory is the **Windows port
@@ -79,32 +80,43 @@ enumeration callback, dialog procedures) are entered through generated trampolin
 - **Exact:** the unpacked `ad2.dat` DOS image (`re/unpack.py`) and its strings; the
   `ad2.dat` archive layout above (cross-checked against the port's own file calls); the
   boot sequence listed above up to the first archive block.
-- **Exact:** `re/lzdec.py` decodes **33 of the demo's 38 archive calls byte-exactly**
-  (131072, 768, 65536 x6, 64000 x11, 32000, 9600 x2, 28012, 14458, remainder), measured
-  with `cd re && python3 lzdec.py --check /tmp/ad2/blocks3` against dumps taken from the
-  demo's own decoder (`re/probe.py blocks`). The two bugs that had to be fixed: the
-  decoded symbol is `Z[i]` *before* the frequency update (not `i-1`), and the 12-bit ring
-  is a single buffer that persists across calls, written at `0x87b0db + edx` and read at
-  `0x87b0dc + ((edx - dist - 1) & 0xfff)`, with a per-call fill of `+1 .. +0xfc3` only.
-- **Not exact:** the other 5 calls (`blk11` 4 bytes, `blk18` 28, `blk19` 28, `blk20` 1251,
-  `blk29` 19) read ring bytes the demo leaves at `0x20`; the model has 0 there. So the
-  archive data layer is **not** finished and nothing is ported or shipped from it.
-- **Not done:** the harness runs the demo's frame loop (`timeGetTime` + fmod order/row,
-  2,115 presented frames in 6.7 s of virtual time) but every captured surface is blank
-  (all zeros), so there are **no goldens**, no port, no player, no site, no write-ups.
-  The palette path is not emulated either, so 8-bit index frames could not be shown in
-  colour. The Win32 port's frame timing against a real machine is not measured at all.
-  Nothing has been compared against DOSBox or a real PC. `AD2.IT` has not been listened
-  to.
+- **Exact:** `re/lzdec.py` decodes **all 38 of the demo's archive calls byte-exactly**
+  (131072, 768 x2, 65536 x8, 64000 x19, 32000 x2, 9600 x3, 28012, 19318, 14458 bytes),
+  measured with `cd re && python3 lzdec.py --check /tmp/ad2/blocks3` against dumps taken
+  from the demo's own decoder (`re/probe.py blocks`). The three bugs that had to be fixed:
+  the decoded symbol is `Z[i]` *before* the frequency update (not `i-1`); the 12-bit ring
+  is written at `0x87b0db + edx` and read at `0x87b0dc + ((edx - dist - 1) & 0xfff)`; and
+  the per-call `0x20` fill at `0x4017ea` is `inc; store; cmp $0xfc4; jl`, i.e. it covers
+  `+1 .. +0xfc4` (0xfc4 bytes) - a fill transcribed as `+1 .. +0xfc3` leaves the one slot
+  `0xfc4` at zero and is exactly the five calls that used to differ, every one of which
+  first differed on a read of `0xfc4`.
+- **Exact:** the readable JS port (`web/js/data/ovl.js`) reproduces the same 38 calls byte
+  for byte against those dumps: `cd . && node web/tools/test-ovl.mjs` prints
+  `38/38 calls exact, 36 archive entries, 141 ms` (measured 2026-12-09). The ring is kept
+  across calls because the original's is, but decoding each call with a fresh zeroed ring
+  gives the same 38/38 - no call reads above `0xfc4` before writing it.
+- **Not done:** the demo draws into the image's `.bss` frame buffer at `0x7c2a28` (320x200,
+  pitch 320), whose content the demo then copies and dithers into a heap buffer at
+  `0x20156030` (routine entered at `0x42401a`, called from `0x401187` with `src 0x7c2a28`,
+  `dst 0x20156030`, count `0xfa00`); that heap buffer changes every frame (`re/gold_fb.py`
+  with `FBADDR=0x20156030` samples it, 256 distinct values). The DirectDraw surface the demo
+  locks (`0x864d80` -> buffer `0x2002d000`) is **blank** at Lock, Unlock and Blt in this
+  harness (1 distinct value), and a 12 M-instruction write histogram of the frame loop shows
+  no writes into either surface buffer - so the surface path is not the one that gets the
+  picture. There is **no** `CreatePalette`, `SetPalette` or `SetEntries` call anywhere in
+  the demo's run (the harness stubs all three; they are never reached), so the demo's colour
+  table is internal and not yet located: the captured index frames are non-blank but can only
+  be viewed through a ramp. No readable effect port, no timeline, no seek yet. The Win32
+  port's frame timing against a real machine is not measured at all. Nothing has been
+  compared against DOSBox or a real PC. `AD2.IT` has not been listened to.
 
 ## Next steps
 
-1. Close the last 5 decoder calls (the `0x20` ring bytes), then port the decoder to
-   `web/js/data/ovl.js` with a node test replaying the demo's 38-call sequence.
-2. Find the buffer the demo actually draws the frame into (its `Unlock` surface is blank;
-   `CreateDIBitmap`/`CreateCompatibleDC`/`Blt` are imported) and stub the DirectDraw
-   palette, then capture goldens (`re/gold2/`).
-3. Then the usual: one readable module per scene, timeline + seek, libopenmpt for `AD2.IT`,
-   README exactness table with measured numbers, then the site and the two write-ups.
+1. Find where the demo sets its 256-colour table (no DirectDraw palette call is made) and
+   how `0x20156030` reaches the screen, so the index frames can be shown in colour.
+2. Decode what the 38 archive blocks are (the 64000-byte ones are 320x200 pages) and start
+   the per-scene readable port on top of `web/js/data/ovl.js`.
+3. Then the usual: timeline + seek, libopenmpt for `AD2.IT`, the site pages and the two
+   write-ups.
 
 Long-form log: `re/NOTES.md`.

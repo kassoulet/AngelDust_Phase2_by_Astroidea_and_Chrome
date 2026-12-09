@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>angeldust2 - porting notes</title>
+<link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+<header>
+  <h1>angeldust2 &mdash; the heaven's gate <small>porting notes</small></h1>
+  <nav><a href="index.html">Player</a><a href="about.html">The demo</a><a href="porting.html">Porting notes</a></nav>
+</header>
+<main>
+  <h2>Approach</h2>
+  <p>The Windows port is run under <b>Unicorn</b> with stubbed Win32, DirectDraw and fmod
+  (<code>re/emu.py</code>): real file I/O, a virtual clock that advances on
+  <code>timeGetTime</code>, fake surfaces, and a fake fmod song whose order/row come from the
+  harness. The demo's own code does all the work; the harness only reads its state and copies
+  out buffers. That gives reference dumps to diff a readable JavaScript port against.</p>
+
+  <h2>The archive decoder, ported</h2>
+  <p><code>web/js/data/ovl.js</code> is a readable transcription of <code>0x401762</code>:
+  bit reader, adaptive symbol model (F/C/Z arrays), static distance table, literal/match loop.
+  It is checked against the original's own output for every one of the demo's 38 calls:</p>
+  <pre><code>cd . &amp;&amp; node web/tools/test-ovl.mjs
+... 38/38 calls exact, 36 archive entries, 141 ms</code></pre>
+  <p>Three bugs had to be found in the Python model first, all from instruction-level traces:</p>
+  <ul>
+    <li>the decoded symbol is <code>Z[i]</code> taken <em>before</em> the frequency update
+    (the update restores the caller's ECX, and the shared epilogue returns it), not
+    <code>i-1</code>;</li>
+    <li>the ring is written at <code>0x87b0db + edx</code> and read at
+    <code>0x87b0dc + ((edx - dist - 1) &amp; 0xfff)</code>;</li>
+    <li>the per-call fill at <code>0x4017ea</code> is <code>inc; store; cmp $0xfc4; jl</code>,
+    so it covers <code>+1 .. +0xfc4</code> &mdash; one byte more than the first transcription,
+    and exactly the five calls that used to differ.</li>
+  </ul>
+
+  <h2>Where the frames are</h2>
+  <p>The demo renders into its own 320&times;200 buffer in the image's <code>.bss</code>
+  (<code>0x7c2a28</code>) and once per frame copies and dithers it into a heap buffer at
+  <code>0x20156030</code> (routine at <code>0x42401a</code>, called from
+  <code>0x401187</code> with a 64,000-byte count). The DirectDraw surface it locks
+  (<code>0x864d80</code>) stays blank in the harness, and the demo never calls
+  <code>CreatePalette</code>, <code>SetPalette</code> or <code>SetEntries</code> &mdash; its
+  colour table is internal and not yet located. The frames on the player page are therefore
+  index data shown through a grey ramp.</p>
+
+  <h2>What is exact / what is not</h2>
+  <table>
+    <tr><th>Exact</th><td>the archive layout; the decoder in Python and in JS, all 38 calls byte for byte</td></tr>
+    <tr><th>Measured, not exact</th><td>the captured frames: they are one valid run of the demo under a virtual clock, not what a real PC interleaves</td></tr>
+    <tr><th>Not done</th><td>colour table, readable per-scene port, timeline and seek, music through libopenmpt, write-ups</td></tr>
+  </table>
+  <p>Nothing here has been compared against DOSBox or a real machine, and no browser test of
+  this page has been run yet.</p>
+</main>
+</body>
+</html>

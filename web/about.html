@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>angeldust2 - the heaven's gate - the demo</title>
+<link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+<header>
+  <h1>angeldust2 &mdash; the heaven's gate <small>the demo</small></h1>
+  <nav><a href="index.html">Player</a><a href="about.html">The demo</a><a href="porting.html">Porting notes</a></nav>
+</header>
+<main>
+  <h2>The production</h2>
+  <p><i>angeldust phase II &mdash; the heaven's gate</i> is a PC demo by <b>chrometroidea</b>
+  (tsc, atx, enok, mrz), released at <b>Jumper 1997</b> in Debrecen, Hungary. The version this
+  project works from is the <b>Windows port by nap/dilemma</b>: <code>ad2.exe</code> plus
+  <code>fmod.dll</code>, a Watcom C/C++32 PE that opens a windowed 320&times;200 DirectDraw
+  surface, plays <code>AD2.IT</code> through Firelight FMOD and loads its graphics from
+  <code>ad2.dat</code>.</p>
+
+  <h2>The files</h2>
+  <table>
+    <tr><th><code>ad2.exe</code></th><td>253,952 B, PE32 Watcom C/C++32, base 0x400000, 114 imports (KERNEL32, USER32, GDI32, WINMM, DDRAW, fmod). Carries the engine's own strings: &ldquo;ASTROIDEA VIDEO ENGINE (AVE) 6.0&rdquo;, &ldquo;MOVS [MY OWN VECTOR SYSTEM] 0.20b&rdquo;.</td></tr>
+    <tr><th><code>ad2.dat</code></th><td>775,149 B: a complete PMODE/W 1.33 DOS build of the same demo (which cannot run from this package &mdash; it asks for an overlay file named <code>ad2.exe</code>), followed by the packed data archive the Windows build reads.</td></tr>
+    <tr><th><code>AD2.IT</code></th><td>974,093 B, the Impulse Tracker soundtrack, loaded by the port through fmod.</td></tr>
+    <tr><th><code>fmod.dll</code></th><td>Firelight FMOD 3.x.</td></tr>
+  </table>
+
+  <h2>The archive</h2>
+  <p><code>ad2.dat</code> ends with its own directory: 36 packed blocks, then 36 &times;
+  {u32 offset, u32 size} entries, then an 8-byte footer. The demo reads the footer, walks the
+  table and calls its decoder at VA <code>0x401762</code> once per block &mdash; 38 calls for
+  36 blocks, because it decodes block 18 twice in a row and block 17 once more at the end.</p>
+  <p>The decoder is an adaptive range coder driving an LZ77 token loop: 314 symbols (256
+  literals plus match lengths 3&hellip;60) with a frequency model that rescales at 0x7fff, a
+  static 4096-entry distance model, and a 12-bit ring buffer at <code>0x87b0db</code> that is
+  refilled with <code>0x20</code> at the start of every call.</p>
+
+  <h2>The music</h2>
+  <p><code>AD2.IT</code> has not been listened to in this project yet; the port will play it
+  through libopenmpt rather than the original fmod, and the site will say so.</p>
+</main>
+</body>
+</html>

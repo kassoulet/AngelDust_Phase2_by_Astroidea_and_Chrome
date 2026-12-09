@@ -83,10 +83,10 @@ class PosModel:
 
 
 class Decoder:
-    # The 0x4017ea fill only covers 0x87b0db+1 .. 0x87b0db+0xfc3, so the top of the ring
-    # keeps whatever the previous block left there, and later blocks read those leftovers.
-    # The ring therefore lives across calls; blocks must be decoded in the order the demo
-    # decoded them, and a fresh process starts from zeros.
+    # The 0x4017ea fill covers 0x87b0db+1 .. 0x87b0db+0xfc4, so the bytes above that keep
+    # whatever the previous call left there.  In the demo's 38 archive calls no read ever
+    # lands there before it is written (decoding the blocks with a fresh zeroed ring each
+    # call gives the same 38/38), so the ring is kept shared only because the original's is.
     ring = None
 
     @classmethod
@@ -181,13 +181,15 @@ class Decoder:
         size = struct.unpack_from('<I', self.src, 0)[0]
         for _ in range(17):
             self.value = self.value * 2 + self.bit()
-        # ring[0x87b0db + i] (0x4017ea fills 0x87b0db+1 .. 0x87b0db+0xfc3, the reads go to
-        # 0x87b0dc + (edi & 0xfff) = 0x87b0db + 1 + (edi & 0xfff), so one array of 0x1001
-        # bytes from 0x87b0db covers both ends, including the wrap write at edx == 0x1000)
+        # ring[0x87b0db + i] (the fill at 0x4017ea is `inc eax; movb $0x20,base+eax;
+        # cmp $0xfc4,%eax; jl` - store BEFORE the compare - so it writes 0x87b0db+1 ..
+        # 0x87b0db+0xfc4, 0xfc4 bytes; the reads go to 0x87b0dc + (edi & 0xfff) =
+        # 0x87b0db + 1 + (edi & 0xfff), so one array of 0x1001 bytes from 0x87b0db covers
+        # both ends, including the wrap write at edx == 0x1000)
         if Decoder.ring is None:
             Decoder.reset_ring()
         ring = Decoder.ring
-        for i in range(1, 0xfc4):
+        for i in range(1, 0xfc5):
             ring[i] = 0x20
         out = bytearray(size)
         edx = 0xfc4                              # 0x4017f9

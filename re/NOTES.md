@@ -274,3 +274,84 @@ gap is in what the *previous* calls leave behind, not in the initial fill. Not s
 
 Still not started: the JS port (`web/js/data/ovl.js`) - it depends on the decoder being
 exact - and the site shell.
+
+## Session 5 (2026-12-09)
+
+Goal: close the last five decoder calls, port the decoder to `web/js/data/ovl.js` with a node
+test, find the buffer the demo draws into, palette, site shell.
+
+### The decoder is exact: the fill was one byte short
+
+`re/diag.py` (new) replays each call with per-output-byte provenance (literal / match, ring
+index and ring value). Every one of the five remaining differences - `blk11` @3885, `blk18`
+and `blk19` @366, `blk20` @75, `blk29` @1322 - was a match read of ring index **`0xfc4`**,
+the first slot past the per-call fill, where the model had 0 (or a stale byte) and the demo
+had `0x20`.  The fill loop at `0x4017ea` is
+
+```
+4017ea: inc %eax
+4017eb: movb $0x20,0x87b0db(%eax)
+4017f2: cmp $0xfc4,%eax
+4017f7: jl 0x4017ea
+```
+
+i.e. it stores *before* the compare and therefore writes `+1 .. +0xfc4` (0xfc4 bytes).  The
+model's `range(1, 0xfc4)` stopped one short - the same off-by-one appears in the Session 3
+note "the initial fill is `1 .. 0xfc4`", which got transcribed as `0xfc3` in code.
+
+Fix (`re/lzdec.py`, `for i in range(1, 0xfc5)`):
+
+```
+cd re && python3 lzdec.py --check /tmp/ad2/blocks3
+... 38/38 calls exact
+```
+
+Ring persistence was re-measured at the same time: decoding every call with a *fresh zeroed*
+ring gives the same 38/38, so no call of this archive reads `0xfc5..0x1000` before writing it.
+The model keeps the ring shared only because the original's is.
+
+### JS port + node replay test
+
+`web/js/data/ovl.js`: `OvlArchive` (footer/table parse, 36 entries), `BlockDecoder` (bit
+reader MSB-first, `SymbolModel` F/C/Z with the rescale at 0x7fff, the static 4096-entry
+distance table, the literal/match loop), `DEMO_CALL_ORDER` = the demo's own 38-call order
+(0..17, 18, 18, 19..35, 17).  Two port bugs found by the test: `& 0xffffffff` in JS is a
+*signed* int32, so the range must be `>>> 0`; and `sequence.json` is indexed by *call*, so
+`blk07.bin` is call 7, not archive entry 7.
+
+```
+cd . && node web/tools/test-ovl.mjs
+... 38/38 calls exact, 36 archive entries, 141 ms
+```
+
+### Where the frames are
+
+New probes (`re/findfb.py`, `re/wrscan.py`, `re/base_probe.py`, `re/dd_probe.py`,
+`re/dumpbuf.py`, `re/gold_fb.py`) mapped the frame loop's writes:
+
+- The engine renders into the image's `.bss` frame buffer at **`0x7c2a28`** (320x200, pitch
+  320).  Dumped as an index image it reads "LIES are filling up my body" - the demo's intro
+  text screen (239 distinct values, 9,928 nonzero pixels, 74 ms .. 1.52 s: static).
+- Once per frame the demo copies and **dithers** it: routine entered at `0x42401a`, called
+  from `0x401187` with `src 0x7c2a28`, `dst 0x20156030`, `ecx 0xfa00` (64,000 bytes); its
+  inner loop is `lodsb; add al,ah; jc -> mov al,0xff; stosb` over a mask at `[ebp]` that
+  changes per frame.  `0x20156030` therefore changes every frame (256 distinct values, sampled
+  at 644 ms .. 6.34 s) and is the buffer that carries the presented picture.
+- The DirectDraw surface the demo locks (`0x864d80` -> desc `0x864fa4` -> lpSurface
+  `0x2002d000`) is **blank** (1 distinct value) at Unlock and at Blt, and a 12 M-instruction
+  write histogram shows no writes into either surface buffer (`0x20017000`, `0x2002d000`).
+  `Blt` is called on the primary (this `0x20015000`) with src `0x2002d000`, so the surface
+  path only ever blits the blank page in this harness.
+- **No palette call exists**: `CreatePalette` (vtable 5), `SetPalette` (31) and `SetEntries`
+  are never reached in the whole run (harness now stubs all three and records the entries).
+  The demo's 256-colour table is internal and has not been located, so captured frames can
+  only be viewed through a grey ramp.
+
+Golden capture: `re/gold_fb.py OUTDIR [N] [SKIP]` with `FBADDR=0x20156030` (the presented
+buffer) or the default `0x7c2a28` (the render target); raw 64000-byte index frames plus
+`frames.json` (ms + histogram).
+
+### Still not done
+
+The colour table, how `0x20156030` reaches the screen on a real machine, the per-scene readable
+port, timeline/seek, site pages.

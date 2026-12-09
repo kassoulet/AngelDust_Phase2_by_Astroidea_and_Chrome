@@ -194,11 +194,15 @@ ORDER, ROW = [0], [0]
 CALLS = [0]
 THREADS = []
 COUNT = collections.Counter()
+CALLERS = collections.Counter()        # (import name, return address) -> calls
+COMHITS = collections.Counter()        # (tag, method index) -> calls
+PALETTE = []                           # latest IDirectDrawPalette::SetEntries data (RGBA bytes)
 
 # IDirectDraw / IDirectDrawSurface vtable entry parameter counts (this excluded)
 DDN = [2, 0, 0, 0, 3, 4, 3, 2, 4, 4, 0, 2, 1, 2, 1, 1, 1, 1, 1, 0, 2, 3, 2, 3]
 SFN = [2, 0, 0, 1, 1, 5, 3, 5, 2, 2, 3, 2, 2, 1, 1, 1, 2, 1, 1, 2, 1, 1, 1, 2, 0, 4,
        1, 0, 1, 2, 2, 1, 1, 7, 1, 2, 1, 1, 1]
+PALN = [2, 0, 0, 1, 3, 2, 4, 0]        # IDirectDrawPalette: ..., GetCaps, GetEntries, Initialize, SetEntries
 
 
 def newsurf(tag, nmeth):
@@ -326,6 +330,7 @@ def api(uc, addr, size, _):
     sp = R(UC_X86_REG_ESP)
     a = [rd(sp + 4 + 4 * i) for i in range(10)]
     COUNT[name] += 1
+    CALLERS[(name, rd(sp))] += 1
     if os.environ.get('TRACEALL') == '1':
         log('%-24s %s' % (name, ' '.join(hex(x) for x in a[:6])))
     if name == 'CreateFileA':
@@ -433,10 +438,24 @@ def api(uc, addr, size, _):
         idx = (addr - COMB) // 16
         this = a[0]
         tag = COM.get(this, '?')
-        tab = DDN if tag == 'dd' else SFN
+        tab = DDN if tag == 'dd' else (PALN if tag == 'pal' else SFN)
+        COMHITS[(tag, idx)] += 1
         nargs = tab[idx] if idx < len(tab) else 0
         if not QUIET:
             log('COM', tag, idx, [hex(x) for x in a[1:1 + nargs]])
+        if os.environ.get('DDLOG') == '1' and tag in ('surf', 'dd') and idx in (5, 7, 11, 25, 32):
+            src = S.get(a[2] if idx != 7 else a[3], {}) if idx in (5, 7) else {}
+            extra = ''
+            if src.get('w'):
+                b = bytes(mu.mem_read(src['buf'], src['pitch'] * src['h']))
+                extra = ' src %08x %dx%d %d distinct' % (src['buf'], src['w'], src['h'], len(set(b)))
+            ds_ = S.get(this, {})
+            if idx == 32 and ds_.get('w'):
+                b = bytes(mu.mem_read(ds_['buf'], ds_['pitch'] * ds_['h']))
+                extra += ' unlocked %08x %d distinct' % (ds_['buf'], len(set(b)))
+            if idx == 25:
+                extra += ' desc %08x' % a[2]
+            print('  DD %s %d this %08x%s' % (tag, idx, this, extra), flush=True)
         v = 0
         if tag == 'dd':
             if idx == 21:                 # SetDisplayMode(w, h, bpp)
@@ -473,6 +492,22 @@ def api(uc, addr, size, _):
             elif idx == 4:                # CreateClipper
                 co = newsurf('clip', 16)
                 wr(a[2], co)
+            elif idx == 5:                # CreatePalette(desc, &pal, outer)
+                po = newsurf('pal', len(PALN))
+                wr(a[2], po)
+                log('  CreatePalette', hex(a[1]), '->', hex(po), 'flags', hex(rd(a[1])))
+        elif tag == 'pal':
+            if idx == 6:                  # SetEntries(flags, start, count, entries)
+                flags, start, count, ent = a[1], a[2], a[3], a[4]
+                b = bytes(mu.mem_read(ent, 4 * count))
+                if start == 0 and count >= 256:
+                    PALETTE[:] = list(b[:1024])
+                else:
+                    if len(PALETTE) < 1024:
+                        PALETTE[:] = [0] * 1024
+                    PALETTE[4 * start:4 * start + len(b)] = list(b)
+                log('  SetEntries flags', hex(flags), 'start', start, 'count', count,
+                    'first', b[:8].hex())
         elif tag == 'surf':
             ds = S.get(this, {})
             if idx == 12:                 # GetAttachedSurface(&caps, &out)
@@ -482,13 +517,19 @@ def api(uc, addr, size, _):
                 log('  GetAttachedSurface ->', hex(so))
             elif idx == 22:               # GetSurfaceDesc(desc)
                 fill_desc(a[1], ds)
+            elif idx == 31:               # SetPalette(pal, flags)
+                ds['pal'] = a[1]
             elif idx == 25:               # Lock(rect, desc, flags, h) -> surface memory
                 fill_desc(a[2], ds)
                 LASTLOCK[0] = this
             elif idx == 26:               # Unlock: the demo has finished drawing the frame
                 got_frame(ds, 'unlock')
-            elif idx in (5, 7):           # Blt / BltFast
-                got_frame(S.get(a[2], ds) if idx == 7 else ds, 'blt')
+            elif idx in (5, 7):
+                # Blt(this, destRect, srcSurface, srcRect, flags, fx) and BltFast(this, x, y,
+                # srcSurface, srcRect, flags): the demo draws into the *offscreen* surface it
+                # locks (0x864d80) and blits that onto the primary, so the source is the frame.
+                src = S.get(a[2]) if idx == 7 else S.get(a[2], ds)
+                got_frame(src, 'blt-src')
             elif idx == 11:               # Flip
                 got_frame(ds, 'flip')
         ret(nargs + 1, v)
