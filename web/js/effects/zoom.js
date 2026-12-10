@@ -50,7 +50,9 @@ export function scaleBlitAdd(src, dst, x, y, zoom) {
   const a = (0x03200000 - (zoom | 0)) | 0;
   const scale = Number((BigInt(a) << 16n) / 0x03200000n) | 0;
   const eax = Number(BigInt.asIntN(32, (BigInt(scale) * 0x800000n) >> 16n));
-  const extent = eax >> 12;                            // cl is the byte 0x2c at 0x419a2c, so 12
+  // `mov 0x419a2c,%cl` reads the byte inside the routine's *data area*: it is 0x10 there, so
+  // the sar takes 16, not 12 (measured: zoom 0xc80000 draws the 192x192 square at 160,100)
+  const extent = eax >> 16;
   if (extent === 0) return dst;
   const step = Math.floor(0x800000 / (extent >>> 0)) >>> 0;
 

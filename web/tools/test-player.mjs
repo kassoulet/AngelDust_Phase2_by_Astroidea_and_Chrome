@@ -24,7 +24,7 @@ const distinct = (px) => new Set(px).size;
 const sum = (px) => px.reduce((a, v) => (a + v) % 1e9, 0);
 
 const page = await openBrowser('about:blank');
-await page.goto(URL);
+await page.goto(URL + (URL.includes('?') ? '&' : '?') + 't=' + Date.now());   // no stale HTML/JS
 await page.waitFor('/frames captured/.test(document.getElementById("status").textContent)');
 
 const status = await page.eval('document.getElementById("status").textContent');
@@ -61,19 +61,23 @@ ok('capture seek changes the frame', sum(cap1) !== sum(cap2),
   `mean at seek ${bright(cap2).toFixed(1)} vs ${bright(cap1).toFixed(1)}`);
 ok('seek shows a brighter frame', bright(cap2) > bright(cap1));
 
-// -- the JS port -------------------------------------------------------------
-await page.click('#m-port');
+// -- the JS port, order 0 ----------------------------------------------------
+await page.click('#m-order0');
 await page.waitFor('/present \\d+/.test(document.getElementById("modenote").textContent)');
 const note = await page.eval('document.getElementById("modenote").textContent');
 ok('port mode reports state', /present \d+/.test(note), note);
 const port0 = await page.pixels();
 await page.shot(SHOTS + '/port-seek.png');
-ok('port frame is not blank', distinct(port0) > 3, distinct(port0) + ' distinct colours');
+ok('port starts black like the capture (fade-in)', distinct(port0) === 1, distinct(port0) + ' colours');
+await page.eval(`(() => { const s = document.getElementById('seek'); s.value = '900';
+  s.dispatchEvent(new Event('input')); })()`);
+const portBright = await page.pixels();
+ok('port frame is not blank at 90 %', distinct(portBright) > 3, distinct(portBright) + ' distinct colours');
 ok('port differs from the capture at the same time', sum(port0) !== sum(cap2));
 
 // the port frame must be deterministic: leave the mode and come back
 await page.click('#m-capture');
-await page.click('#m-port');
+await page.click('#m-order0');
 await page.waitFor('/present \\d+/.test(document.getElementById("modenote").textContent)');
 const port0b = await page.pixels();
 ok('port frame is a pure function of the time', sum(port0) === sum(port0b));
@@ -86,7 +90,7 @@ const port1 = await page.pixels();
 const after = await page.eval('document.getElementById("modenote").textContent');
 await page.shot(SHOTS + '/port-seek2.png');
 ok('port seek moves the present', before !== after, after);
-ok('port seek changes the frame', sum(port0) !== sum(port1));
+ok('port seek changes the frame', sum(portBright) !== sum(port1));
 
 // play the port for a bit: it must animate
 await page.eval(`(() => { const s = document.getElementById('seek'); s.value = '500';
@@ -97,6 +101,32 @@ await page.click('#play');
 const port2 = await page.pixels();
 await page.shot(SHOTS + '/port-play.png');
 ok('port animates', sum(port1) !== sum(port2));
+
+// -- the JS ports of orders 1 and 2 ------------------------------------------
+for (const id of ['order1', 'order2']) {
+  await page.click('#m-' + id);
+  await page.waitFor(`/present \\d+/.test(document.getElementById("modenote").textContent)`);
+  const note1 = await page.eval('document.getElementById("modenote").textContent');
+  ok(`${id} reports its state`, /present \d+/.test(note1), note1);
+  const f0 = await page.pixels();
+  await page.shot(SHOTS + '/' + id + '0.png');
+  ok(`${id} frame is not blank`, distinct(f0) > 3, distinct(f0) + ' distinct colours');
+  await page.eval(`(() => { const s = document.getElementById('seek'); s.value = '500';
+    s.dispatchEvent(new Event('input')); })()`);
+  const f1 = await page.pixels();
+  const note2 = await page.eval('document.getElementById("modenote").textContent');
+  await page.shot(SHOTS + '/' + id + '1.png');
+  ok(`${id} seek moves the present`, note1 !== note2, note2);
+  ok(`${id} seek changes the frame`, sum(f0) !== sum(f1));
+  // seeking back to the same point must give the same frame (replay is deterministic)
+  await page.eval(`(() => { const s = document.getElementById('seek'); s.value = '0';
+    s.dispatchEvent(new Event('input')); })()`);
+  const g0 = await page.pixels();
+  await page.eval(`(() => { const s = document.getElementById('seek'); s.value = '500';
+    s.dispatchEvent(new Event('input')); })()`);
+  const g1 = await page.pixels();
+  ok(`${id} replay is deterministic`, sum(f1) === sum(g1) && sum(f0) === sum(g0));
+}
 
 // 4:3 aspect and integer scaling, as the CSS promises
 const box = await page.eval(`(() => { const c = document.getElementById('screen');

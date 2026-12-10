@@ -3,24 +3,27 @@
 //
 //   * "captured frames": the PNGs the original produced under the Unicorn harness
 //     (re/capture_site.py), at the virtual times recorded with them, in the demo's own palette;
-//   * "JS port, order 0": web/js/scenes/order00.js rendering the first scene from the two
-//     blocks it needs (data/order0/page.bin = archive call 10, palette.bin = call 1 expanded,
-//     written by web/tools/mkorder0data.mjs) - the same code web/tools/test-scene0.mjs diffs
-//     against the harness frames.
+//   * "JS port": the readable ports in web/js/scenes/, one button per music order that has one.
+//     data/scenes.json carries, for every present of those orders, the tracker row the demo used
+//     and the noise window it was at (measured from the harness - re/frame_oracle.py SKIP=1 for
+//     order 1, re/o2probe.py for order 2), so a scene seek is a replay from the order's first
+//     present and lands on the same state.
 //
-// The port keeps the original's present clock instead of replaying: the frame routine advances
-// its frame time 0.2 per present, and the harness runs 2 presents per 19 ms tick during order 0,
-// so the state at any moment is a pure function of the time -
+// Order 0 is a pure function of the present clock: the frame routine advances its time 0.2 per
+// present and the harness runs 2 presents per 19 ms tick, so
 //
 //   k = floor(ms / 9.5),  t = ts[k] (float32 sum of 0.2, k times),  window = advance^k(0)
 //
-// with the tracker row from the libopenmpt position table in data/order0/itpos.json.  That clock
-// reproduces the harness's 120 consecutive presents 350..469 (3.326 s to 4.464 s) frame for
-// frame; order 0 runs 2,106 presents, to t = 421.2073.
+// with the tracker row from the libopenmpt position table in data/order0/itpos.json; that clock
+// reproduces the harness's 120 consecutive presents 350..469 frame for frame and order 0 runs
+// 2,106 presents, to t = 421.2073.  Orders 1 and 2 keep their own rolling buffers, so they are
+// replayed present by present from the order's first present (fast: ~1 ms a present).
 
 import { levelForRow, stepTime, crossfade } from './effects/fade.js';
 import { dither, advance } from './effects/noise.js';
 import { Order0Scene } from './scenes/order00.js';
+import { Order1Scene } from './scenes/order01.js';
+import { Order2Scene, zoomForRow } from './scenes/order02.js';
 
 const canvas = document.getElementById('screen');
 const ctx = canvas.getContext('2d');
@@ -33,22 +36,23 @@ const status = document.getElementById('status');
 const modenote = document.getElementById('modenote');
 const modeBtns = {
   capture: document.getElementById('m-capture'),
-  port: document.getElementById('m-port'),
+  order0: document.getElementById('m-order0'),
+  order1: document.getElementById('m-order1'),
+  order2: document.getElementById('m-order2'),
 };
 
 const W = 320, H = 200, NPIX = W * H;
-
-// the original's present clock during order 0 (2 presents per 19 ms tick) and its length
-const PORT_PRESENT_MS = 9.5;
-const PORT_KMAX = 2106;
+const PORT_PRESENT_MS = 9.5;      // the original's present clock (2 presents per 19 ms tick)
+const PORT_KMAX = 2106;           // order 0's length in presents
 
 let frames = [];          // {img, ms}
 let t0 = 0, t1 = 0;       // first / last capture time (ms)
 let playing = false;
-let pos = 0;              // current time in ms
+let pos = 0;              // current time in ms (capture mode: absolute; port mode: in the scene)
 let last = 0;             // performance.now() of the last tick
 let mode = 'capture';
-let port = null;          // {scene, rows, ts, offsets, lut, img, rgba}
+let assets = null;        // {archive blocks, palette, lut, img, rgba, scenes}
+let port = null;          // the selected port scene: {id, scene, k, pixels, total, msAt, seek}
 
 const fmt = (ms) => {
   const s = ms / 1000;
@@ -67,7 +71,7 @@ function drawCapture() {
 
 // the tracker row at a time, from the libopenmpt table ([[ms, row], ...], ascending)
 function rowAt(ms) {
-  const rows = port.rows;
+  const rows = assets.rows;
   let lo = 0, hi = rows.length - 1;
   while (lo < hi) {
     const mid = (lo + hi + 1) >> 1;
@@ -76,37 +80,125 @@ function rowAt(ms) {
   return rows[lo][1];
 }
 
+// ---- the ports -------------------------------------------------------------------------
+// Every port exposes: total (presents), msAt(k), seek(k) (state at present k) and pixels.
+// They share one palette, so the canvas conversion is shared too.
+
+function order0Port() {
+  const scene = Order0Scene.fromBuffers(assets.page, assets.palette);
+  const ts = new Float32Array(PORT_KMAX + 1);        // 0x8764b0 after k presents
+  const offsets = new Int32Array(PORT_KMAX + 1);     // noise window after k presents
+  for (let k = 1; k <= PORT_KMAX; k++) {
+    ts[k] = stepTime(ts[k - 1]);
+    offsets[k] = advance(offsets[k - 1]);
+  }
+  const p = {
+    id: 'order0', total: PORT_KMAX, msAt: (k) => k * PORT_PRESENT_MS, pixels: scene.pixels,
+    seek(k) {
+      const row = rowAt(Math.min(k * PORT_PRESENT_MS, assets.rows[assets.rows.length - 1][0]));
+      const t = ts[k];
+      const level = levelForRow(row, t);
+      dither(scene.page, scene.noise, offsets[k], 1, scene.dithered);
+      crossfade(scene.dithered, level, scene.pixels);
+      this.note = 'order 0, present ' + k + ', row ' + row + ', level ' + level
+        + ' (t ' + t.toFixed(3) + ')';
+    },
+  };
+  return p;
+}
+
+function replayPort(id, makeScene, table) {
+  let scene = null;
+  const p = {
+    id, scene: null, k: -1, total: table.row.length, pixels: null,
+    msAt: (k) => (table.ms ? table.ms[k] : k * PORT_PRESENT_MS),
+    seek(k) {
+      if (!scene || k < this.k) {                    // replay from the order's first present
+        scene = makeScene();
+        this.scene = scene;
+        this.k = -1;
+      }
+      while (this.k < k) {
+        this.k++;
+        const r = scene.render(table.row[this.k], table.win[this.k]);
+        this.pixels = r.pixels;
+      }
+      this.note = id + ', present ' + k + ', row ' + table.row[k];
+    },
+  };
+  return p;
+}
+
+function makeOrder1() {
+  return new Order1Scene({
+    page: assets.page, page7: assets.page7, tex: assets.tex, texmap: assets.texmap,
+    palette: assets.palette,
+  });
+}
+
+function makeOrder2() {
+  // the blur at 0x41a454 rewrites the page in place, so every replay needs its own copy
+  const sc = new Order2Scene({ page: assets.page.slice(), zoomSrc: assets.zoom, noise: assets.noise2 });
+  let started = false;
+  // Order2Scene keeps its own noise window and the 0x87650c flag; adapt it to render(row).
+  return {
+    render(row) {
+      if (row > 0) started = true;
+      return { pixels: sc.frame(row, started) };
+    },
+  };
+}
+
+function selectPort(id) {
+  if (!assets) return null;
+  if (id === 'order0') return order0Port();
+  if (id === 'order1' && assets.scenes.order1) {
+    return replayPort('order 1', makeOrder1, assets.scenes.order1);
+  }
+  if (id === 'order2' && assets.scenes.order2) {
+    return replayPort('order 2', makeOrder2, assets.scenes.order2);
+  }
+  return null;
+}
+
 function drawPort() {
-  const k = Math.min(PORT_KMAX, Math.max(0, Math.floor(pos / PORT_PRESENT_MS)));
-  const row = rowAt(Math.min(pos, port.rows[port.rows.length - 1][0]));
-  const t = port.ts[k];
-  const level = levelForRow(row, t);
-  const scene = port.scene;
-  dither(scene.page, scene.noise, port.offsets[k], 1, scene.dithered);
-  crossfade(scene.dithered, level, scene.pixels);
-  const lut = port.lut, px = scene.pixels, rgba = port.rgba;
+  if (!port) {                                  // still loading
+    modenote.textContent = 'loading the port...';
+    return;
+  }
+  const k = Math.min(port.total - 1, Math.max(0, Math.round(pos / PORT_PRESENT_MS)));
+  port.seek(k);
+  const lut = assets.lut, px = port.pixels, rgba = assets.rgba;
   for (let i = 0; i < NPIX; i++) rgba[i] = lut[px[i]];
-  ctx.putImageData(port.img, 0, 0);
-  modenote.textContent = 'order 0, present ' + k + ', row ' + row + ', level ' + level
-    + ' (t ' + t.toFixed(3) + ')';
+  ctx.putImageData(assets.img, 0, 0);
+  modenote.textContent = port.note;
 }
 
 function draw() {
-  if (mode === 'port') {
-    if (!port) return;                    // still loading
-    drawPort();
-  } else {
+  if (mode === 'capture') {
     drawCapture();
+    tcur.textContent = fmt(pos - t0);
+    seek.value = String(Math.round(((pos - t0) / (t1 - t0)) * 1000));
+  } else {
+    drawPort();
+    const end = port ? port.msAt(port.total - 1) : 0;
+    tcur.textContent = fmt(pos);
+    seek.value = String(end > 0 ? Math.round((pos / end) * 1000) : 0);
   }
-  tcur.textContent = fmt(pos - t0);
-  seek.value = String(Math.round(((pos - t0) / (t1 - t0)) * 1000));
+}
+
+function rangeEnd() {
+  return mode === 'capture' ? t1 : (port ? port.msAt(port.total - 1) : 0);
+}
+function rangeStart() {
+  return mode === 'capture' ? t0 : 0;
 }
 
 function tick(now) {
   if (!playing) return;
   pos += now - last;
   last = now;
-  if (pos >= t1) { pos = t1; setPlaying(false); }
+  if (pos >= rangeEnd()) { pos = rangeEnd(); setPlaying(false); }
   draw();
   if (playing) requestAnimationFrame(tick);
 }
@@ -116,49 +208,58 @@ function setPlaying(on) {
   playBtn.textContent = on ? '\u23F8' : '\u25B6';
   bigBtn.hidden = on;
   if (on) {
-    if (pos >= t1) pos = t0;
+    if (pos >= rangeEnd()) pos = rangeStart();
     last = performance.now();
     requestAnimationFrame(tick);
   }
 }
 
-async function loadPort() {
+async function loadAssets() {
   const getBin = (url) => fetch(url).then((r) => {
     if (!r.ok) throw new Error(url + ' ' + r.status);
     return r.arrayBuffer();
   }).then((b) => new Uint8Array(b));
-  const [page, palette, itpos] = await Promise.all([
+  const [page, palette, tex, page7, texmap, zoom, itpos, scenes] = await Promise.all([
     getBin('data/order0/page.bin'),
     getBin('data/order0/palette.bin'),
+    getBin('data/order1/tex.bin'),
+    getBin('data/order1/page7.bin'),
+    getBin('data/order1/texmap.bin'),
+    getBin('data/order2/zoom.bin'),
     fetch('data/order0/itpos.json').then((r) => r.json()),
+    fetch('data/scenes.json').then((r) => (r.ok ? r.json() : {})),
   ]);
-  const scene = Order0Scene.fromBuffers(page, palette);
-  const ts = new Float32Array(PORT_KMAX + 1);        // 0x8764b0 after k presents
-  const offsets = new Int32Array(PORT_KMAX + 1);     // noise window after k presents
-  for (let k = 1; k <= PORT_KMAX; k++) {
-    ts[k] = stepTime(ts[k - 1]);
-    offsets[k] = advance(offsets[k - 1]);
-  }
-  const lut = new Uint32Array(256);                  // palette as the canvas wants it (ABGR)
+  const lut = new Uint32Array(256);            // palette as the canvas wants it (ABGR)
   for (let i = 0; i < 256; i++) {
     lut[i] = 0xff000000 | (palette[3 * i + 2] << 16) | (palette[3 * i + 1] << 8) | palette[3 * i];
   }
   const img = new ImageData(W, H);
-  port = { scene, rows: itpos.rows, ts, offsets, lut, img, rgba: new Uint32Array(img.data.buffer) };
+  assets = {
+    page, palette, tex, page7, texmap, zoom, rows: itpos.rows, scenes, lut, img,
+    rgba: new Uint32Array(img.data.buffer), noise2: null,
+  };
+  if (scenes.order2 && scenes.order2.noise) assets.noise2 = new Uint8Array(scenes.order2.noise);
 }
 
 function setMode(next) {
+  modeBtns.capture.classList.toggle('on', next === 'capture');
+  for (const id of ['order0', 'order1', 'order2']) {
+    modeBtns[id].classList.toggle('on', next === id);
+  }
   mode = next;
-  for (const [name, btn] of Object.entries(modeBtns)) btn.classList.toggle('on', name === next);
-  if (next === 'port' && !port) {
+  pos = 0;
+  if (next === 'capture') { pos = t0; }
+  if (!assets) {
     modenote.textContent = 'loading the port...';
-    loadPort()
-      .then(() => { modenote.textContent = ''; draw(); })
+    loadAssets()
+      .then(() => { port = selectPort(next); modenote.textContent = ''; draw(); })
       .catch((e) => {
         modenote.textContent = '';
         status.textContent = 'could not load the port: ' + e.message;
       });
+    return;
   }
+  port = selectPort(next);
   draw();
 }
 
@@ -183,17 +284,22 @@ async function load() {
 playBtn.addEventListener('click', () => setPlaying(!playing));
 bigBtn.addEventListener('click', () => setPlaying(true));
 modeBtns.capture.addEventListener('click', () => setMode('capture'));
-modeBtns.port.addEventListener('click', () => setMode('port'));
+modeBtns.order0.addEventListener('click', () => setMode('order0'));
+modeBtns.order1.addEventListener('click', () => setMode('order1'));
+modeBtns.order2.addEventListener('click', () => setMode('order2'));
 seek.addEventListener('input', () => {
-  pos = t0 + (Number(seek.value) / 1000) * (t1 - t0);
+  const a = rangeStart(), b = rangeEnd();
+  pos = a + (Number(seek.value) / 1000) * (b - a);
   draw();
 });
 addEventListener('keydown', (e) => {
   if (e.code === 'Space') { e.preventDefault(); setPlaying(!playing); }
-  if (e.code === 'ArrowRight') { pos = Math.min(t1, pos + 200); draw(); }
-  if (e.code === 'ArrowLeft') { pos = Math.max(t0, pos - 200); draw(); }
-  if (e.code === 'Home') { pos = t0; draw(); }
-  if (e.code === 'End') { pos = t1; draw(); }
+  if (e.code === 'ArrowRight') { pos = Math.min(rangeEnd(), pos + 200); draw(); }
+  if (e.code === 'ArrowLeft') { pos = Math.max(rangeStart(), pos - 200); draw(); }
+  if (e.code === 'Home') { pos = rangeStart(); draw(); }
+  if (e.code === 'End') { pos = rangeEnd(); draw(); }
 });
 
-load().catch((e) => { status.textContent = 'could not load the capture: ' + e.message; });
+load()
+  .then(() => { tend.textContent = fmt(t1 - t0); })
+  .catch((e) => { status.textContent = 'could not load the capture: ' + e.message; });

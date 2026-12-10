@@ -62,6 +62,10 @@ def on_present(uc, addr, size, ud):
     if ret == LOOP2_RET and dumped[0] < dumpn:
         d = os.path.join(out, 'p%05d' % n)
         os.makedirs(d, exist_ok=True)
+        if dumped[0] == 0:
+            # the 128,000-byte noise table this scene built, and the window it is at
+            open(os.path.join(out, 'noise.bin'), 'wb').write(bytes(uc.mem_read(0x664ee0, 128000)))
+            open(os.path.join(out, 'window.bin'), 'wb').write(bytes(uc.mem_read(0x87646c, 4)))
         if pending['pre'] is not None:
             open(os.path.join(d, 'pre.bin'), 'wb').write(pending['pre'])
         open(os.path.join(d, 'post.bin'), 'wb').write(bytes(uc.mem_read(0x7b2a28, 64000)))

@@ -212,36 +212,45 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   checked row by row: `re/rowprobe3.py` records 30,400 registers (all 95 drawn rows x 320
   columns) and the port reproduces every one, and `re/rowdump.py`'s after-row frames are 0
   bytes different from the port's.
-- **Ported, partly verified, order 2's chain** (loop `0x4052b2`, session 10): per present
-  `0x41872a` clears the frame (`rep stosd`), `0x41a454` blurs the page at `0x7b2a28` in place,
-  `0x401180` dithers it into the frame, and on the tracker's row 0 - and only once the order
-  has passed its first row 0 - `0x419a75` adds archive entry 14 zoomed with `0xfac80000`.  The
-  port is `web/js/scenes/order02.js` + `web/js/effects/zoom.js`; `cd web && node
-  tools/test-order2.mjs` reads the 40 frames `re/o2probe.py` dumped (presents 5656-5695, the
-  start of that loop) and prints
+- **Exact, order 2's chain** (loop `0x4052b2`, sessions 10-11): per present `0x41872a` clears
+  the frame (`rep stosd`), `0x41a454` blurs the page at `0x7b2a28` in place, `0x401180` dithers
+  it into the frame, and `0x419a75` adds archive entry 14 zoomed **on every frame** - with
+  `0xfac80000` only once the order has passed a row 0 (`[0x87650c] == 1 && row == 0`), otherwise
+  with `(200 - 24*row) << 16` (the jump at `0x407bc6`).  The port is
+  `web/js/scenes/order02.js` + `web/js/effects/zoom.js`; `cd web && node tools/test-order2.mjs`
+  reads the frames `re/o2probe.py` dumped (presents 5656-5674, the start of that loop) and prints
   ```
-  blur (0x41a454): 40/40 frames exact
-  archive entry 14 vs the dumped 0x812a28 buffer: 0 bytes differ
-  dither (0x401180): 0/34 frames exact
+  blur (0x41a454): 19/19 frames exact
+  archive entry 14 (65536 bytes) vs the dumped 0x812a28 prefix: 0 bytes differ
+  window at the first dumped present: 0x6ce0
+  dither + zoom (0x401180 + 0x419a75): 19/19 frames exact
   ```
-  (measured 2026-12-10).  The blur is byte-exact on every dumped frame - it reads zeros outside
-  the page, so the neighbouring pages never matter - and the zoom's source buffer is entry 14,
-  but **the rest of the chain is not reproduced yet**: the frame at those presents is not
-  `dither(page)`, because the page there is mostly zero (21,064 nonzero bytes) while the frame
-  carries values that no noise-window offset explains, so either another routine writes the
-  frame or the noise pass reads a different source.  The zoom blit's own arithmetic is
-  therefore not verified against a frame either.
+  (measured 2026-12-10).  So the whole frame is accounted for: the blurred page, the noise table
+  at its advancing window and the zoom of entry 14 - nothing else writes it.  Two things made
+  this look like a mystery source earlier: the blit's source is 256 bytes per row and it walks
+  256 rows, i.e. all 65,536 bytes of entry 14 (the probe dumped 64,000, so the last rows read
+  past the dump), and a quick sign-extended noise reconstruction in a probe script silently
+  wrapped negative bytes (a `Uint8Array.map`), which made every window look wrong.  The
+  dither's window is not a free parameter: `0x404d48` zeroes `[0x87646c]` when an order starts
+  and `0x401187` adds `0x367` per pass, wrapping to 0 at `0xfa00`; the test takes the value
+  `re/o2probe.py` dumped at the first present and walks the chain from there.  The sprite
+  routines `0x41a4b6` / `0x41a487` are exact too, called directly in the harness
+  (`re/spriteProbe.py`): 0/4000 and 0/64000 bytes differ.
 - **Not exact, the rest**: the DirectDraw surface the demo locks (`0x864d80` -> buffer
   `0x2002d000`) is **blank** at Lock, Unlock and Blt, and a 12 M instruction write histogram
   shows no writes into either surface buffer, so the surface path is not the one that gets the
   picture. The Win32 port's frame timing against a real machine is not measured at all.
   Nothing has been compared against DOSBox or a real PC. `AD2.IT` has not been listened to (it
   is only read for the position). Orders 0, 1 and the order-2 chain (clear, blur, dither, the
-  16.16 zoom blit, the 80x50 sprite) are ported; the later orders, the timeline/seek over the
-  whole demo and the music are still to do, and the port is not wired into the player for
-  orders 1-2 yet. Browser checks use headless Chrome through `web/tools/cdp.mjs`
-  (`node web/tools/test-player.mjs`), which passes for the order-0 port and the captured-frame
-  player.
+  16.16 zoom blit, the 80x50 sprite) are ported and exact against the harness; the sprite/mosaic
+  order (`0x405e8b`) is only mapped, not ported - its loop also draws through `0x41996c` (a
+  table-driven warp copy), `0x41f11b` and `0x4028c3` and crossfades through `0x418abf`, none of
+  which is ported, and no frames have been captured from it (it runs much later in the demo: a
+  harness run has to reach it, which takes tens of minutes). The later orders, the timeline/seek
+  over the whole demo and the music are still to do. Browser checks use headless Chrome through
+  `web/tools/cdp.mjs` (`node web/tools/test-player.mjs`), which passes for the captured-frame
+  player and the three port modes (order 0 by clock, orders 1-2 by replay from the order's
+  first present, each with a scene seek).
 
 ## The later orders: what the routines draw
 

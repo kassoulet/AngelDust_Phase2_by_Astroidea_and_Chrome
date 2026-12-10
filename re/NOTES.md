@@ -767,3 +767,56 @@ accumulator. Sources are 256 bytes per row; the destination add saturates.
 `0x41a487` adds the 80x50 sprite at 0x41a500 (the code is its buffer) with saturation, and
 0x41a4b6 fills it from byte 0 of every fourth byte of a 320-wide image - the order that uses
 them tiles copies of the frame's own subsample across the screen as the row grows (0x405e8b+).
+
+## Session 11 (2026-12-10): order 2 exact, sprite primitives verified, player wiring
+
+**Order 2's frame is fully accounted for.** The chain is clear (`0x41872a`) -> blur in place
+(`0x41a454`) -> dither the page with the noise table (`0x401180`) -> zoom archive entry 14
+(`0x419a75`) -> present, and the zoom runs on *every* frame: `0xfac80000` only when
+`[0x87650c] == 1 && row == 0`, otherwise the `0x407bc6` branch computes `(200 - 24*row) << 16`.
+19 of the 19 dumped presents (5656-5674) are byte-exact, `cd web && node tools/test-order2.mjs`:
+
+    blur (0x41a454): 19/19 frames exact
+    archive entry 14 (65536 bytes) vs the dumped 0x812a28 prefix: 0 bytes differ
+    window at the first dumped present: 0x6ce0
+    dither + zoom (0x401180 + 0x419a75): 19/19 frames exact
+
+Two things made this look like "another writer" for a while, both in my probes, not the demo:
+
+1. the blit's source is 256 bytes per row and it walks 256 rows, so it reads 65,536 bytes -
+   all of entry 14.  `o2probe.py` dumped 64,000, so the last rows of the square read past the
+   dump (nothing there in JS -> NaN -> 0), which showed up as ~465 differing pixels in rows
+   192-195 and hid the fact that everything else already matched;
+2. the residual diagnostics did `noise.map(b => (b << 24) >> 24)` on a `Uint8Array`, whose
+   `map` returns a `Uint8Array` again and wraps the negatives back to 0..255.  Every window
+   then looked wrong (best 49 %).  `dither()` itself was always right; the ad-hoc probes were
+   not.  The measured [0x87646c] at the first dumped present is 0x7047, one `0x367` step past
+   the 0x6ce0 that frame used, which is what `window.bin` in the probe now pins down.
+
+The noise table was never rebuilt per scene: the 128,000 bytes at 0x664ee0 dumped at present
+5656 are identical to `watcomNoise()` (checked byte for byte), so the LCG seed stays 1.
+
+**Sprite primitives.** `re/spriteProbe.py` calls the routines directly with a ramp:
+
+* `MODE=mask` `0x41a4b6(0x68b810)` -> 4,000 bytes at 0x41a500: `spriteFromMask`, 0 bytes differ;
+* `MODE=add` `0x41a487(dst)` -> 64,000 bytes: `addSprite`, 0 bytes differ.
+
+**Sprite/mosaic order (`0x405e8b`) - mapped, not ported.** Its loop is
+`0x41996c` (a table-driven warp copy through the word tables at 0x5885f8 and 0x6055f8, with a
+saturating `add %bh` variant), `0x41f11b`, `0x4028c3`, a crossfade `0x418abf` with noise mode 3
+(`0x87c119 = 3` at 0x405d0c), then dither into `[0x8764f0]`, `0x41a4b6` on that copy and 13
+`0x41a487` adds gated by the row `[0x87654c]`, the first unconditional and the rest at
+
+    0xbb80(48000) >2, 0xf0(240) >15, 0xbc70(48240) >18, 0x78(120) >25, 0xbc70 >26,
+    0x5dc0(24000) >31, 0x5eb0(24240) >34, 0x2e7c(11900) >47, 0x8d7c(36220) >50,
+    0x2ef4(12020) >56, 0x8df4(36340) >58, 0x5e78(24120) >61   (offsets in bytes of the frame)
+
+then `present` at 0x40607c.  Porting it needs those three routines plus frames from that order;
+a harness run has to reach it (it is far past present 6000) so nothing of it is verified yet.
+
+**Player.** `web/js/player.js` has three port modes behind the buttons (order 0, 1, 2) and a
+scene seek: order 0 stays a pure function of the present clock, orders 1-2 replay from the
+order's first present with the measured per-present row and noise window from
+`web/data/scenes.json` (`web/tools/mkscenes.mjs`).  `node web/tools/test-player.mjs` passes
+(capture source + all three ports, seek and determinism; `cdp.mjs` now disables the HTTP cache,
+which had been serving a stale `player.js`).
