@@ -35,3 +35,11 @@ export function crossfade(dithered, level, out = new Uint8Array(dithered.length)
   for (let i = 0; i < dithered.length; i++) out[i] = Math.floor(a * dithered[i]);
   return out;
 }
+
+// The same routine with both sources live (order 1 passes the tunnel frame as arg1 and the
+// dithered page as arg2): out = trunc(level * a / 255) + trunc((255 - level) * b / 255).
+export function crossfade2(a, b, level, out = new Uint8Array(a.length)) {
+  const la = level / 255, lb = (255 - level) / 255;
+  for (let i = 0; i < a.length; i++) out[i] = Math.floor(la * a[i]) + Math.floor(lb * b[i]);
+  return out;
+}

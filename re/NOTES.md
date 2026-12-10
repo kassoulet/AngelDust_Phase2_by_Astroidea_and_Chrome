@@ -702,3 +702,68 @@ The player has two sources behind buttons: the captured frames (default) and "JS
 `itpos.json` (order-0 rows from libopenmpt). It renders with `Order0Scene.fromBuffers` and
 `dither`/`crossfade`, and shows the present number, row, level and t. No browser test was run
 (no Chrome on this machine; the snap Firefox BiDi tools others use were not set up here).
+
+## Session 10 (2026-12-10): the order-1 band made exact, and the order-2 chain
+
+### What the rotozoom band (0x41a1ba) actually does, line by line
+
+Three mistakes, each found by diffing registers instead of pixels:
+
+1. **The guard.** `0x41a2f0: cmpl $0xfffe0000` is dead code: `0x41a2fa` compares the same
+   global again and its flags are the ones `jg` at `0x41a304` tests. So a row is drawn when
+   `D > 0x20000`, not when `|D| <= 0x20000`. (With the second reading the loop divides by zero
+   at row 110 of every call - `D = A*110 - r*A` passes exactly through 0 there - which is a
+   good sign the reading is wrong.)
+2. **D is not `A*110`.** `0x41a20b: add %eax,0x41a094` adds `(-sin(c0)) << 6`, so
+   `D = cos(c0)*110 - sin(c0)*64`. At c0 = 509 that is -900,900 + 10,368 = -890,532, and the
+   first drawn row (d0 = 38,400) has D = 133,218.
+3. **The idiv dividend at 0x41a311 is a shld-only 64-bit pair**: `shld $16,%eax,%edx` with no
+   `shl $16,%eax` (the 0x419a75 blit has both). For span = -(row1-row0)<<16 = -1,245,184 the
+   pair is 0xFFFFFFED_FFED0000 = -77,310,656,512, not -81,604,378,624.
+4. **ebx's top half** comes in through `ror $16` + `xor %ax,%ax` + `or %eax,%ebx`
+   (0x41a34a-0x41a35d): ebx = (bits 16..31 of step*B) << 16 | cl << 8 | bl.
+5. **0x41a428 runs after the band**, not before: the band uses 0x41a078/0x41a07c as they stand
+   when 0x41a0e0 is entered (-290 / 320 at present 2155).
+
+Everything else in the port was already right (the copy, the sin/cos/warp tables, the word
+table from block 5 through 0x4045da's transform, texture = block 6, page = block 7).
+
+How it was checked: `re/rowprobe3.py` hooks 0x41a3af (the first inner-loop instruction) at
+present 2155 and records ecx/ebx/ebp/esi at every column of every drawn row - 95 rows x 320 =
+30,400 registers. The port reproduces all 30,400. `re/rowdump.py` dumps the 64,000-byte
+scratch frame at the 0x41a0e0 entry and after the rows with d0 = 38,400/38,080/37,120; run
+from that entry frame the port's band is 0 bytes different after each of them.
+
+```
+cd re && PRESENT_TARGET=2155 python3 rowprobe3.py        # column-level registers
+cd re && python3 rowdump.py /tmp/ad2/rowdump              # entry/after-row frames
+PROBE=/tmp/ad2/o1probe FRAMEDIR=/tmp/ad2/frames-o1seq node web/tools/test-scene1.mjs
+```
+
+### The order-2 chain
+
+The present call's return address says which loop presented a frame: 0x404e78 (order 0),
+0x405059 (the 0x404efe loop, order 1), 0x40523c (0x4050cf), 0x40533d (0x4052b2, order 2),
+0x4054ca (0x4053ad). The 0x4052b2 loop runs
+
+```
+0x41872a(dst, 0xfa00)      clear (rep stosd, len >> 2 dwords)
+0x41a454(0x7b2a28)         blur in place: p[i] = (p[i-1] + p[i+1] + p[i-320] + p[i+320]) >> 2
+0x401180(page, dst)        the same noise pass as the other orders
+0x419a75(160, 100, 0x812a28, dst, 0xfac80000)   only when row == 0 and [0x87650c] == 1
+present(dst)
+```
+
+and the next loop (0x4053ad) repeats it with `((row << 6) - 0x538) << 16` every frame plus a
+second `0x0ac80000` blit on the first row 0. Both are in `web/js/effects/zoom.js` and
+`web/js/scenes/order02.js`.
+
+`0x419a75` is a 16.16 blit with a self-relocating argument block: the half-extent is
+`((0x03200000 - zoom) << 16) / 0x03200000`, then `>> 28` (the `sar %cl` at 0x419acf takes its
+shift count from the byte 0x2c at 0x419a2c, i.e. the last byte of the `mov 0x2c(%esp),%eax`
+before it, masked to 12), and the sample step is `floor(0x800000 / extent)` with a 16.16
+accumulator. Sources are 256 bytes per row; the destination add saturates.
+
+`0x41a487` adds the 80x50 sprite at 0x41a500 (the code is its buffer) with saturation, and
+0x41a4b6 fills it from byte 0 of every fourth byte of a 320-wide image - the order that uses
+them tiles copies of the frame's own subsample across the screen as the row grows (0x405e8b+).

@@ -1,0 +1,208 @@
+// Order 1 of angeldust2: the tunnel, a polar warp of a rotated band of page 7, blended with
+// the dithered page.
+//
+// The loop at 0x404efe is, per present:
+//
+//   row   = tracker row (0x4010b3)                   level = 4*row + trunc(30*sin(t))
+//   c2    = trunc(sin(t/10)*350 + 650)               0x41a0c2
+//   c0    = trunc(750 - |sin(t/20)*300|)             0x41a0c0
+//   0x41a0e0(scratch)     slide page 7 through the scratch frame, then draw the rotozoomed
+//                         band of texture 6 over it (0x41a428, 0x41a1ba)
+//   0x4027e6(sin(t)*3000) flat row table from the scroll value 0x86510c (the argument is unused)
+//   0x41b4a0(base+0xfa00, scratch)   the polar warp -> the tunnel buffer
+//   0x401180(0x7c2a28, dithered)     noise pass on page 10 (mode 1)
+//   0x418abf(tunnel, dithered, base, level)
+//   present(base);  [0x86510c] = sin(t/10)*50 + cos(t/3)*40 + sin(t/7)*30
+//
+// During order 1 the frame time 0x8764b0 is frozen at 421.2073059082031 (the loop no longer
+// adds 0.2), so c0, c2 and the scroll value are the same on every frame; what moves is `level`
+// (the tracker row), the row table once per present, and the rotozoom's scan offset, 0x41a078
+// -= 8 and 0x41a07c += 4 per frame.
+//
+// 0x41a0e0 slides a 64,000-byte page 7 through the scratch frame: src = page + (0x578 - c2) +
+// 320*(c0>>1), and it copies to the end of the 0xfa00-byte page with one wrap; the rest of the
+// scratch frame keeps the previous frame's bytes. The rotozoom then writes a 220-row band that
+// starts 10,560 bytes before the scratch frame and ends at +61,440, so the scene keeps one big
+// buffer (the demo's 240,000-byte allocation at [0x8764f4]) with the frame at SCRATCH.
+//
+// The rotozoom is 16.16 fixed point with the 8192-scale sin/cos tables (0x842928 / 0x863a28),
+// samples texture 6, and reads archive block 4 as 16-bit column displacements (0x843a28 holds
+// the raw texture by the time the frame loop runs - 0x4045da's transform is overwritten by the
+// archive decode that follows it).
+
+import { sinCosTables, buildPolarMap, buildWarpTable, buildWordTable, rowTable, warp } from '../effects/polar.js';
+import { dither, watcomNoise } from '../effects/noise.js';
+import { crossfade2 } from '../effects/fade.js';
+
+export const PAGE_CALL = 10;              // the "LIES" page the noise pass dithers
+export const SCROLL_CALL = 7;             // page 7, what the copy slides through the scratch
+export const TEX_CALL = 6;                // 256x256 texture the rotozoom samples
+export const TEXMAP_CALL = 5;             // block 0x4045da turns into the column-offset table
+export const NOISE_MODE = 1;
+
+export const T_FROZEN = Math.fround(421.2073059082031);   // 0x8764b0 during order 1
+export const SCRATCH = 0x1f400;           // the scratch frame inside the scene buffer
+export const F4_LEN = 240000;             // the demo's scratch allocation at [0x8764f4]
+
+const u32 = (v) => Number(BigInt.asUintN(32, v)) | 0;     // low 32 bits as an int32
+const mul = (a, b) => BigInt(a) * BigInt(b);              // exact 64-bit product
+
+// 0x8764b0 -> the globals the order-1 loop derives from it
+export function frameParams(t) {
+  const c2 = Math.trunc(Math.sin(t / 10) * 350 + 650);            // 0x404f78
+  const c0 = Math.trunc(750 - Math.abs(Math.sin(t / 20) * 300));  // 0x404f9a
+  const scroll = Math.fround(Math.fround(Math.sin(t / 10) * 50)
+    + Math.fround(Math.cos(t / 3) * 40) + Math.fround(Math.sin(t / 7) * 30));   // 0x405059
+  const levelAdd = Math.trunc(Math.sin(t) * 30);                  // 0x404f3a
+  return { c0, c2, scroll, levelAdd };
+}
+
+// level = 4*row + trunc(30*sin(t)), with the demo's "row 0 after the first row" special case
+// (level 255 instead of 0) and the clamp at 255
+export function levelForRow(row, levelAdd, started) {
+  let level = 4 * row;
+  if (level === 0 && started) level = 0xff;
+  level += levelAdd;
+  return level > 0xff ? 0xff : level;
+}
+
+// 0x41a1ba: 220 rows of 320 columns; each source texel writes five scanlines (0x280, 0x3c0,
+// 0x500, 0x640, 0x780 bytes apart)
+export class Rotozoom {
+  constructor(page7, tex6, texMap4) {
+    this.page = page7;                     // 64,000 bytes, archive call 7
+    this.tex = tex6;                       // 65,536 bytes, archive call 6 (256x256)
+    this.words = buildWordTable(texMap4);  // 0x843a28 as 65,536 16-bit column displacements
+    const { sin, cos } = sinCosTables();
+    this.sin = sin;
+    this.cos = cos;
+    this.ax78 = 110;                       // 0x41a078, -= 8 per frame
+    this.ax7c = 120;                       // 0x41a07c, += 4 per frame
+    this.row0 = 230;                       // 0x41a080
+    this.row1 = 250;                       // 0x41a084
+  }
+
+  // 0x41a0e0(dest): dest is the scratch frame inside `buf`
+  frame(buf, dest, c0, c2) {
+    // the sliding copy (rep movsl, so whole dwords only)
+    let src = (0x578 - c2) + 320 * (c0 >> 1);
+    let len = 64000 - src;
+    if (len <= 0) {
+      len += src;
+      src -= 64000;
+      len -= src;
+    }
+    const page = this.page, n = len & ~3;
+    for (let i = 0; i < n; i++) buf[dest + i] = page[src + i];
+    this.row1 = (230 + ((c0 - 0x15e) >> 3)) & 0xffff;
+    this.band(buf, dest, c0, c2);
+    // 0x41a428 runs after the band, so the scan offset the band uses is 0x41a078/0x41a07c as
+    // they stand when 0x41a0e0 is entered (-290 / 320 at present 2155, from the harness)
+    this.ax78 = (this.ax78 - 8) | 0;
+    this.ax7c = (this.ax7c + 4) | 0;
+    // the clamp after the band
+    if (this.row0 < 1) this.row0 = 1;
+    const last = (this.row1 - 1) & 0xffff;
+    if (this.row0 > last) this.row0 = last;
+  }
+
+  band(buf, dest, c0, c2) {
+    const words = this.words, page = this.tex;
+    const A = this.cos[c0], C = this.sin[c0], F = this.cos[c2], G = this.sin[c2];
+    // 0x41a094: cos(c0)*110 + (-sin(c0))*64 (0x41a206 negates sin and shifts it left by 6)
+    let D = (Math.imul(A, 110) + Math.imul(-C, 64)) | 0;
+    let B = ((A << 7) + Math.imul(C, 110)) | 0;                  // 0x41a090
+    let E = (Math.imul(F, -160) + u32(mul(G, B) >> 13n)) | 0;    // 0x41a08c
+    B = (u32(mul(F, B) >> 13n) - Math.imul(G, -160)) | 0;
+    const H = u32(mul(G, C) >> 13n);                             // 0x41a09c
+    const Cn = u32(mul(F, C) >> 13n);                            // 0x41a0a0
+    const Gn = -G;
+    let Ev = E, Bv = B, Dv = D;
+    const span = (-((this.row1 - this.row0) << 16)) | 0;         // 0x41a0b4
+    let d0 = 0x13240;                                           // 0x41a0d0
+    for (let r = 0; r < 220; r++) {
+      // 0x41a2f0's `cmp $0xfffe0000` is dead (0x41a2fa compares again and its flags win): the
+      // row is drawn only when Dv > 0x20000
+      if (Dv > 0x20000) {
+        // idiv: the dividend is the 64-bit pair (edx:eax) built at 0x41a311-0x41a314, with
+        // `shld $16` only - the asm does not shift eax, unlike the 0x419a75 variant
+        const hi = (((span < 0 ? 0xffff : 0) << 16) | ((span >>> 16) & 0xffff)) >>> 0;
+        const dividend = BigInt.asIntN(64, (BigInt(hi) << 32n) | BigInt(span >>> 0));
+        const step = Number(dividend / BigInt(Dv)) | 0;
+        // ecx = low32(step*E') with its low half replaced by the top 16 bits of
+        // low32(step*B' >> 16), then cl by (step*B' >> 32) + 0x41a07c
+        const pe = Math.imul(step, Ev);
+        const pb = u32(mul(step, Bv) >> 16n);
+        let cl = (((u32(mul(step, Bv) >> 32n)) & 0xff) + (this.ax7c & 0xff)) & 0xff;
+        let bl = ((u32(mul(step, Ev) >> 32n) & 0xff) + (this.ax78 & 0xff)) & 0xff;
+        let ecx = ((pe & 0xffff0000) | (pb & 0xff00) | cl) | 0;
+        // ebx = (bits 16..31 of step*B') << 16 | ch(=cl)<<8 | bl; the top half comes in through
+        // `ror $16` + `xor %ax,%ax` + `or %eax,%ebx` (0x41a34a-0x41a35d)
+        let ebx = ((((pb & 0xffff) << 16) | (cl << 8) | bl)) | 0;
+        // ebp = low32(step*F) with bp = bits 32..47 of step*G ; esi = ror16(low32(step*G>>16))
+        const pg = mul(step, Gn);
+        const g16 = u32(pg >> 16n);                       // low32 of step*G >> 16
+        const f16 = u32(mul(step, F) >> 16n);             // low32 of step*F >> 16
+        const ebp = ((Math.imul(step, F) & 0xffff0000) | ((g16 >>> 16) & 0xffff)) | 0;
+        const esi = (((g16 & 0xffff) << 16) | (f16 >>> 16)) | 0;
+        let cf = 0;
+        let edi = 0x10900 - d0 + dest;
+        for (let c = 0; c < 320; c++) {
+          let t1 = (ecx >>> 0) + (ebp >>> 0) + cf;
+          cf = t1 > 0xffffffff ? 1 : 0;
+          ecx = t1 >>> 0;
+          let t2 = (ebx >>> 0) + (esi >>> 0) + cf;
+          cf = t2 > 0xffffffff ? 1 : 0;
+          ebx = t2 >>> 0;
+          ebx = ((ebx & 0xffff00ff) | ((ecx & 0xff) << 8)) >>> 0;   // mov %cl,%bh
+          const idx = ebx & 0xffff;                                 // mov %bx,%dx
+          const v = page[idx];
+          const off = words[idx];
+          buf[edi + 0x280 + off] = v;
+          buf[edi + 0x3c0 + off] = v;
+          buf[edi + 0x500 + off] = v;
+          buf[edi + 0x640 + off] = v;
+          buf[edi + 0x780 + off] = v;
+          edi++;
+        }
+      }
+      Ev = (Ev - H) | 0;
+      Bv = (Bv - Cn) | 0;
+      Dv = (Dv - A) | 0;
+      d0 -= 0x140;
+    }
+  }
+}
+
+export class Order1Scene {
+  constructor({ page, page7, tex, texmap, palette }) {
+    this.page = page;                      // page 10, the dithered page (same as order 0)
+    this.palette = palette;
+    this.rot = new Rotozoom(page7, tex, texmap);
+    this.map = buildPolarMap();
+    this.tab = buildWarpTable();
+    this.noise = watcomNoise();
+    this.buf = new Uint8Array(F4_LEN);     // [0x8764f4]
+    this.tunnel = new Uint8Array(64000);   // base + 0xfa00
+    this.dithered = new Uint8Array(64000);
+    this.pixels = new Uint8Array(64000);   // base
+    this.rows = new Uint8Array(256);
+    this.p = frameParams(T_FROZEN);
+    this.started = false;                  // 0x87650c
+    this.k = 0;
+  }
+
+  // one present.  `window` is the noise window (0x87646c) the original used for this frame.
+  render(row, window) {
+    const p = this.p;
+    if (row > 0) this.started = true;
+    const level = levelForRow(row, p.levelAdd, this.started);
+    this.rot.frame(this.buf, SCRATCH, p.c0, p.c2);
+    this.rows = rowTable(p.scroll);
+    warp(this.buf, SCRATCH, this.map, this.tab, this.rows, this.tunnel);
+    dither(this.page, this.noise, window, NOISE_MODE, this.dithered);
+    crossfade2(this.tunnel, this.dithered, level, this.pixels);
+    this.k++;
+    return { level, pixels: this.pixels };
+  }
+}

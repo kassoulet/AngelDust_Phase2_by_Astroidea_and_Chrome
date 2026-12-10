@@ -178,41 +178,90 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   mapping itself against both oracle sets and prints `port clock (present k at k*9.5 ms):
   50/50 frames exact` and `120/120 frames exact` (measured 2026-12-09) - the clock the site
   player uses in port mode, measured over 0-16.3 s, not extrapolated past it.
-- **Measured, order 1's frame chain** (`0x404efe`..`0x4050b0`, `re/NOTES.md` session 9): per
-  frame it copies a scrolled window of a 128,000-byte texture into a scratch buffer
-  (`0x41a0e0`), draws a rotozoomed texture band into it (`0x41a1ba`: 0x140 columns x 5 rows
-  per texel row, 16.16 steps from the tables at `0x842928`/`0x863a28`, column map at
-  `0x843a28`), rebuilds the 256-byte row-offset table at `0x5177b8` (`0x4027e6`), warps the
-  scratch through the polar tables (`0x41b4a0`: per pixel `u = uv[3i]`,
+- **Exact, order 1's frame chain** (`0x404efe`..`0x4050b0`, `re/NOTES.md` sessions 9-10): per
+  frame it slides a window of page 7 through a 240,000-byte scratch allocation (`0x41a0e0`),
+  draws a rotozoomed band of texture 6 into it (`0x41a1ba`: 320 columns x 5 scanlines per texel
+  row, 16.16 steps from the tables at `0x842928`/`0x863a28`, column map at `0x843a28`),
+  rebuilds the 256-byte row-offset table at `0x5177b8` (`0x4027e6`), warps the scratch through
+  the polar tables (`0x41b4a0`: per pixel `u = uv[3i]`,
   `v = uv[3i+1] + rowtab[uv[3i+1]]`, `dst[i] = src[W[((v&0xff)<<8) | u]]`), and crossfades that
   tunnel frame with the dithered LIES page at `level = 4*row + trunc(30*sin(t))` with `t`
-  frozen at 421.2073 (`0x8764b0` stops advancing in this order).  A memory-write hook on the
-  crossfade's first source (`0x2012aa30`) sees 448,000 writes, all from `0x41b4d6` inside the
-  warp - 7 frames x 64,000 pixels - so the warp *is* what fills it.  **Order 1 is not ported:**
-  with the warp missing, both a plain fade of the page and a blend against a static first source
-  are 0/45 exact against the 45 captured order-1 frames (first diff at byte 15 and 105), and
-  porting it needs the tables (`0x5178b8`, `0x5466b8`) and the scratch composition generated,
-  not dumped.
+  frozen at 421.2073 (`0x8764b0` stops advancing in this order).  The port
+  (`web/js/scenes/order01.js`, `web/js/effects/polar.js`) builds the polar map, the warp table,
+  the sine tables, the row table and the 65,536-word column table in JS from archive entries 4,
+  5, 6 and 7 - no dumped tables - and every one of them is byte-identical to the original's:
+  ```
+  cd web && PROBE=/tmp/ad2/o1probe FRAMEDIR=/tmp/ad2/frames-o1seq node tools/test-scene1.mjs
+    ok   polar map 0x5178b8 (192000 bytes) - first diff -1
+    ok   warp table 0x5466b8 (65536 dwords) - first diff -1
+    ok   sin/cos tables 0x863a28 / 0x842928 - first diff -1 / -1
+    ok   row table 0x5177b8 - trunc(-84.45061492919922) = -84
+    ok   c0 / c2 from the frozen frame time - 509 / 314
+    ok   0x41a0e0 scratch frame (copy + band) - first diff -1
+    ok   0x41b4a0 warp -> tunnel - first diff -1
+    ok   0x418abf crossfade -> presented - first diff -1
+    ok   noise pass on page 10 - first diff -1
+    486/488 consecutive order-1 presents (486 ms, first misses: 2105, 2106)
+  ```
+  (measured 2026-12-10).  The port renders every stage of a dumped present (2155) byte-exactly
+  and, replayed over the 488 consecutive presents 2105-2592, matches 486 of them - including
+  all 45 captures at 2150, 2160, ... 2590.  The two misses are the first two presents: the
+  port starts from a zeroed scratch allocation, while the original enters order 1 with order
+  0's leftovers still in that 240,000-byte block, so bytes the copy and the band do not write
+  differ for two frames.  From present 2107 on, 486/486 are exact.  The band itself was also
+  checked row by row: `re/rowprobe3.py` records 30,400 registers (all 95 drawn rows x 320
+  columns) and the port reproduces every one, and `re/rowdump.py`'s after-row frames are 0
+  bytes different from the port's.
+- **Ported, partly verified, order 2's chain** (loop `0x4052b2`, session 10): per present
+  `0x41872a` clears the frame (`rep stosd`), `0x41a454` blurs the page at `0x7b2a28` in place,
+  `0x401180` dithers it into the frame, and on the tracker's row 0 - and only once the order
+  has passed its first row 0 - `0x419a75` adds archive entry 14 zoomed with `0xfac80000`.  The
+  port is `web/js/scenes/order02.js` + `web/js/effects/zoom.js`; `cd web && node
+  tools/test-order2.mjs` reads the 40 frames `re/o2probe.py` dumped (presents 5656-5695, the
+  start of that loop) and prints
+  ```
+  blur (0x41a454): 40/40 frames exact
+  archive entry 14 vs the dumped 0x812a28 buffer: 0 bytes differ
+  dither (0x401180): 0/34 frames exact
+  ```
+  (measured 2026-12-10).  The blur is byte-exact on every dumped frame - it reads zeros outside
+  the page, so the neighbouring pages never matter - and the zoom's source buffer is entry 14,
+  but **the rest of the chain is not reproduced yet**: the frame at those presents is not
+  `dither(page)`, because the page there is mostly zero (21,064 nonzero bytes) while the frame
+  carries values that no noise-window offset explains, so either another routine writes the
+  frame or the noise pass reads a different source.  The zoom blit's own arithmetic is
+  therefore not verified against a frame either.
 - **Not exact, the rest**: the DirectDraw surface the demo locks (`0x864d80` -> buffer
   `0x2002d000`) is **blank** at Lock, Unlock and Blt, and a 12 M instruction write histogram
   shows no writes into either surface buffer, so the surface path is not the one that gets the
   picture. The Win32 port's frame timing against a real machine is not measured at all.
   Nothing has been compared against DOSBox or a real PC. `AD2.IT` has not been listened to (it
-  is only read for the position). Only order 0 is ported: orders 1+ (each with its own page
-  and extra drawing calls), the timeline/seek over the demo and the music are still to do. No
-  browser test of the page has been run (there is no Chrome on this machine).
+  is only read for the position). Orders 0, 1 and the order-2 chain (clear, blur, dither, the
+  16.16 zoom blit, the 80x50 sprite) are ported; the later orders, the timeline/seek over the
+  whole demo and the music are still to do, and the port is not wired into the player for
+  orders 1-2 yet. Browser checks use headless Chrome through `web/tools/cdp.mjs`
+  (`node web/tools/test-player.mjs`), which passes for the order-0 port and the captured-frame
+  player.
 
 ## The later orders: what the routines draw
 
 Read from the disassembly and, where stated, measured in the harness.
 
-- **`0x419a75`** - a **scaled blit**. Arguments are x, y, width, height, a fixed-point zoom
-  and the source/destination buffers; it clips to 320x200 and steps the source with
-  `idiv 0x3200000` / `0x800000` fixed-point arithmetic. Order 2 uses it to draw entry 14 (a
-  256x256 texture, `0x812a28`) into `0x8764e4` with a zoom factor (`0x405314`, `0x405464`),
-  i.e. a picture that zooms in. Order 2 also clears its buffer with `0x41872a` and blurs it
-  with `0x41a454` (a 3x3 average of the four neighbours over 64,000 bytes) and adds an 80x50
-  sprite from `0x41a500` (`0x41a487`, saturating add).
+- **`0x419a75(x, y, src, dst, zoom)`** - an **additive saturating zoom blit**; the five
+  arguments are stashed into the routine's own data area (it is a DOS-era subroutine that
+  writes its parameters into its code, `0x419a1c`..`0x419a6f`).  The half-extent of the square
+  it draws is `scale = ((0x03200000 - zoom) << 16) / 0x03200000`, `extent = scale >> 28`
+  (the `sar %cl` takes its count from the byte `0x2c` at `0x419a2c`, i.e. from the *inside* of
+  the preceding instruction, so it is 12 after masking), and the sample step is
+  `floor(0x800000 / extent)` walked with a 16.16 accumulator over a 256-byte row stride;
+  `dst[i] = min(255, dst[i] + src[...])`.  Order 2 draws entry 14 (`0x812a28`) with it at
+  (160, 100) on the tracker's row 0 (`0x405314`, zoom `0xfac80000`) and every frame of the next
+  order with `((row << 6) - 0x538) << 16` (`0x405464`), i.e. a picture that zooms in.  Order 2
+  also clears its buffer with `0x41872a` (`rep stosd`, `len >> 2` dwords) and blurs the page
+  with `0x41a454` (`p[i] = (p[i-1] + p[i+1] + p[i-320] + p[i+320]) >> 2`, in place, forward)
+  and adds an 80x50 sprite from `0x41a500` (`0x41a487`, saturating add) that `0x41a4b6` fills
+  from byte 0 of every fourth byte of a 320-wide image.  All four are ported in
+  `web/js/effects/zoom.js`.
 - **`0x4027e6`** - fills the **256-byte per-row offset table** at `0x5177b8` with
   `trunc([0x86510c])` for all 256 rows: a flat scroll of the warp's `v` coordinate. The
   sibling entry `0x402811` fills the same table with a sine profile
