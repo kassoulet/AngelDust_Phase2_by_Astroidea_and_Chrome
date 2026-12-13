@@ -1088,3 +1088,83 @@ passes, which the dumped run does not reach.
 
 **Still open.** 0x4240e7 and 0x4251f0 for order 4, frames from that order to check them, the
 orders after it, the demo's real timeline/music.
+
+## Session 15 (2026-12-13): order 4's starfield and band ported and checked by direct calls
+
+The demo needs about 10,700 presents to reach this order, so the two routines were checked by
+calling them straight from the harness image on prepared memory (re/o4probe.py) instead of
+waiting for the timeline.  The probe also dumps the two constant inputs.
+
+### 0x4240e7, the starfield
+
+Five passes, each drawing 100 rows x 160 columns of 2x2 pixel blocks over the whole 320x200
+frame; all adds saturate at 255.  Pass k uses shift 5,4,3,2,1 (`shr bl,cl`) and the (index,
+speed) pair at 0x424079/7a, 0x424078/7c, 0x424077/7e, 0x424076/80, 0x424075/82.  Each step is
+`imul` of a 16-bit table word and the speed, then `shld dx,ax,8`, i.e. the low 16 bits of
+product >> 8:
+
+  table 1 (0x424af5) -> x step per column      table 0 (0x4248f5) -> y step per column
+  table 3 (0x424ef5) -> x step per row         table 2 (0x424cf5) -> y step per row
+
+Start: x = 0x8000 - 80*stepX - 25*rowX, y = 0x8000 - 80*stepY - 50*rowY (16-bit).  The inner
+loop adds a step before sampling, u = x >> 8, v = y >> 8, texel = tex[v*256 + u] from
+[0x8764f4] (the zoom page, entry 14); passes 4 and 5 `cmp` the raw texel with byte 0x42408a
+(0) and skip the add.  edi starts at the frame and each row adds 2 then 0x140, so a block sits
+at (2c, 2r).
+
+0x42408b sets the pairs to (0,500), (32,400), (64,300), (96,200), (128,100) and counter 10.
+Every call adds 2 to each index and subtracts 10 from each speed (both wrap: bytes/words).  On
+the call that takes the counter to 0, `ror dword [0x424075], 8` shifts the indices one slot
+down, 0x424078 gets 0x424079, 0x424079 += 0x10, and the speeds and counter restart - so the
+call-10 pattern repeats with the layers rotated.
+
+Port: `starfield()` / `starfieldPass()` / `starfieldSetup()`.  Data: web/data/order4/star.bin,
+the four tables copied from the image (VA 0x4248f5, DGROUP file offset 0x13a00 + VA-0x415000).
+
+### 0x4251f0, the band
+
+State is the word at 0x4252c7 (starts 0): `dl += 3`, `dh -= 2` per call.  80x50 bytes at
+[0x865114] + 0x96d2 (row 120, column 210) sample [0x865110] (entry 2) as
+
+  bx = map[i] with its bytes swapped, + scroll; al = bh;
+  bh = bh + sine[al+1] + al;  bl = bl + bh;  dst = tex[bh*256 + bl]
+
+with the 4,000-word map at 0x5866b8 built by 0x402304.  Then a 0x64 border is stored: 0x29
+words at 0x9591 and at 0xd551 (rows 119 and 170, columns 209..290), and 0x34-byte columns at
+0x9591 and 0x95e2.  **0x4251f0 has a twin at 0x4250f8** (band at 0x9605, border 0x94c4 / 0xd484
+/ 0x9515) - the first port used the twin's offsets and was 527 bytes out on every call.
+
+Port: `bandFrame()` / `bandStart()`.  Data: web/data/order4/bandmap.bin (the probe's 0x5866b8
+dump - it is runtime BSS, so it cannot be taken from the exe).
+
+### The sine table is one-based the other way round
+
+0x402439 starts edx at 0, stores after `inc edx`, and takes the sine of the old edx, so
+tab[k] = trunc(sin((k-1)*phase)*index) for k = 1..0x100: tab[1] is 0, not sin(phase)*index.
+`web/js/scenes/order04.js` had the off-by-one; the direct-call dump (tab[1..4] = 0,2,4,7 for
+index 100 and phase 0.025) caught it.  The phase arrives as a float32 (`fstp dword [esp]` at
+0x4063de), so `loopPhase()` returns `Math.fround`.
+
+### Results
+
+```
+python3 re/o4probe.py /tmp/ad2/o4probe
+cd web && PROBE=/tmp/ad2/o4probe node tools/test-order4.mjs
+ok   starfield 0x4240e7, 22 calls            (22/22 byte-exact)
+ok   band 0x4251f0, 8 calls                  (8/8 byte-exact)
+ok   sine table 0x402439
+```
+
+22 starfield calls cover two rotations (calls 9 and 19); 8 band calls cover the scroll state
+0x03fe .. 0x18f0.  The two textures are the shipped assets: entry 14 (order2/zoom.bin) and
+entry 2 (order3/source.bin).
+
+`Order4Scene` now runs the whole loop the demo runs (clear, starfield, sine table, the two
+crossfades with the glow/fade counters, the band gate, the mode-2 dither, the brightness add).
+Its whole frame is still unverified: no present of this order has been dumped, and the scene
+needs archive entries 15 and 16 for the crossfades, which are not extracted yet.  The order is
+therefore not in the player's timeline.
+
+**Next.** Either extract entries 15/16 and run the harness to order 4 (a snapshot of the
+Unicorn state would make the replay cheap), or continue with the next order (setup at
+0x4064e3, loop from 0x406604, present return 0x4068c0).

@@ -257,9 +257,14 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   web/tools/test-order3.mjs`). The angle is rounded to float32 before use (`fstp dword
   [ebp-8]`), which one entry in 256,000 needs. The player has an all-orders mode: orders 0-3
   run in the demo's order on one timeline, and a seek maps the time into the right order and
-  present. The order after order 3 is decoded but not ported: its loop, row keys and sine table
-  are in `web/js/scenes/order04.js`, and its starfield `0x4240e7` is still missing. The orders
-  after that, the timeline over the whole demo and the music are still to do. Browser checks use
+  present. The order after order 3 is ported at routine level: its loop, row keys, sine table
+  (`0x402439`), starfield (`0x4240e7`) and band (`0x4251f0`) are in
+  `web/js/scenes/order04.js`, and the starfield and band match direct calls in the harness
+  (`cd web && PROBE=/tmp/ad2/o4probe node tools/test-order4.mjs`: 22 of 22 starfield frames
+  and 8 of 8 band frames byte for byte). No present of that order has been dumped from the
+  demo's timeline (it is reached after about 10,700 presents), so its whole frame is not
+  checked, and it is not in the player's timeline. The orders after that, the timeline over
+  the whole demo and the music are still to do. Browser checks use
   headless Chrome through `web/tools/cdp.mjs` (`node web/tools/test-player.mjs`), which passes
   for the captured-frame player and the port modes (order 0 by clock, orders 1-3 by replay from
   the order's first present, each with a scene seek, plus the all-orders timeline).
