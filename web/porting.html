@@ -194,10 +194,14 @@ port clock (present k at k*9.5 ms): 120/120 frames exact   (FRAMEDIR=/tmp/ad2/fr
   <code>0x402304</code>) and the sine table, then stores a 0x64 border. Both are ported in
   <code>web/js/scenes/order04.js</code> and checked by calling the routines directly in the
   harness (<code>re/o4probe.py</code>, <code>web/tools/test-order4.mjs</code>): <b>22 of 22
-  starfield frames and 8 of 8 band frames are byte-exact</b>, and the sine table matches for
-  index 100 and phase float32 0.025. No present of this order has been dumped from the demo's
-  own timeline - the harness needs about 10,700 presents (roughly an hour) to reach it - so the
-  whole-frame chain is not checked, and the order is not in the player's timeline. The player
+  starfield frames, 8 of 8 band frames and 2 of 2 crossfade frames are byte-exact</b>, and the
+  sine table matches for index 100 and phase float32 0.025. The crossfade
+  <code>0x418abf</code> weights its first argument with the level, so the order passes the
+  archive page there and the starfield frame second; its two sources are entries 15 and 16
+  (<code>data/order4/source15.bin</code>, <code>source16.bin</code>). No present of this order
+  has been dumped from the demo's own timeline - the harness needs about 10,700 presents
+  (roughly an hour) to reach it - so the whole-frame chain is not checked, and the order is not
+  in the player's timeline. The player
   runs orders 0-3 in sequence on one timeline (<b>JS port &middot; all orders</b>), with the
   same seek.</p>
   <p>Order 2 is ported too, and <b>19 of 19 dumped presents are byte-exact</b>
@@ -209,7 +213,7 @@ port clock (present k at k*9.5 ms): 120/120 frames exact   (FRAMEDIR=/tmp/ad2/fr
 
   <h2>What is exact / what is not</h2>
   <table>
-    <tr><th>Exact</th><td>the archive layout; the decoder in Python and in JS, all 38 calls byte for byte; the colour table as the demo expands it; the noise LCG, the fade table and the first scene's frames; order 1's tables and 486/488 of its presents; order 2's chain (19/19 dumped presents); order 3's whole chain (700/700 dumped presents, rows 0-56); the sprite routines <code>0x41a4b6</code>/<code>0x41a487</code> (0 bytes differ on direct calls); order 4's starfield <code>0x4240e7</code>, band <code>0x4251f0</code> and sine table <code>0x402439</code> (0 bytes differ on direct calls)</td></tr>
+    <tr><th>Exact</th><td>the archive layout; the decoder in Python and in JS, all 38 calls byte for byte; the colour table as the demo expands it; the noise LCG, the fade table and the first scene's frames; order 1's tables and 486/488 of its presents; order 2's chain (19/19 dumped presents); order 3's whole chain (700/700 dumped presents, rows 0-56); the sprite routines <code>0x41a4b6</code>/<code>0x41a487</code> (0 bytes differ on direct calls); order 4's starfield <code>0x4240e7</code>, band <code>0x4251f0</code>, crossfade <code>0x418abf</code> with entries 15 and 16, and sine table <code>0x402439</code> (0 bytes differ on direct calls)</td></tr>
     <tr><th>Measured, not exact</th><td>the captured frames and the sampled scene frames: one valid run of the demo under a virtual clock, not what a real PC interleaves; the tracker position is libopenmpt's, not fmod's</td></tr>
     <tr><th>Not done</th><td>the orders after order 4; order 4's whole frame (its starfield and band match direct calls, but no present of that order has been dumped); timeline and seek over the whole demo (the ported orders run in sequence on one timeline, but the demo's own gaps and the orders between them are not modelled), music playback (the module is only used for the position so far), write-ups</td></tr>
   </table>

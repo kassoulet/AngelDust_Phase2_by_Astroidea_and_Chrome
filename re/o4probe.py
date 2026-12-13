@@ -13,6 +13,9 @@ It loads the exe image (re/emu.py) and calls the routines the order uses with pr
   0x402439  build the sine table (index 100, phase as float32 0.025)
                                                         -> OUTDIR/sine.bin (257 bytes)
   0x4251f0  the band, 8 times                          -> OUTDIR/band/NN.bin (64000 bytes each)
+  0x418abf  the two crossfades the order runs after the starfield (0x406401, 0x406420),
+            with archive entries 15 and 16 as their first argument
+                                                        -> OUTDIR/cross/NN.bin (64000 bytes each)
 
 The starfield reads the texture pointer [0x8764f4] (the zoom page, archive entry 14 =
 web/data/order2/zoom.bin) and the frame pointer [0x8764ec].  The band reads [0x865110] (archive
@@ -117,5 +120,27 @@ for i in range(8):
     print('band %d: state %02x:%02x, %d bytes differ from the pattern'
           % (i, st[1], st[0], sum(1 for a, b in zip(bytes(E.mu.mem_read(bfr, FRAME)), pattern) if a != b)),
           flush=True)
+
+# ---- the two crossfades (0x406401 and 0x406420)
+#
+# 0x418abf(a, b, out, level) stores `out = trunc(level/255 * a) + trunc((255-level)/255 * b)`:
+# the level weights its FIRST argument.  The order passes the archive page there and the
+# starfield frame as the second (0x406401: push level, push frame, push frame, push 0x822a28).
+src15 = E.alloc(FRAME)
+src16 = E.alloc(FRAME)
+E.mu.mem_write(src15, open(os.path.join(ROOT, 'web/data/order4/source15.bin'), 'rb').read())
+E.mu.mem_write(src16, open(os.path.join(ROOT, 'web/data/order4/source16.bin'), 'rb').read())
+dst = E.alloc(FRAME)
+pat = bytes((i * 7) & 0xff for i in range(FRAME))
+# the crossfade reads the 256x256 table at 0x6549f8, which 0x40212b builds at start-up (it ends
+# by jumping to the shared epilogue at 0x401a9b, so it can be called like any routine)
+call(0x40212b)
+os.makedirs(os.path.join(out, 'cross'), exist_ok=True)
+for i, (src, level) in enumerate(((src15, 200), (src16, 137))):
+    E.mu.mem_write(dst, pat)
+    call(0x418abf, [src, dst, dst, level])
+    dump('cross/%02d.bin' % i, dst, FRAME)
+    print('cross %d: level %d, %d distinct bytes'
+          % (i, level, distinct(bytes(E.mu.mem_read(dst, FRAME)))), flush=True)
 
 print('wrote', out, flush=True)

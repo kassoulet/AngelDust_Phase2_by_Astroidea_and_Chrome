@@ -5,6 +5,8 @@
 //   data/order1/texmap.bin   archive call 5  (block 0x4045da turns into the column-offset table)
 //   data/order2/zoom.bin     archive entry 14 (source of the zoom blit at 0x812a28)
 //   data/order3/source.bin   archive entry 2 (the sprite/mosaic order's warp source, 0x7d2a28)
+//   data/order4/source15.bin archive entry 15 (order 4's first crossfade source, 0x822a28)
+//   data/order4/source16.bin archive entry 16 (order 4's second crossfade source, 0x802a28)
 //   data/scenes.json         per-present tracker row and noise window, measured from the harness
 //
 // Order 3's other three assets (strip.bin, warp1.bin, warp2.bin) come from the Python side:
@@ -33,6 +35,8 @@ put('order1/page7.bin', archive.decode(SCROLL_CALL));
 put('order1/texmap.bin', archive.decode(TEXMAP_CALL));
 put('order2/zoom.bin', archive.decode(ZOOM_CALL));
 put('order3/source.bin', archive.decode(2));
+put('order4/source15.bin', archive.decode(15));
+put('order4/source16.bin', archive.decode(16));
 
 // ---- per-present scene tables
 const scenes = {};

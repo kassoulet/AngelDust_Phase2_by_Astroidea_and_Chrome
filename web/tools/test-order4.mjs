@@ -10,12 +10,15 @@
 //   sine.bin          the table 0x402439 builds for index 100, phase float32 0.025
 //   star/NN.bin       twenty-two calls of 0x4240e7 on [0x8764f4] = the zoom page
 //   band/NN.bin       eight calls of 0x4251f0 on [0x865110] = archive entry 2
-// The shipped data is web/data/order4/star.bin and bandmap.bin (re/mkorder4data.py).
+//   cross/NN.bin      two calls of 0x418abf with archive entries 15 and 16 as their first arg
+// The shipped data is web/data/order4/star.bin and bandmap.bin (re/mkorder4data.py) and the
+// two crossfade sources (data/order4/source15.bin, source16.bin; node tools/mkscenes.mjs).
 import fs from 'fs';
 import {
   sineTable, loopPhase, starfield, starfieldSetup, bandFrame, bandStart,
   STAR_TABLES, STAR_TABLE_LEN, BAND_MAP_LEN, FRAME_LEN,
 } from '../js/scenes/order04.js';
+import { crossfade2 } from '../js/effects/fade.js';
 
 const ROOT = new URL('../../', import.meta.url).pathname;
 const DATA = new URL('../data/', import.meta.url).pathname;
@@ -89,5 +92,27 @@ for (let i = 0; i < 8; i++) {
     + ` (y ${Math.floor(first / 320)}, x ${first % 320})`);
 }
 check('band 0x4251f0, 8 calls', bandOk === 8, `${bandOk}/8 exact`);
+
+// ---- the two crossfades with entries 15 and 16 (0x418abf at 0x406401 and 0x406420)
+// The routine weights its FIRST argument with the level, so the order puts the archive page
+// there and the starfield frame second.  The probe calls it with a fixed pattern as the frame.
+const src15 = read(DATA + 'order4/source15.bin');
+const src16 = read(DATA + 'order4/source16.bin');
+check('source15.bin is 64,000 bytes', src15.length === 64000, `${src15.length}`);
+check('source16.bin is 64,000 bytes', src16.length === 64000, `${src16.length}`);
+const pat = new Uint8Array(FRAME_LEN);
+for (let i = 0; i < FRAME_LEN; i++) pat[i] = (i * 7) & 0xff;
+const cross = new Uint8Array(FRAME_LEN);
+let crossOk = 0;
+const levels = [200, 137];
+for (let i = 0; i < 2; i++) {
+  const src = i === 0 ? src15 : src16;
+  crossfade2(src, pat, levels[i], cross);
+  const want = read(`${PROBE}/cross/${String(i).padStart(2, '0')}.bin`);
+  const [n, first] = diff(cross, want);
+  if (n === 0) crossOk++;
+  else console.log(`  cross ${i}: ${n} bytes differ, first at ${first}`);
+}
+check('crossfade 0x418abf with entries 15 and 16', crossOk === 2, `${crossOk}/2 exact`);
 
 process.exit(ok ? 0 : 1);

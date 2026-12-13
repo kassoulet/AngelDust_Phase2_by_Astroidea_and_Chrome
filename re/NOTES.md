@@ -1168,3 +1168,66 @@ therefore not in the player's timeline.
 **Next.** Either extract entries 15/16 and run the harness to order 4 (a snapshot of the
 Unicorn state would make the replay cheap), or continue with the next order (setup at
 0x4064e3, loop from 0x406604, present return 0x4068c0).
+
+## Session 16 (2026-12-13)
+
+Goal: ship the site on GitHub Pages, then continue the port.
+
+### GitHub Pages
+
+`.github/workflows/pages.yml` already existed (added in 7b933f1) and was never pushed: the
+remote had no branches, and the repository already had Pages enabled with `build_type:
+workflow` and the URL `https://kassoulet.github.io/AngelDust_Phase2_by_Astroidea_and_Chrome/`.
+The workflow needs no change: checkout, `configure-pages`, `upload-pages-artifact` with
+`path: web` and `deploy-pages`, on a push to `main` or by hand. This session only added the
+live URL to `README.md`.
+
+The site is served from a subdirectory, so every path in `web/` must be relative. The pages
+already use relative `css/`, `js/` and `data/` paths.
+
+### Order 4: the two crossfade sources, extracted and checked
+
+The order's frame chain is clear, starfield (`0x4240e7`), then
+
+  0x406401  crossfade(0x822a28, frame, frame, [0x876514])     archive entry 15
+  0x406420  crossfade(0x802a28, frame, frame, [0x8764fc])     archive entry 16
+
+`0x418abf(a, b, out, level)` stores `out = trunc(level/255 * a) + trunc((255-level)/255 * b)`,
+so the level weights the FIRST argument: the order puts the archive page there and the
+starfield frame second (`push level, push frame, push frame, push 0x822a28`).  The port's
+`crossfade2(source15, frame, glow, ...)` therefore has the right argument roles.
+
+The two sources are archive entries 15 and 16, both 64,000-byte pages.  `web/tools/mkscenes.mjs`
+now writes them as `web/data/order4/source15.bin` and `source16.bin` with the ported decoder
+(the same decoder that is byte-exact on all 38 calls).
+
+`re/o4probe.py` gained the matching direct-call check: it builds the 256x256 fade table with
+`0x40212b` first (the table lives in BSS and is zeroed when the image is loaded, so a
+crossfade call without it writes zeros - that was the first, wrong result), then calls
+`0x418abf` with entry 15 at level 200 and entry 16 at level 137 over a fixed pattern and dumps
+both to `OUTDIR/cross/NN.bin`.  `0x40212b` ends with `jmp 0x401a9b`, but that address is the
+shared epilogue (`leave; pop; pop; pop; pop; ret`), so it is callable like any routine.
+
+```
+python3 re/o4probe.py /tmp/ad2/o4probe
+cd web && PROBE=/tmp/ad2/o4probe node tools/test-order4.mjs
+ok   star.bin is the probe tables
+ok   bandmap.bin is the probe map
+ok   loopPhase(0) is index 100, phase 0.025
+ok   sine table 0x402439
+ok   starfield 0x4240e7, 22 calls
+ok   band 0x4251f0, 8 calls
+ok   source15.bin is 64,000 bytes
+ok   source16.bin is 64,000 bytes
+ok   crossfade 0x418abf with entries 15 and 16
+```
+
+`mkscenes.mjs` regenerates `data/scenes.json` only from the probe dumps it finds; run it with
+`O3PROBE=/tmp/ad2/o3probe5`, or its order-3 section falls back to the older 400-present dump.
+
+**Next.** Order 4's whole frame is still unverified (no present of it has been dumped) and it
+is not in the player's timeline, which needs a per-present row table.  Otherwise the next
+order: setup at `0x4064e3`, loop `0x406536`..`0x4068f3`, which is a zoom-blit scene - three
+`0x419a75` blits of `0x7f2a28` at sine positions scaled by `(500 - [0x876514]) << 16`, then
+`0x4252d0`, `0x4040e8`, `0x42580d` and `0x4257be` on `[0x8764e4]`, and the time (`0x8764b0`)
+advancing only once `row >= 0x38`.

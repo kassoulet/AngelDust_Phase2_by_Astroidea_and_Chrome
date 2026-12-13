@@ -1,5 +1,8 @@
 # angeldust2 - the heaven's gate (Chrometroidea, Jumper'97) - reverse engineering + web port
 
+Live site: <https://kassoulet.github.io/AngelDust_Phase2_by_Astroidea_and_Chrome/>. GitHub Pages
+builds it from `web/` with `.github/workflows/pages.yml` on every push to `main`.
+
 > **Work in progress: the first scene is ported.** The Windows port of the demo runs under a
 > Unicorn harness, its packed archive is mapped and the archive decoder is ported to readable
 > JS (`web/js/data/ovl.js`) and byte-exact against the original on all 38 calls. The blocks
@@ -259,11 +262,13 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   run in the demo's order on one timeline, and a seek maps the time into the right order and
   present. The order after order 3 is ported at routine level: its loop, row keys, sine table
   (`0x402439`), starfield (`0x4240e7`) and band (`0x4251f0`) are in
-  `web/js/scenes/order04.js`, and the starfield and band match direct calls in the harness
-  (`cd web && PROBE=/tmp/ad2/o4probe node tools/test-order4.mjs`: 22 of 22 starfield frames
-  and 8 of 8 band frames byte for byte). No present of that order has been dumped from the
-  demo's timeline (it is reached after about 10,700 presents), so its whole frame is not
-  checked, and it is not in the player's timeline. The orders after that, the timeline over
+  `web/js/scenes/order04.js`, and the starfield, the band and the two crossfades match direct
+  calls in the harness (`cd web && PROBE=/tmp/ad2/o4probe node tools/test-order4.mjs`: 22 of 22
+  starfield frames, 8 of 8 band frames and 2 of 2 crossfade frames byte for byte). The two
+  crossfade sources are archive entries 15 and 16, now shipped as
+  `web/data/order4/source15.bin` and `source16.bin`. No present of that order has been dumped
+  from the demo's timeline (it is reached after about 10,700 presents), so its whole frame is
+  not checked, and it is not in the player's timeline. The orders after that, the timeline over
   the whole demo and the music are still to do. Browser checks use
   headless Chrome through `web/tools/cdp.mjs` (`node web/tools/test-player.mjs`), which passes
   for the captured-frame player and the port modes (order 0 by clock, orders 1-3 by replay from
