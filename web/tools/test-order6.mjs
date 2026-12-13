@@ -17,10 +17,15 @@
 //   tunnel/tables_NN.bin  the two 256-byte tables at 0x42549b and 0x42559b after each call
 //   tunnel/ramp_NN.bin    the ramp after each call (0x425442 rotates it)
 //   tunnel/src_NN.bin     the 0x832a28 buffer after each call
-// meta.json holds the case parameters (row, initial scroll, dst offset, t, flag).
+//   adds/NN.bin           four direct calls of 0x41873d with the loop's three pairs and one
+//                         64,000-byte saturation case
+//   adds/block_NN.bin     the loop's own three-call block (0x406ba9..0x406c35) for four
+//                         ([0x8764cc], [0x876550], [0x876514]) combinations
+// meta.json holds the case parameters (row, initial scroll, dst offset, t, flag, src, glow).
 import fs from 'fs';
 import {
   leftBand, leftBandStart, strip, stripStart, tunnelScreen, tunnelStart, clearWindow,
+  saturatingAdd, glowAdds, ADD_A_OFF, ADD_B_OFF, ADD_LEN,
   BAND_MAP_LEN, FRAME_LEN, STRIP_OFF, STRIP_WRAP,
 } from '../js/scenes/order06.js';
 import { sineTable } from '../js/scenes/order04.js';
@@ -132,6 +137,41 @@ check('tunnel screen 0x425350, frames', frameOk === n, `${frameOk}/${n} exact`);
 check('tunnel tables 0x425464', tableOk === n, `${tableOk}/${n} exact`);
 check('tunnel ramp 0x425442', rampOk === n, `${rampOk}/${n} exact`);
 check('tunnel source 0x425414', srcOk === n, `${srcOk}/${n} exact`);
+
+// ---- 0x41873d, the saturated add
+const glowA = read(DATA + 'order6/glowA.bin');
+const glowB = read(DATA + 'order6/glowB.bin');
+check('glowA.bin is archive entry 20, 64,000 bytes', glowA.length === FRAME_LEN);
+check('glowB.bin is archive entry 21, 64,000 bytes', glowB.length === FRAME_LEN);
+check('the loop adds at 0x2580 and 0xa280', ADD_A_OFF === 0x2580 && ADD_B_OFF === 0xa280
+  && ADD_LEN === 0x4b00);
+
+const extra = new Uint8Array(FRAME_LEN);
+for (let i = 0; i < FRAME_LEN; i++) extra[i] = (i * 251) & 0xff;
+const addSrc = { A: glowA, B: glowB, X: extra };
+let addOk = 0;
+for (const c of meta.add) {
+  frame.set(pattern);
+  saturatingAdd(frame, c.dst, addSrc[c.file], c.srcOff, c.len);
+  const [d, first] = diff(frame, read(`${PROBE}/adds/${String(c.i).padStart(2, '0')}.bin`));
+  if (d === 0) addOk++;
+  else console.log(`  add ${c.i}: ${d} bytes differ, first at ${first}`);
+}
+check('saturated add 0x41873d, 4 calls', addOk === meta.add.length,
+  `${addOk}/${meta.add.length}`);
+
+// ---- the loop's three adds: the glow and page gate
+let blockOk = 0;
+for (const c of meta.addBlock) {
+  const id = String(c.i).padStart(2, '0');
+  frame.set(pattern);
+  glowAdds(frame, { cur: c.cur, pages: c.pages, glow: c.glow }, glowA, glowB);
+  const [d, first] = diff(frame, read(`${PROBE}/adds/block_${id}.bin`));
+  if (d === 0) blockOk++;
+  else console.log(`  add block ${c.i}: ${d} bytes differ, first at ${first}`);
+}
+check('the loop\'s three adds, 4 glow/page cases', blockOk === meta.addBlock.length,
+  `${blockOk}/${meta.addBlock.length}`);
 
 console.log(ok ? 'all order-6 checks passed' : 'order-6 checks FAILED');
 process.exit(ok ? 0 : 1);

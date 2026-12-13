@@ -33,9 +33,9 @@
 //               [0x876508] = trunc((t - [0x87652c]) * 40)
 //               [0x87c123] = 1, [0x87653c] = row * 320
 //               0x4250f8()   the left-hand band
-//   pages == cur and glow != 0:  0x41873d([0x8764ec] + 0x2580, 0x6ad190, 0x4b00)
-//   pages != cur and glow != 0:  0x41873d([0x8764ec] + 0xa280, 0x6c4890, 0x4b00)
-//   glow == 0:                   0x41873d([0x8764ec] + 0xa280, 0x6ba610, 0x4b00)
+//   pages == cur and glow != 0:  0x41873d(0x6ad190, [0x8764ec] + 0x2580, 0x4b00)   (src, dst, len)
+//   pages != cur and glow != 0:  0x41873d(0x6c4890, [0x8764ec] + 0xa280, 0x4b00)
+//   glow == 0:                   0x41873d(0x6ba610, [0x8764ec] + 0xa280, 0x4b00)
 //   0x406c3a  present([0x8764ec]); 0x409095
 //   0x406c44  cur += 2; cur != pages -> back to 0x406996
 //
@@ -43,10 +43,9 @@
 // so the 0.02 step is applied by that shared routine, not by the loop body.
 //
 // This file holds the setup, the row keys, the t step, the ring bytes, the cleared window and
-// the three drawing routines the loop calls: 0x425776 (the strip copy), 0x4250f8 (the left-hand
-// band) and 0x425350 (the tunnel screen).  They are checked against re/o6probe.py, which calls
-// them directly.  The three 0x41873d adds, whose sources are the runtime buffers 0x6ad190 /
-// 0x6c4890 / 0x6ba610, are not ported yet, and no present of this order has been dumped.
+// the routines the loop calls: 0x425776 (the strip copy), 0x4250f8 (the left-hand band),
+// 0x425350 (the tunnel screen) and the three 0x41873d adds.  They are checked against
+// re/o6probe.py, which calls them directly.  No present of this order has been dumped yet.
 
 export const ORDER6_SETUP = 0x4068f3;
 export const ORDER6_LOOP = 0x406996;
@@ -287,6 +286,33 @@ export function tunnelBorder(frame) {
   for (let r = 0; r < 200; r++) frame[TUNNEL_DST + 0x11f + r * FRAME_W] = TUNNEL_BORDER;
   frame.fill(TUNNEL_BORDER, TUNNEL_DST + 0x20, TUNNEL_DST + 0x120);
   frame.fill(TUNNEL_BORDER, TUNNEL_DST + 0xf8e0, TUNNEL_DST + 0xf9e0);
+}
+
+// ---- 0x41873d, the saturated page add ---------------------------------------
+//
+// pusha; dst[i] = min(dst[i] + src[i], 0xff) for len bytes (0x418749), len = 0x4b00 here.
+// The three sources are the loaded pages: archive entry 20 sits at 0x6aac10, so 0x6ad190 is
+// that page + 0x2580, and archive entry 21 sits at 0x6ba610, so 0x6c4890 is that page +
+// 0xa280.  The destination offsets equal the source offsets.
+export const ADD_LEN = 0x4b00;
+export const ADD_A_OFF = 0x2580;             // entry 20 + 0x2580 -> frame + 0x2580
+export const ADD_B_OFF = 0xa280;             // entry 21 + 0xa280 -> frame + 0xa280
+
+export function saturatingAdd(dst, dstOff, src, srcOff, len) {
+  for (let i = 0; i < len; i++) {
+    const v = dst[dstOff + i] + src[srcOff + i];
+    dst[dstOff + i] = v > 0xff ? 0xff : v;
+  }
+  return dst;
+}
+
+// 0x406bb4..0x406c32, the loop's three calls; glowA is archive entry 20, glowB entry 21
+export function glowAdds(frame, state, glowA, glowB) {
+  const { cur, pages, glow } = state;
+  if (cur === pages && glow !== 0) saturatingAdd(frame, ADD_A_OFF, glowA, ADD_A_OFF, ADD_LEN);
+  if (cur !== pages && glow !== 0) saturatingAdd(frame, ADD_B_OFF, glowB, ADD_B_OFF, ADD_LEN);
+  if (glow === 0) saturatingAdd(frame, ADD_B_OFF, glowB, 0, ADD_LEN);
+  return frame;
 }
 
 // one call of 0x425350: the five routines in the order the wrapper runs them

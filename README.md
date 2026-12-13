@@ -296,8 +296,11 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   `web/tools/test-order6.mjs`): the strip copy `0x425776` (4/4 frames), the left-hand band
   `0x4250f8` (4/4 frames and scroll words) and the tunnel screen `0x425350` with its helpers
   `0x425464` / `0x425414` / `0x425442` / `0x42571d` (4/4 frames, tables, ramp and source
-  buffer). The three `0x41873d` adds are not ported and no present of this order has been
-  dumped. Browser checks use
+  buffer). Its three `0x41873d` adds are ported and exact too: the saturated add takes archive
+  entry 20 from `0x6aac10 + 0x2580` and entry 21 from `0x6ba610 + 0xa280` (or from its start
+  when the glow is 0), gated by the page counter and the glow; four direct calls and the
+  loop's own three-call block on four glow/page combinations match (16 checks). No present of
+  this order has been dumped yet. Browser checks use
   headless Chrome through `web/tools/cdp.mjs` (`node web/tools/test-player.mjs`), which passes
   for the captured-frame player and the port modes (order 0 by clock, orders 1-5 by replay from
   the order's first present, each with a scene seek, plus the all-orders timeline).

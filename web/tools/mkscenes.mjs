@@ -54,6 +54,10 @@ put('order5/mcube.bin', Buffer.concat([Buffer.from(dgroup(0x415fb8, 512)),
 const o6 = new OvlArchive(new Uint8Array(fs.readFileSync(ROOT + 'ad2.dat'))).decodeAll();
 put('order6/strip.bin', Buffer.concat([Buffer.from(o6[18]), Buffer.from(o6[19])]));
 put('order6/ramp.bin', Buffer.from(dgroup(0x42585b, 0x100)));
+// the three 0x41873d adds read entry 20 at 0x6aac10 (loader call 21) and entry 21 at 0x6ba610
+// (loader call 22)
+put('order6/glowA.bin', Buffer.from(o6[21]));
+put('order6/glowB.bin', Buffer.from(o6[22]));
 
 // ---- per-present scene tables
 const scenes = {};

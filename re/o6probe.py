@@ -22,6 +22,13 @@ buffers at the addresses the demo loads them to:
                                                              OUTDIR/tunnel/tables_NN.bin (512)
                                                              OUTDIR/tunnel/ramp_NN.bin (256)
                                                              OUTDIR/tunnel/src_NN.bin (64000)
+  0x41873d  the saturated add, dst[i] = min(dst[i] + src[i], 0xff).  Four direct calls with
+            the loop's three source/destination pairs (entry 20 at 0x6aac10 + 0x2580, entry 21
+            at 0x6ba610 + 0xa280 and entry 21 at its start) and one 64,000-byte case.
+                                                          -> OUTDIR/adds/NN.bin (64000 bytes)
+            then the loop's own three-call block 0x406ba9..0x406c35 for four
+            ([0x8764cc], [0x876550], [0x876514]) combinations.
+                                                          -> OUTDIR/adds/block_NN.bin (64000 bytes)
 
 The sine table and the 50x80 map are built once by order 4 (0x402439 and 0x402304) and order 6
 never rebuilds them, so the probe builds the table with order 4's last arguments (index 100,
@@ -180,7 +187,54 @@ for i, case in enumerate(TUNNEL_CASES):
           % (i, tf, x, y, case['flag'], distinct(bytes(E.mu.mem_read(frame, FRAME))),
              MAXREAD[0]), flush=True)
 
+# ---- 0x41873d, the saturated page add (the loop's sources, then the loop's own block)
+E.mu.mem_write(0x6aac10, read('web/data/order6/glowA.bin'))      # entry 20, 64,000
+dump('add_A.bin', 0x6aac10, FRAME)
+E.mu.mem_write(0x6ba610, read('web/data/order6/glowB.bin'))      # entry 21, 64,000
+dump('add_B.bin', 0x6ba610, FRAME)
+extra = E.alloc(FRAME)
+E.mu.mem_write(extra, bytes((k * 251) & 0xff for k in range(FRAME)))
+ADD_CASES = [
+    {'dst': 0x2580, 'src': 0x6ad190, 'file': 'A', 'srcOff': 0x2580, 'len': 0x4b00},
+    {'dst': 0xa280, 'src': 0x6c4890, 'file': 'B', 'srcOff': 0xa280, 'len': 0x4b00},
+    {'dst': 0xa280, 'src': 0x6ba610, 'file': 'B', 'srcOff': 0, 'len': 0x4b00},
+    {'dst': 0x0000, 'src': extra, 'file': 'X', 'srcOff': 0, 'len': FRAME},
+]
+add_meta = []
+for i, case in enumerate(ADD_CASES):
+    E.mu.mem_write(frame, pattern)
+    call(0x41873d, [case['src'], frame + case['dst'], case['len']])   # (src, dst, len)
+    dump('adds/%02d.bin' % i, frame, FRAME)
+    add_meta.append({'i': i, 'dst': case['dst'], 'file': case['file'],
+                     'srcOff': case['srcOff'], 'len': case['len']})
+    print('add %d: dst frame+%#x, src %s+%#x, %#x bytes'
+          % (i, case['dst'], case['file'], case['srcOff'], case['len']), flush=True)
+
+# the loop's three calls at 0x406ba9..0x406c35, which read [0x8764cc], [0x876550] and
+# [0x876514]; the block writes only frame + 0x2580 and frame + 0xa280
+BLOCK_START, BLOCK_STOP = 0x406ba9, 0x406c35
+BLOCK_CASES = [
+    {'cur': 2, 'pages': 2, 'glow': 200},         # pages == cur, glow != 0
+    {'cur': 2, 'pages': 4, 'glow': 200},         # pages != cur, glow != 0
+    {'cur': 2, 'pages': 4, 'glow': 0},           # glow == 0
+    {'cur': 4, 'pages': 4, 'glow': 0},           # pages == cur and glow == 0
+]
+block_meta = []
+for i, case in enumerate(BLOCK_CASES):
+    E.mu.mem_write(frame, pattern)
+    E.W(UC_X86_REG_ESP, E.STACK - 0x200)
+    E.wr(0x8764ec, frame)
+    E.wr(0x8764cc, case['cur'])
+    E.wr(0x876550, case['pages'])
+    E.wr(0x876514, case['glow'])
+    E.mu.emu_start(BLOCK_START, BLOCK_STOP, count=10_000_000)
+    dump('adds/block_%02d.bin' % i, frame, FRAME)
+    block_meta.append({'i': i, 'cur': case['cur'], 'pages': case['pages'],
+                       'glow': case['glow']})
+    print('add block %d: cur %d pages %d glow %d'
+          % (i, case['cur'], case['pages'], case['glow']), flush=True)
+
 json.dump({'band': band_meta, 'strip': strip_meta, 'tunnel': tunnel_meta,
-           'maxread': MAXREAD[0]},
+           'add': add_meta, 'addBlock': block_meta, 'maxread': MAXREAD[0]},
           open(os.path.join(out, 'meta.json'), 'w'), indent=1)
 print('wrote', out, flush=True)

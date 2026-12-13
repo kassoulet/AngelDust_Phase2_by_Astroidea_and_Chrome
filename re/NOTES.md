@@ -1654,5 +1654,48 @@ clipped last rows; t 0, 0.5 and 2.0 plus one call with `[0x87c11c] = 0` cover th
 bytes, the ramp rotations and the fill gate.  The sine table and the 50x80 map are order 4's
 data, which order 6 never rebuilds, so the port takes them as arguments.
 
-**Not done.**  The three `0x41873d` adds (their sources are the buffers `0x6ad190`, `0x6c4890`,
-`0x6ba610`), the whole frame of this order (no present has been dumped), and the player.
+**Not done.**  The whole frame of this order (no present has been dumped) and the player.
+
+## Session 21 (2026-12-13): order 6's three `0x41873d` adds
+
+Goal: port the three adds the loop makes and check them against the demo's own code.
+
+### From the disassembly
+
+**`0x41873d`, the saturated add.** `mov esi,[esp+4]; mov edi,[esp+8]; mov ecx,[esp+0xc]`, so
+the arguments are **(src, dst, len)** - the loop's pushes at `0x406bc4`, `0x406bf7` and
+`0x406c1d` are len, dst, src.  Each byte becomes `min(dst[i] + src[i], 0xff)`: `add al,[edi]`
+sets the carry on an overflow and `mov al,0xff` replaces the sum (`0x418749..0x418751`).  The
+length is `0x4b00` (19,200) in all three calls.
+
+**The sources are loaded pages.** The loader decodes archive entry 20 to `0x6aac10` and entry
+21 to `0x6ba610` (loader calls 21 and 22, `0x404ac8` and `0x404ae1`).  So `0x6ad190` is entry
+20 + `0x2580` and `0x6c4890` is entry 21 + `0xa280`.  The destinations use the same offsets
+(frame + `0x2580` and frame + `0xa280`), and the glow == 0 call adds entry 21 from its start.
+The gate is three independent tests (`0x406ba9..0x406c2d`): `pages == cur and glow != 0` adds A
+at `0x2580`, `pages != cur and glow != 0` adds B at `0xa280`, and `glow == 0` adds B from 0 at
+`0xa280`.  Apart from the loader, the disassembly has no writer of these two pages, so they are
+the loaded archive bytes.
+
+### Result
+
+`web/tools/mkscenes.mjs` now ships `data/order6/glowA.bin` (entry 20) and `glowB.bin` (entry
+21), both 64,000 bytes, from a fresh archive (loader calls 21 and 22).
+
+`re/o6probe.py` adds two groups: four direct calls of `0x41873d` - the loop's three (src, dst)
+pairs and one 64,000-byte case that saturates - and the loop's own three-call block
+`0x406ba9..0x406c35` run for four (`[0x8764cc]`, `[0x876550]`, `[0x876514]`) combinations.
+`web/js/scenes/order06.js` has `saturatingAdd` and `glowAdds` for the loop's gate.
+
+    PROBE=/tmp/ad2/o6probe node web/tools/test-order6.mjs
+
+    ok   glowA.bin is archive entry 20, 64,000 bytes
+    ok   glowB.bin is archive entry 21, 64,000 bytes
+    ok   the loop adds at 0x2580 and 0xa280
+    ok   saturated add 0x41873d, 4 calls
+    ok   the loop's three adds, 4 glow/page cases
+    all order-6 checks passed
+
+16 checks in all: the five above are new, the other 11 are session 20's.
+
+**Not done.**  The whole frame of this order (no present has been dumped) and the player.

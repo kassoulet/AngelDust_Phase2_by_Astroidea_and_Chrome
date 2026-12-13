@@ -251,8 +251,8 @@ one timeline (<b>JS port &middot; all orders</b>), with the same seek.</p>
   band source at archive entry 2; the loop sets the counter to 200 on ten rows, computes two
   ring bytes from the sine and cosine of t, clears 54 bytes of rows 0x6e..0xc7 and then calls
   <code>0x425776</code>, <code>0x425350</code>, <code>0x4250f8</code> and three
-  <code>0x41873d</code> adds. All four drawing routines are ported and checked by calling the
-  demo's own code directly (<code>re/o6probe.py</code>, four cases each):
+  <code>0x41873d</code> adds. All four routines are ported and checked by calling the
+  demo's own code directly (<code>re/o6probe.py</code>):
   <b><code>0x425776</code></b> copies 200 rows of 32 bytes from archive entry 18, scrolled by
   a dword that gains 32 per call and wraps at 32,000; <b><code>0x4250f8</code></b> draws the
   left-hand band (80x50 at row 120, column 5, sampling entry 2 through the same 50x80 map as
@@ -260,9 +260,15 @@ one timeline (<b>JS port &middot; all orders</b>), with the same seek.</p>
   loses 2 per call; <b><code>0x425350</code></b> draws the tunnel screen: two 256-byte tables
   from the ring bytes of t, a 320x200 source built from the 256-byte ramp at 0x42585b, 255x200
   warped samples of the zoom page, a rotate of the ramp and the 0xc8 border. The frames, the
-  two tables, the ramp and the source buffer match in all four cases
-  (<code>PROBE=/tmp/ad2/o6probe node web/tools/test-order6.mjs</code>: 11 checks). The three
-  <code>0x41873d</code> adds are not ported yet, and no present of this order has been dumped.</p>
+  two tables, the ramp and the source buffer match in all four cases.
+  <b><code>0x41873d</code></b> is the saturated add <code>dst[i] = min(255, dst[i] + src[i])</code>;
+  the loop calls it with archive entry 20 from <code>0x6aac10 + 0x2580</code> to
+  <code>frame + 0x2580</code> when <code>pages == cur</code> and the glow is not 0, with entry 21
+  from <code>0x6ba610 + 0xa280</code> to <code>frame + 0xa280</code> when they differ, and with
+  entry 21 from its start when the glow is 0. Four direct calls (the three pairs plus a
+  64,000-byte saturation) and the loop's own three-call block for four glow/page combinations
+  are exact (<code>PROBE=/tmp/ad2/o6probe node web/tools/test-order6.mjs</code>: 16 checks).
+  No present of this order has been dumped yet.</p>
   <p>Order 2 is ported too, and <b>19 of 19 dumped presents are byte-exact</b>
   (<code>node web/tools/test-order2.mjs</code>): clear, blur, dither at the order's noise window
   and the zoom, in that order, account for the whole frame. The blit's source is 256 bytes per
@@ -272,9 +278,9 @@ one timeline (<b>JS port &middot; all orders</b>), with the same seek.</p>
 
   <h2>What is exact / what is not</h2>
   <table>
-    <tr><th>Exact</th><td>the archive layout; the decoder in Python and in JS, all 38 calls byte for byte; the colour table as the demo expands it; the noise LCG, the fade table and the first scene's frames; order 1's tables and 486/488 of its presents; order 2's chain (19/19 dumped presents); order 3's whole chain (700/700 dumped presents, rows 0-56); the sprite routines <code>0x41a4b6</code>/<code>0x41a487</code> (0 bytes differ on direct calls); order 4's starfield <code>0x4240e7</code>, band <code>0x4251f0</code>, crossfade <code>0x418abf</code> with entries 15 and 16,   sine table <code>0x402439</code>, its whole frame chain on 8 presents with the counters set (0 bytes differ on direct calls of the demo's own code) and 40 of the order's own 448 presents from the demo's timeline, replayed from its first; order 5's six zoom blits (96/96 arguments, 16/16 frames), its warp <code>0x4252d0</code> (3 maps, 0 bytes differ), its shade <code>0x42580d</code> and plate <code>0x4257be</code> (0 bytes differ, 3 scrolls), the line drawer <code>0x426634</code> (15/15 direct calls, and the 2,442 calls of one metaball present replay to the demo's frame), and order 5's metaball <code>0x4040e8</code> with its helpers <code>0x40394d</code>, <code>0x403a73</code>, <code>0x403bf5</code>, <code>0x403556</code> (411 meshes, 2,442 line calls in the same order, 9,768/9,768 arguments and 5/5 frames equal; the lazy field's computed cells are exact, 305 values differ in the last bit only), and order 5's whole chain on 4 presents from the demo's own timeline (from the six blits through warp, metaball, shade and plate to the presented frame, rows 0-198); order 6's three drawing routines <code>0x425776</code>, <code>0x4250f8</code> and <code>0x425350</code> with its helpers <code>0x425464</code>, <code>0x425414</code>, <code>0x425442</code> and <code>0x42571d</code> (0 bytes differ on 4 direct cases each: frames, tables, ramp, source buffer)</td></tr>
+    <tr><th>Exact</th><td>the archive layout; the decoder in Python and in JS, all 38 calls byte for byte; the colour table as the demo expands it; the noise LCG, the fade table and the first scene's frames; order 1's tables and 486/488 of its presents; order 2's chain (19/19 dumped presents); order 3's whole chain (700/700 dumped presents, rows 0-56); the sprite routines <code>0x41a4b6</code>/<code>0x41a487</code> (0 bytes differ on direct calls); order 4's starfield <code>0x4240e7</code>, band <code>0x4251f0</code>, crossfade <code>0x418abf</code> with entries 15 and 16,   sine table <code>0x402439</code>, its whole frame chain on 8 presents with the counters set (0 bytes differ on direct calls of the demo's own code) and 40 of the order's own 448 presents from the demo's timeline, replayed from its first; order 5's six zoom blits (96/96 arguments, 16/16 frames), its warp <code>0x4252d0</code> (3 maps, 0 bytes differ), its shade <code>0x42580d</code> and plate <code>0x4257be</code> (0 bytes differ, 3 scrolls), the line drawer <code>0x426634</code> (15/15 direct calls, and the 2,442 calls of one metaball present replay to the demo's frame), and order 5's metaball <code>0x4040e8</code> with its helpers <code>0x40394d</code>, <code>0x403a73</code>, <code>0x403bf5</code>, <code>0x403556</code> (411 meshes, 2,442 line calls in the same order, 9,768/9,768 arguments and 5/5 frames equal; the lazy field's computed cells are exact, 305 values differ in the last bit only), and order 5's whole chain on 4 presents from the demo's own timeline (from the six blits through warp, metaball, shade and plate to the presented frame, rows 0-198); order 6's three drawing routines <code>0x425776</code>, <code>0x4250f8</code> and <code>0x425350</code> with its helpers <code>0x425464</code>, <code>0x425414</code>, <code>0x425442</code> and <code>0x42571d</code> (0 bytes differ on 4 direct cases each: frames, tables, ramp, source buffer), and the saturated add <code>0x41873d</code> with entries 20 and 21 (4 direct cases and the loop's three-call block on 4 glow/page combinations, 0 bytes differ)</td></tr>
     <tr><th>Measured, not exact</th><td>the captured frames and the sampled scene frames: one valid run of the demo under a virtual clock, not what a real PC interleaves; the tracker position is libopenmpt's, not fmod's</td></tr>
-    <tr><th>Not done</th><td>the orders after 5 (order 6 has its drawing routines checked but its three <code>0x41873d</code> adds and its whole frame are open, and no later order is ported); timeline and seek over the whole demo (the ported orders run in sequence on one timeline, but the demo's own gaps and the orders between them are not modelled), music playback (the module is only used for the position so far), write-ups</td></tr>
+    <tr><th>Not done</th><td>the orders after 5 (order 6 has its drawing routines and its adds checked but its whole frame is open, and no later order is ported); timeline and seek over the whole demo (the ported orders run in sequence on one timeline, but the demo's own gaps and the orders between them are not modelled), music playback (the module is only used for the position so far), write-ups</td></tr>
   </table>
   <p>Nothing here has been compared against DOSBox or a real machine. The player was checked in
   headless Chrome (<code>web/tools/test-player.mjs</code>): it loads, plays, pauses, seeks, keeps
