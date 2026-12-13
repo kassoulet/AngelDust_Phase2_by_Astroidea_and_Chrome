@@ -15,8 +15,12 @@
 //
 //   table[a * 256 + b] = trunc((a / 255) * b)
 //
-// in floating point (all 65,536 entries match that formula, including the exact multiples
-// where (a * b) / 255 would give one more).  With the black previous frame the result is
+// and all 65,536 entries match that formula in double precision (re/o4probe.py dumps the table
+// as fade.bin; `web/tools/test-order4.mjs` checks the formula against it).  The x87's control
+// word matters here: the demo's runtime leaves the unit in double precision (0x027f), so each
+// product is rounded to 53 bits before `fistp`.  The reset default (0x037f, extended) rounds
+// later and gives a table that is one higher in 12 entries, e.g. (147, 85): 49 instead of 48.
+// With the black previous frame the result is
 //
 //   out = table[(255 - level) * 256 + dithered] = trunc((255 - level) / 255 * dithered)
 

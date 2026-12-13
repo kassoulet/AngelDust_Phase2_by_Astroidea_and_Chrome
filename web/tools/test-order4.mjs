@@ -15,10 +15,11 @@
 // two crossfade sources (data/order4/source15.bin, source16.bin; node tools/mkscenes.mjs).
 import fs from 'fs';
 import {
-  sineTable, loopPhase, starfield, starfieldSetup, bandFrame, bandStart,
+  sineTable, loopPhase, starfield, starfieldSetup, bandFrame, bandStart, Order4Scene,
   STAR_TABLES, STAR_TABLE_LEN, BAND_MAP_LEN, FRAME_LEN,
 } from '../js/scenes/order04.js';
 import { crossfade2 } from '../js/effects/fade.js';
+import { watcomNoise, NOISE_LEN } from '../js/effects/noise.js';
 
 const ROOT = new URL('../../', import.meta.url).pathname;
 const DATA = new URL('../data/', import.meta.url).pathname;
@@ -96,6 +97,19 @@ check('band 0x4251f0, 8 calls', bandOk === 8, `${bandOk}/8 exact`);
 // ---- the two crossfades with entries 15 and 16 (0x418abf at 0x406401 and 0x406420)
 // The routine weights its FIRST argument with the level, so the order puts the archive page
 // there and the starfield frame second.  The probe calls it with a fixed pattern as the frame.
+// the 256x256 table 0x40212b builds: table[a*256+b] = trunc((a/255)*b) in double precision
+const fadeTable = read(PROBE + '/fade.bin');
+let fadeBad = 0, fadeFirst = -1;
+for (let a = 0; a < 256; a++) {
+  for (let b = 0; b < 256; b++) {
+    if (fadeTable[a * 256 + b] !== Math.floor((a / 255) * b)) {
+      fadeBad++;
+      if (fadeFirst < 0) fadeFirst = a * 256 + b;
+    }
+  }
+}
+check('fade table 0x6549f8', fadeBad === 0, `${fadeBad} entries differ, first ${fadeFirst}`);
+
 const src15 = read(DATA + 'order4/source15.bin');
 const src16 = read(DATA + 'order4/source16.bin');
 check('source15.bin is 64,000 bytes', src15.length === 64000, `${src15.length}`);
@@ -114,5 +128,29 @@ for (let i = 0; i < 2; i++) {
   else console.log(`  cross ${i}: ${n} bytes differ, first at ${first}`);
 }
 check('crossfade 0x418abf with entries 15 and 16', crossOk === 2, `${crossOk}/2 exact`);
+
+// ---- the whole frame chain, 0x406393..0x4064c1, with the two counters set directly
+// The probe starts inside the order's loop, so `row`, `pages` ([0x876550]), `cur` ([0x8764cc]),
+// the counters and the dither's noise window come from chain.json for every present.
+const noiseProbe = read(PROBE + '/noise.bin');
+const [nn] = diff(watcomNoise(NOISE_LEN), noiseProbe);
+check('noise table 0x664ee0 is the Watcom rand table', nn === 0, `${nn} bytes differ`);
+const meta = JSON.parse(fs.readFileSync(PROBE + '/chain.json', 'utf8'));
+const scene = new Order4Scene({
+  source15: src15, source16: src16, zoom, bandSrc: source, star, bandmap, noise: noiseProbe,
+});
+let chainOk = 0;
+for (const st of meta) {
+  scene.state = { glow: st.glow, fade: st.fade };
+  scene.win = st.win;
+  scene.draw(st.row, st.pages, st.cur);
+  const want = read(`${PROBE}/chain/${String(st.i).padStart(2, '0')}.bin`);
+  const [n, first] = diff(scene.frame, want);
+  if (n === 0) chainOk++;
+  else console.log(`  chain ${st.i} (row ${st.row}): ${n} bytes differ, first at ${first}`
+    + ` (y ${Math.floor(first / 320)}, x ${first % 320})`);
+}
+check(`whole frame chain, ${meta.length} presents`, chainOk === meta.length,
+  `${chainOk}/${meta.length} exact`);
 
 process.exit(ok ? 0 : 1);

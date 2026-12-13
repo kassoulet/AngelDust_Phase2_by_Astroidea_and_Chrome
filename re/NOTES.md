@@ -1225,9 +1225,68 @@ ok   crossfade 0x418abf with entries 15 and 16
 `mkscenes.mjs` regenerates `data/scenes.json` only from the probe dumps it finds; run it with
 `O3PROBE=/tmp/ad2/o3probe5`, or its order-3 section falls back to the older 400-present dump.
 
-**Next.** Order 4's whole frame is still unverified (no present of it has been dumped) and it
-is not in the player's timeline, which needs a per-present row table.  Otherwise the next
-order: setup at `0x4064e3`, loop `0x406536`..`0x4068f3`, which is a zoom-blit scene - three
-`0x419a75` blits of `0x7f2a28` at sine positions scaled by `(500 - [0x876514]) << 16`, then
-`0x4252d0`, `0x4040e8`, `0x42580d` and `0x4257be` on `[0x8764e4]`, and the time (`0x8764b0`)
-advancing only once `row >= 0x38`.
+### The whole frame chain, checked
+
+The chain is inline in the order's loop, so the probe starts the demo's own code at 0x406393
+(after the row keys and the counter steps) and runs to 0x4064cb, just before the present call
+at 0x4064c6.  Its only locals are `[ebp-0xc]` / `[ebp-8]`, so esp/ebp point at scratch memory
+and the counters `[0x876514]` / `[0x8764fc]` are set per present.  Eight presents cover every
+branch: rows 0, 0x38, 0x39 (odd, no band), 0x3a, 0x10, 0x0e, 0x20; `pages == cur` and
+`pages != cur`; glow 0..200 and fade 0..200.  The frame after each stage is dumped
+(`chain/stage_NN_*.bin`) and `chain.json` carries the row, order numbers, counters and noise
+window, so `Order4Scene.draw(row, pages, cur)` is compared against the demo's own code.
+
+**All 8 presents are byte-exact.**  `Order4Scene` was split so that `render()` keeps the row
+keys and the decay (`stepCounters`) and `draw()` is the drawing half the probe checks.
+
+Two bugs surfaced on the way:
+
+- the probe's own `src` (the entry-2 buffer) was shadowed by the loop variable of the
+  crossfade section (`for i, (src, level) in ...`), so the chain's band sampled **entry 16**
+  instead of entry 2.  The chain differed in exactly the band area; the isolated band test had
+  passed because it ran before the shadowing;
+- `stepCounters` clamped the counters at 0 while 0x406373/0x406383 test for 0 and then always
+  subtract.  It is equivalent here only because 200 is 8*25 and 4*50; the port now mirrors the
+  instruction.
+
+### The x87 control word is part of the data
+
+The first chain run differed at 12 pixels of the second crossfade.  They all sat on the
+`fistp` boundary of the fade table: for (a, b) = (147, 85) the demo stores 48, a double product
+`(147/255)*85` is 48.99999999999999, and the exact rational is 49.  The reason is the FPU
+control word: the demo's C runtime leaves the x87 in **double precision (0x027f)**, so each
+product is rounded to 53 bits before `fistp`; the reset default 0x037f (extended) rounds later
+and is one higher in 12 of 65,536 entries.  `re/o4probe.py` now sets `UC_X86_REG_FPCW =
+0x027F` before calling anything, and the dumped table then matches
+`trunc((a/255)*b)` in double **0/65,536**.
+
+The same control word changes 0x402304's 50x80 band map by 16 bytes, so `bandmap.bin` was
+regenerated with it (the shipped map now is the double-precision one, which is what the demo
+builds).  `web/js/effects/fade.js` stays on the double formula - an integer `a*b/255` version
+made order 0 lose one frame (80/50 at f0035, byte 11858: 49 instead of 48).
+
+```
+python3 re/o4probe.py /tmp/ad2/o4probe && python3 re/mkorder4data.py /tmp/ad2/o4probe
+cd web && PROBE=/tmp/ad2/o4probe node tools/test-order4.mjs
+ok   star.bin is the probe tables
+ok   bandmap.bin is the probe map
+ok   loopPhase(0) is index 100, phase 0.025
+ok   sine table 0x402439
+ok   starfield 0x4240e7, 22 calls
+ok   band 0x4251f0, 8 calls
+ok   fade table 0x6549f8
+ok   source15.bin is 64,000 bytes
+ok   source16.bin is 64,000 bytes
+ok   crossfade 0x418abf with entries 15 and 16
+ok   noise table 0x664ee0 is the Watcom rand table
+ok   whole frame chain, 8 presents
+```
+
+Regression after the change: order 0 50/50, order 1 486/488 (the two known first-present
+misses), order 2 40/40, order 3 700/700.
+
+**Next.** Order 4 has no per-present row table, so it cannot join the player's timeline until
+a run of the demo reaches it.  Otherwise the next order: setup at `0x4064e3`, loop
+`0x406536`..`0x4068f3`, which is a zoom-blit scene - three `0x419a75` blits of `0x7f2a28` at
+sine positions scaled by `(500 - [0x876514]) << 16`, then `0x4252d0`, `0x4040e8`, `0x42580d`
+and `0x4257be` on `[0x8764e4]`, and the time (`0x8764b0`) advancing only once `row >= 0x38`.

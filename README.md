@@ -71,6 +71,7 @@ EAX = destination)`, logged with a hook on the decoder at `0x401762`). The 38 ca
 | 7-13, 15-17, 20, 21, 24, 25, 29, 31, 34, 35 | 64,000 | **320x200 pages**: starfield, portrait, the two-women photo, and the text pages ("LIES are filling up my body", "it's a DUTY...", "LOVE is flatulence", "is this the gate of heaven ALREADY?", "[önuralom]", "[nincsenek álmaim]", "I don't care if you happy birthday", "YOU but idiot", "I tried ALL them", "adult", "2", "CHROME ASTROIDEA", "and", Japanese text) |
 | 2-6, 14, 32, 33 | 65,536 | **256x256 textures** (plasma, radial, blobs, stars, a photo) |
 | 1, 30 | 768 | **6-bit palettes**; entry 1 is the one used at the start (0x864a68 = 4 x the BGR-swapped bytes) |
+| 15, 16 | 64,000 x2 | order 4's two crossfade sources |
 | 18 (32,000), 19 (19,318), 22 (28,012), 23 (14,458), 26-28 (9,600 x3) | - | not full pages; not identified yet |
 | 0 | 131,072 | the only entry decoded first (0x6055f8); its content is not a plain page |
 
@@ -262,13 +263,18 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   run in the demo's order on one timeline, and a seek maps the time into the right order and
   present. The order after order 3 is ported at routine level: its loop, row keys, sine table
   (`0x402439`), starfield (`0x4240e7`) and band (`0x4251f0`) are in
-  `web/js/scenes/order04.js`, and the starfield, the band and the two crossfades match direct
-  calls in the harness (`cd web && PROBE=/tmp/ad2/o4probe node tools/test-order4.mjs`: 22 of 22
-  starfield frames, 8 of 8 band frames and 2 of 2 crossfade frames byte for byte). The two
-  crossfade sources are archive entries 15 and 16, now shipped as
-  `web/data/order4/source15.bin` and `source16.bin`. No present of that order has been dumped
-  from the demo's timeline (it is reached after about 10,700 presents), so its whole frame is
-  not checked, and it is not in the player's timeline. The orders after that, the timeline over
+  `web/js/scenes/order04.js`, and **its whole frame is byte-exact on eight presents** with the
+  two counters set directly: the probe starts inside the order's loop at the clear and stops
+  before the present call, so `cd web && PROBE=/tmp/ad2/o4probe node tools/test-order4.mjs`
+  covers the starfield (22 of 22 calls), the band (8 of 8), the two crossfades (2 of 2), the
+  fade table, the noise table and the assembled chain (8/8). The two crossfade sources are
+  archive entries 15 and 16, now shipped as `web/data/order4/source15.bin` and `source16.bin`.
+  Nothing of that order has been dumped from the demo's own timeline (it is reached after about
+  10,700 presents), so the order has no per-present row table and is not in the player's
+  timeline. Its fade table also settled a detail that matters to every order: the demo's
+  runtime leaves the x87 in double precision (control word `0x027f`), so `(a/255)*b` is rounded
+  to 53 bits before `fistp`; the reset default gives 12 entries one higher, and the band map
+  `0x402304` builds differs in 16 bytes the same way. The orders after that, the timeline over
   the whole demo and the music are still to do. Browser checks use
   headless Chrome through `web/tools/cdp.mjs` (`node web/tools/test-player.mjs`), which passes
   for the captured-frame player and the port modes (order 0 by clock, orders 1-3 by replay from

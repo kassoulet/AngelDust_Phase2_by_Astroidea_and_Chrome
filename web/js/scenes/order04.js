@@ -88,8 +88,10 @@ export function loopPhase(t) {
 export function stepCounters(row, pages, cur, state = { glow: 0, fade: 0 }) {
   if (GLOW_ROWS.includes(row)) state.glow = KEY_VALUE;
   if (pages !== cur && FADE_ROWS.includes(row)) state.fade = KEY_VALUE;
-  state.glow = state.glow > GLOW_STEP ? state.glow - GLOW_STEP : 0;
-  state.fade = state.fade > FADE_STEP ? state.fade - FADE_STEP : 0;
+  // 0x406373/0x406383 test for 0 and then always subtract, so a value never goes below 0 here
+  // only because 200 is a multiple of both steps (200 - 8*25 = 200 - 4*50 = 0)
+  if (state.glow !== 0) state.glow -= GLOW_STEP;
+  if (state.fade !== 0) state.fade -= FADE_STEP;
   return state;
 }
 
@@ -263,12 +265,18 @@ export class Order4Scene {
   // one present; `pages` and `cur` are [0x876550] and [0x8764cc]
   render(row, pages, cur) {
     stepCounters(row, pages, cur, this.state);
+    return this.draw(row, pages, cur);
+  }
+
+  // the drawing half, 0x406393..0x4064c1.  `state` holds the two counters [0x876514] and
+  // [0x8764fc]; render() steps them from the row keys first, the harness test sets them.
+  draw(row, pages, cur, state = this.state) {
     this.frame.fill(0);                    // 0x406393
     starfield(this.frame, this.zoom, this.star, this.starState);   // 0x4063a6
     const { index, phase } = loopPhase(this.t);
     sineTable(index, phase, this.table);   // 0x4063fc
-    crossfade2(this.source15, this.frame, this.state.glow, this.tmp);   // 0x406401
-    crossfade2(this.source16, this.tmp, this.state.fade, this.frame);   // 0x406420
+    crossfade2(this.source15, this.frame, state.glow, this.tmp);   // 0x406401
+    crossfade2(this.source16, this.tmp, state.fade, this.frame);   // 0x406420
     if (pages !== cur && row >= 0x38 && row % 2 !== 1) {                // 0x406444
       bandFrame(this.frame, this.bandSrc, this.bandmap, this.table, this.bandState);
     }
