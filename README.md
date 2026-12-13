@@ -269,15 +269,37 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   covers the starfield (22 of 22 calls), the band (8 of 8), the two crossfades (2 of 2), the
   fade table, the noise table and the assembled chain (8/8). The two crossfade sources are
   archive entries 15 and 16, now shipped as `web/data/order4/source15.bin` and `source16.bin`.
-  Nothing of that order has been dumped from the demo's own timeline (it is reached after about
-  10,700 presents), so the order has no per-present row table and is not in the player's
-  timeline. Its fade table also settled a detail that matters to every order: the demo's
+  `re/o4run.py` is the run of the demo's own timeline that gave it a per-present table: it
+  watches the present call, records the row, both counters, the noise window and the time of
+  every order-4 present and dumps their frames, and `web/tools/mkscenes.mjs` turns that into
+  `scenes.order4`, so order 4 is in the player and 40 of its 40 dumped presents match byte for
+  byte. Its fade table also settled a detail that matters to every order: the demo's
   runtime leaves the x87 in double precision (control word `0x027f`), so `(a/255)*b` is rounded
   to 53 bits before `fistp`; the reset default gives 12 entries one higher, and the band map
-  `0x402304` builds differs in 16 bytes the same way. The orders after that, the timeline over
-  the whole demo and the music are still to do. Browser checks use
+  `0x402304` builds differs in 16 bytes the same way. The order after that one (loop `0x406536`) is a
+  zoom-blit scene; its stage of six `0x419a75` blits is ported (`web/js/scenes/order05.js`) and
+  byte-exact on 16 cases run through the demo's own code (`re/o5probe.py`,
+  `web/tools/test-order5.mjs`: 96/96 arguments, 16/16 frames). Its four later stages - the
+  `0x4252d0` warp, the `0x4040e8` metaball, the `0x42580d` shade and the `0x4257be` plate - are
+  ported and exact on direct calls (the metaball: 411 meshes, 2,442 line calls, 9,768/9,768
+  arguments and 5/5 frames), and the whole chain composes on 4 presents from the demo's own
+  timeline: the clear and the six blits, then the warp, metaball, shade, plate and the presented
+  frame, equal on rows 0-198. The blits start from the full 65,536-byte archive entry 4
+  (`data/order5/blit.bin`, written by `re/mkorder5data.py`), which is their source at 0x7f2a28 -
+  `0x419a75` samples past the 64,000 bytes the setup copies. A dump of that buffer
+  (`re/o5stages.py`, `/tmp/ad2/o5stages4`) confirms the shipped source: the 65,536 bytes equal it
+  and archive entry 4, and their first 64,000 bytes are the zoom page. Order 5 is in the player and in the
+  all-orders timeline (`scenes.order5`, 4 presents; the warp map and the plate are shipped too).
+  The next order starts at its setup `0x4068f3` (`web/js/scenes/order06.js`: the setup
+  globals, the ten row keys, the 0.02 t step and the cleared rows). Its three drawing
+  routines are ported and exact on direct calls of the demo's own code (`re/o6probe.py`,
+  `web/tools/test-order6.mjs`): the strip copy `0x425776` (4/4 frames), the left-hand band
+  `0x4250f8` (4/4 frames and scroll words) and the tunnel screen `0x425350` with its helpers
+  `0x425464` / `0x425414` / `0x425442` / `0x42571d` (4/4 frames, tables, ramp and source
+  buffer). The three `0x41873d` adds are not ported and no present of this order has been
+  dumped. Browser checks use
   headless Chrome through `web/tools/cdp.mjs` (`node web/tools/test-player.mjs`), which passes
-  for the captured-frame player and the port modes (order 0 by clock, orders 1-3 by replay from
+  for the captured-frame player and the port modes (order 0 by clock, orders 1-5 by replay from
   the order's first present, each with a scene seek, plus the all-orders timeline).
 
 ## The later orders: what the routines draw

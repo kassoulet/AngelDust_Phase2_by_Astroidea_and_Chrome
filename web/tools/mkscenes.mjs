@@ -7,6 +7,9 @@
 //   data/order3/source.bin   archive entry 2 (the sprite/mosaic order's warp source, 0x7d2a28)
 //   data/order4/source15.bin archive entry 15 (order 4's first crossfade source, 0x822a28)
 //   data/order4/source16.bin archive entry 16 (order 4's second crossfade source, 0x802a28)
+//   data/order5/source.bin   archive entry 4  (order 5's zoom-blit source, 0x7f2a28)
+//   data/order5/mcube.bin    the metaball's tables: 0x415fb8 edge (512 bytes) + 0x4161b8
+//                            triangle (256 x 16 bytes)
 //   data/scenes.json         per-present tracker row and noise window, measured from the harness
 //
 // Order 3's other three assets (strip.bin, warp1.bin, warp2.bin) come from the Python side:
@@ -37,6 +40,20 @@ put('order2/zoom.bin', archive.decode(ZOOM_CALL));
 put('order3/source.bin', archive.decode(2));
 put('order4/source15.bin', archive.decode(15));
 put('order4/source16.bin', archive.decode(16));
+put('order5/source.bin', archive.decode(4));
+
+// order 5's metaball tables are program data in the exe's DGROUP (0x415000 at file offset 0x13a00)
+const exe = new Uint8Array(fs.readFileSync(ROOT + 'ad2.exe'));
+const dgroup = (addr, len) => exe.subarray(0x13a00 + addr - 0x415000, 0x13a00 + addr - 0x415000 + len);
+put('order5/mcube.bin', Buffer.concat([Buffer.from(dgroup(0x415fb8, 512)),
+  Buffer.from(dgroup(0x4161b8, 256 * 16))]));
+
+// order 6: the strip copy at 0x425776 reads archive entry 18, which the demo decodes twice in a
+// row (to 0x6ca010 and 0x6d1d10); the 256-byte ramp at 0x42585b is program data.  The sequence
+// needs a fresh archive because every decode shares the 12-bit ring.
+const o6 = new OvlArchive(new Uint8Array(fs.readFileSync(ROOT + 'ad2.dat'))).decodeAll();
+put('order6/strip.bin', Buffer.concat([Buffer.from(o6[18]), Buffer.from(o6[19])]));
+put('order6/ramp.bin', Buffer.from(dgroup(0x42585b, 0x100)));
 
 // ---- per-present scene tables
 const scenes = {};
@@ -93,6 +110,47 @@ if (fs.existsSync(o3 + '/meta.json')) {
       glow,
     };
     console.log(`scenes.order3 ${hits.length} presents from ${hits[0].n}, rows ${hits[0].row}..${hits.at(-1).row}`);
+  }
+}
+// order 4: the presents of the starfield/band loop (its present returns to 0x4064cb), from the
+// demo's own timeline (re/o4run.py).  The port replays from the first present and steps its two
+// counters from the tracker row, so a seek needs the row and the two order counters of every
+// present; the noise window is the scene's own count from 0.
+const o4 = process.env.O4RUN || '/tmp/ad2/o4run';
+if (fs.existsSync(o4 + '/meta.json')) {
+  const meta = JSON.parse(fs.readFileSync(o4 + '/meta.json', 'utf8'));
+  const hits = meta.filter((f) => f && f.loop === '4');
+  if (hits.length) {
+    scenes.order4 = {
+      first: hits[0].n,
+      ms: hits.map((f, i) => +(i * 9.5).toFixed(1)),
+      row: hits.map((f) => f.row),
+      pages: hits.map((f) => f.pages),
+      cur: hits.map((f) => f.cur),
+      win: hits.map((f) => f.win),
+    };
+    console.log(`scenes.order4 ${hits.length} presents from ${hits[0].n}, rows ${hits[0].row}..${hits.at(-1).row}`);
+  }
+}
+// order 5: the presents of the warp/metaball loop (its present returns to 0x4068c0), from
+// re/o5stages.py.  The port replays those presents, so the table carries the tracker row, the
+// float32 t, the plate scroll counter and the metaball mode byte of every dumped present.
+const o5 = process.env.O5STAGES || '/tmp/ad2/o5stages3';
+if (fs.existsSync(o5 + '/meta.json')) {
+  const meta = JSON.parse(fs.readFileSync(o5 + '/meta.json', 'utf8'));
+  const hits = meta.filter((f) => fs.existsSync(`${o5}/${f.k}/blit.bin`)
+    && fs.existsSync(`${o5}/${f.k}/frame.bin`));
+  if (hits.length) {
+    const f32 = (u) => new Float32Array(new Uint32Array([u >>> 0]).buffer)[0];
+    scenes.order5 = {
+      first: hits[0].k,
+      ms: hits.map((f, i) => +(i * 9.5).toFixed(1)),
+      row: hits.map((f) => f.row),
+      t: hits.map((f) => f32(f.t)),
+      scroll: hits.map((f) => f.scroll),
+      c124: hits.map((f) => f.c124),
+    };
+    console.log(`scenes.order5 ${hits.length} presents, rows ${hits[0].row}..${hits.at(-1).row}`);
   }
 }
 put('scenes.json', Buffer.from(JSON.stringify(scenes)));

@@ -153,4 +153,33 @@ for (const st of meta) {
 check(`whole frame chain, ${meta.length} presents`, chainOk === meta.length,
   `${chainOk}/${meta.length} exact`);
 
+// ---- the order's own presents, from the demo's timeline (re/o4run.py)
+// The run watches the present call and records the row and the two order counters of every
+// present of the loop; the port replays the whole order from its first present with its own
+// counters and noise window and the dumped frames must match.
+const RUN = process.env.O4RUN || '/tmp/ad2/o4run';
+if (fs.existsSync(RUN + '/meta.json')) {
+  const run = JSON.parse(fs.readFileSync(RUN + '/meta.json', 'utf8')).filter((f) => f.loop === '4');
+  const live = new Order4Scene({
+    source15: src15, source16: src16, zoom, bandSrc: source, star, bandmap, noise: noiseProbe,
+  });
+  let liveOk = 0, liveDumped = 0, liveFirst = -1;
+  for (const st of run) {
+    live.render(st.row, st.pages, st.cur);
+    const file = `${RUN}/p${String(st.n).padStart(5, '0')}/frame.bin`;
+    if (!fs.existsSync(file)) continue;
+    liveDumped++;
+    const [n, first] = diff(live.frame, read(file));
+    if (n === 0) liveOk++;
+    else if (liveFirst < 0) liveFirst = st.n;
+    if (n !== 0) console.log(`  live present ${st.n} (row ${st.row}): ${n} bytes differ, first ${first}`);
+  }
+  check(`the order's ${liveDumped} dumped presents, replayed from its first`,
+    liveOk === liveDumped, `${liveOk}/${liveDumped} exact, first miss ${liveFirst}`);
+  check('the order keeps t at 0', run.every((f) => f.t === 0));
+  console.log(`  the whole loop is ${run.length} presents, rows ${run[0].row}..${run.at(-1).row}`);
+} else {
+  console.log(`skip the timeline presents (no ${RUN}/meta.json)`);
+}
+
 process.exit(ok ? 0 : 1);

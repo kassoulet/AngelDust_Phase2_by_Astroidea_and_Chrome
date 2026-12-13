@@ -20,11 +20,13 @@
 // replayed present by present from the order's first present (fast: ~1 ms a present).
 
 import { levelForRow, stepTime, crossfade } from './effects/fade.js';
-import { dither, advance } from './effects/noise.js';
+import { dither, advance, watcomNoise } from './effects/noise.js';
 import { Order0Scene } from './scenes/order00.js';
 import { Order1Scene } from './scenes/order01.js';
 import { Order2Scene, zoomForRow } from './scenes/order02.js';
 import { Order3Scene } from './scenes/order03.js';
+import { Order4Scene } from './scenes/order04.js';
+import { Order5Scene } from './scenes/order05.js';
 
 const canvas = document.getElementById('screen');
 const ctx = canvas.getContext('2d');
@@ -41,11 +43,13 @@ const modeBtns = {
   order1: document.getElementById('m-order1'),
   order2: document.getElementById('m-order2'),
   order3: document.getElementById('m-order3'),
+  order4: document.getElementById('m-order4'),
+  order5: document.getElementById('m-order5'),
   seq: document.getElementById('m-seq'),
 };
 
 // the ported orders in the order the demo plays them; 'seq' runs them on one timeline
-const PORT_ORDERS = ['order0', 'order1', 'order2', 'order3'];
+const PORT_ORDERS = ['order0', 'order1', 'order2', 'order3', 'order4', 'order5'];
 
 const W = 320, H = 200, NPIX = W * H;
 const PORT_PRESENT_MS = 9.5;      // the original's present clock (2 presents per 19 ms tick)
@@ -126,7 +130,8 @@ function replayPort(id, makeScene, table) {
       }
       while (this.k < k) {
         this.k++;
-        const r = scene.render(table.row[this.k], table.win[this.k], this.k);
+        const win = table.win ? table.win[this.k] : 0;
+        const r = scene.render(table.row[this.k], win, this.k);
         this.pixels = r.pixels;
       }
       this.note = id + ', present ' + k + ', row ' + table.row[k];
@@ -195,6 +200,28 @@ function sequencePort() {
   };
 }
 
+function makeOrder4() {
+  const t = assets.scenes.order4;
+  const sc = new Order4Scene({
+    source15: assets.o4s15, source16: assets.o4s16, zoom: assets.zoom,
+    bandSrc: assets.o3source, star: assets.o4tables, bandmap: assets.o4bandmap,
+    noise: assets.noise4,
+  });
+  return { render(row, win, k) { return { pixels: sc.render(row, t.pages[k], t.cur[k]) }; } };
+}
+
+function makeOrder5() {
+  const t = assets.scenes.order5;
+  const sc = new Order5Scene({
+    source: assets.o5blit, map: assets.o5map, plate: assets.o5plate, tables: assets.o5tables,
+  });
+  return {
+    render(row, win, k) {
+      return { pixels: sc.render({ row: t.row[k], t: t.t[k], scroll: t.scroll[k], c124: t.c124[k] }) };
+    },
+  };
+}
+
 function selectPort(id) {
   if (!assets) return null;
   if (id === 'seq') return sequencePort();
@@ -207,6 +234,12 @@ function selectPort(id) {
   }
   if (id === 'order3' && assets.scenes.order3) {
     return replayPort('order 3', makeOrder3, assets.scenes.order3);
+  }
+  if (id === 'order4' && assets.scenes.order4) {
+    return replayPort('order 4', makeOrder4, assets.scenes.order4);
+  }
+  if (id === 'order5' && assets.scenes.order5) {
+    return replayPort('order 5', makeOrder5, assets.scenes.order5);
   }
   return null;
 }
@@ -278,7 +311,8 @@ async function loadAssets() {
     if (!r.ok) throw new Error(url + ' ' + r.status);
     return r.arrayBuffer();
   }).then((b) => new Uint8Array(b));
-  const [page, palette, tex, page7, texmap, zoom, o3source, o3warp1, o3warp2, o3strip, itpos, scenes]
+  const [page, palette, tex, page7, texmap, zoom, o3source, o3warp1, o3warp2, o3strip, itpos, scenes,
+    o4s15, o4s16, o4star, o4map, o5map, o5blit, o5plate, o5mcube]
     = await Promise.all([
       getBin('data/order0/page.bin'),
       getBin('data/order0/palette.bin'),
@@ -292,6 +326,14 @@ async function loadAssets() {
       getBin('data/order3/strip.bin'),
       fetch('data/order0/itpos.json').then((r) => r.json()),
       fetch('data/scenes.json').then((r) => (r.ok ? r.json() : {})),
+      getBin('data/order4/source15.bin'),
+      getBin('data/order4/source16.bin'),
+      getBin('data/order4/star.bin'),
+      getBin('data/order4/bandmap.bin'),
+      getBin('data/order5/map.bin'),
+      getBin('data/order5/blit.bin'),
+      getBin('data/order5/plate.bin'),
+      getBin('data/order5/mcube.bin'),
     ]);
   const lut = new Uint32Array(256);            // palette as the canvas wants it (ABGR)
   for (let i = 0; i < 256; i++) {
@@ -306,6 +348,19 @@ async function loadAssets() {
     o3tab: new Uint16Array(o3warp2.buffer, o3warp2.byteOffset, o3warp2.length >> 1),
   };
   if (scenes.order2 && scenes.order2.noise) assets.noise2 = new Uint8Array(scenes.order2.noise);
+  // order 4's assets: the two crossfade pages, the four starfield tables and the 4,000-word band
+  // map (re/mkorder4data.py), plus the noise table, which is the demo's Watcom rand() from 1
+  assets.o4s15 = o4s15;
+  assets.o4s16 = o4s16;
+  assets.o4tables = new Int16Array(o4star.buffer, o4star.byteOffset, o4star.length >> 1);
+  assets.o4bandmap = new Int16Array(o4map.buffer, o4map.byteOffset, o4map.length >> 1);
+  assets.noise4 = watcomNoise();
+  assets.o5map = o5map;
+  assets.o5blit = o5blit;
+  assets.o5plate = o5plate;
+  assets.o5tables = o5mcube;
+  if (scenes.order4) modeBtns.order4.hidden = false;   // only once its presents are dumped
+  if (scenes.order5) modeBtns.order5.hidden = false;
 }
 
 function setMode(next) {
@@ -355,6 +410,8 @@ modeBtns.order0.addEventListener('click', () => setMode('order0'));
 modeBtns.order1.addEventListener('click', () => setMode('order1'));
 modeBtns.order2.addEventListener('click', () => setMode('order2'));
 modeBtns.order3.addEventListener('click', () => setMode('order3'));
+modeBtns.order4.addEventListener('click', () => setMode('order4'));
+modeBtns.order5.addEventListener('click', () => setMode('order5'));
 modeBtns.seq.addEventListener('click', () => setMode('seq'));
 seek.addEventListener('input', () => {
   const a = rangeStart(), b = rangeEnd();

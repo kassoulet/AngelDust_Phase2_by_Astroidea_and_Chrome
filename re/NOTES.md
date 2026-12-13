@@ -1290,3 +1290,369 @@ a run of the demo reaches it.  Otherwise the next order: setup at `0x4064e3`, lo
 `0x406536`..`0x4068f3`, which is a zoom-blit scene - three `0x419a75` blits of `0x7f2a28` at
 sine positions scaled by `(500 - [0x876514]) << 16`, then `0x4252d0`, `0x4040e8`, `0x42580d`
 and `0x4257be` on `[0x8764e4]`, and the time (`0x8764b0`) advancing only once `row >= 0x38`.
+
+## Session 17 (2026-12-13): order 5's zoom-blit stage exact, the order-4 timeline run
+
+Goal: port the order after order 4 from its loop at `0x406536`, starting with the zoom blits,
+and add a run of the demo's own timeline that dumps order 4's presents for the player.
+
+### The loop, read from the disassembly
+
+```
+4064e3  setup: 0x418718(0x7f2a28, [0x8764f4], 0xfa00)  copies entry 4 over the zoom page
+        [0x87c124]=0, cur=pages, t=0, window=0, [0x876514]=0, mode 2, [0x8764ac]=0.01
+406536  call 0x4010b3                       order/row
+40653b  rows 3,0xa,0xe,0x13,0x19,0x1d,0x23,0x2b,0x33 -> [0x876514]=200
+4065e6  row >= 0x38: jump to 0x4065fd; below it, 0x407c96 jumps there only when the
+        counter is not 0 (0 - 25 would underflow)
+4065fd  [0x876514] -= 25
+406604  0x41872a(frame, 0xfa00)             clear [0x8764ec]
+406614  six 0x419a75 blits of 0x7f2a28 into [0x8764ec]
+406871  0x4252d0([0x8764ec], [0x8764e8], [0x8764e4])   warp through the map at [0x8764e8]
+40688b  0x4040e8([0x8764e4])                 morph/flash routine
+406895  0x42580d([0x8764e4])                 rows 0-4 subtract 250/200/150/100/50 (saturating),
+                                             11 rows at +0xf230 subtract 0,25,...,250
+4068a8  0x4257be([0x8764e4]+0xd480)          add a 320x26 plate from 0x876564 (scroll 0x2bc)
+4068b6  present([0x8764e4]); 4068c5 row >= 0x38: t -= 0.2; cur += 2
+```
+
+There are **six** blits, not three (the earlier "three `0x419a75` calls" note counted the
+separate `push`/`call` blocks).  Each one is
+
+```
+angle = t + 0, 1, 2, 3, 4, 5          (the float32 [0x8764b0] plus a float constant)
+r     = 80, 100, 80, 100, 80, 100      (0x415674 / 0x415684)
+x     = trunc(sin(angle) * r + 160)    the value stored to [ebp-0xc], pushed last
+
+
+y     = trunc(cos(angle) * r + 100)    stored to [ebp-8], pushed first
+zoom  = (500 - [0x876514]) << 16
+```
+
+so the six sit on a ring around (160, 100) - the horizontal coordinate comes from the sine and
+the vertical one from the cosine.  The truncation is `0x40a698`: it sets the control word's
+rounding byte to 0x1f (toward zero), runs `frndint`, restores the word, and the caller then
+`fistp`s.  `0x419a75`'s first two arguments are x then y, so the pushed pair is (x, y) =
+(`[ebp-0xc]`, `[ebp-8]`).
+
+`0x4252d0` is a forward displacement warp: for each of 200 rows and 320 columns it reads two
+16-bit differences from the map at arg2 (`[edi+2]-[edi]`, `[edi+0x280]-[edi]`, each `sar 3`),
+adds the column and the row, packs `(dx + 3*bx) << 2`, indexes the frame at arg1 with that and
+writes `frame[i+1]` in arg3.  It is not ported yet, and neither are `0x4040e8`, `0x42580d` or
+`0x4257be`.
+
+### Result: the blit stage is byte-exact
+
+`re/o5probe.py` starts the loop's own code at `0x406536` with `ITCLOCK=0` so the row can be set,
+and stops at `0x40686e`, before the warp.  Sixteen cases cover rows below and above 0x38, the
+nine key rows, counters 0 / 200 / 32 / 100 / 175 and times 0 .. 421.2073.
+
+```
+python3 re/o5probe.py /tmp/ad2/o5probe      # 16 cases, 6 blits each
+cd web && PROBE=/tmp/ad2/o5probe node tools/test-order5.mjs
+ok   source.bin is archive entry 4 (65,536 bytes)
+ok   source.bin is the probe source
+ok   every case made 6 blits
+ok   counter 16 cases
+ok   glow keys are the nine rows plus everything from 0x38
+ok   a zero counter is not subtracted past zero
+ok   blit arguments, 16 cases x 6
+ok   blit stage, 16 cases
+```
+
+All 96 argument triples and all 16 frames are equal, so the x87 `fsin`/`fcos` results agree
+with JS `Math.sin`/`Math.cos` here even after the truncation (nothing landed on a boundary in
+these times).  The probe had one bug of its own: `meta` stored the same `calls` list for every
+case, so the JSON showed the last case's arguments everywhere; it now stores a copy.
+
+`web/js/scenes/order05.js` holds `glowFor()` (the row keys, the 0x38 split and the decay),
+`blitArgs()` and `blitStage()`; `web/data/order5/source.bin` is archive entry 4, written by
+`web/tools/mkscenes.mjs`.
+
+### The order-4 timeline run
+
+`re/o4run.py` runs the demo from `_cstart` and watches the present call `0x409d3f`: a return to
+`0x4064cb` is an order-4 present and one to `0x4068c0` an order-5 present.  It records row,
+pages, cur, both counters, the noise window and t for every one of them, dumps the first 40
+order-4 and the first 20 order-5 frames, and rewrites `meta.json` every 100 presents.
+
+```
+python3 re/o4run.py /tmp/ad2/o4run 40 20      # started 2026-12-13, ~1 h (order 4 is past
+                                              # about 10,700 presents)
+```
+
+When it finishes, `node web/tools/mkscenes.mjs` adds `scenes.order4` (row, pages, cur and the
+window per present) to `data/scenes.json`.  The player now has an order-4 mode and order 4 in
+the all-orders timeline, but the button stays hidden until that table exists - `web/js/player.js`
+unhides it only when `scenes.order4` is loaded.  `web/tools/test-player.mjs` covers the mode and
+the timeline end only when the button is visible; without the data it prints 37 ok checks, with
+it the two extra cases run.
+
+The run finished in 20 minutes of CPU time (`2026-12-13`): 12,050 presents of the whole demo,
+of which **448 are order 4** (rows 0..55, eight presents per row, `pages` 11 then 12 and a last
+present at 13; `cur` 11 throughout, `t` 0 on every one) and 28 order 5.  It took 120 chunks of
+50 M instructions to reach order 4 at present 10,573 - the archive decode at start-up is most of
+that.  With `scenes.order4` written, the port replays the order from its first present and
+matches **40/40 dumped presents byte for byte** (`PROBE=/tmp/ad2/o4probe node
+web/tools/test-order4.mjs`), the counters and the noise window being stepped by the scene
+itself.
+
+Two things the dumps settled: the tracked row on a present is the row the music was at when
+0x4010b3 ran, and order 4 opens on a **pure white frame** - at present 0 the row is 0 and
+`pages == cur`, so the brightness add at 0x40648e is `(0x10 - 0) << 4` over the whole frame and
+saturates everything to 255 (presents 0, 1 and 2 are 255 everywhere; by present 39 the frame
+has 176 distinct values).  The player test now expects that flash instead of a non-blank first
+frame.
+
+### Order 5's warp, shade, plate and line drawer
+
+`re/o5probe2.py` runs the demo's init to `0x4044af` (past the matrix setup `0x4031b5`) and then
+calls the stages itself, so no timeline run is needed:
+
+```
+python3 re/o5probe2.py /tmp/ad2/o5probe2     # warp (3 maps), shade, plate (3 scrolls), morph
+python3 re/wireprobe.py /tmp/ad2/wireprobe   # the line drawer, 15 lines
+cd web && PROBE=/tmp/ad2/o5probe node tools/test-order5.mjs
+```
+
+Four things the direct calls settled:
+
+* **The blit source is the zoom page, not entry 4.**  The order-5 setup is
+  `0x418718(0x7f2a28, [0x8764f4], 0xfa00)`, i.e. it copies 64,000 bytes *from* the zoom page into
+  `0x7f2a28`.  Entry 4 is only what the earlier orders left there.
+* **The warp map is indexed by the pixel number**, not by the column: the map pointer advances by
+  two bytes per pixel, so pixel `k = y*320 + x` reads `map[k]`, `map[k+1]` and `map[k+320]`.  Both
+  differences are 16-bit subtractions and **wrap** before the arithmetic `>> 3`; without that wrap
+  the edges of a large map go wrong (36 and 56 pixels in the two test maps).  The dest pointer is
+  advanced before every store, so `dest[0]` is never written.
+* **The line drawer `0x426634` uses `(dx - dy) >> 1`** (the `D1 FD` the first listing printed as
+  `sar ebp,0`), and it has two versions: all four ends on screen adds 50 with no clip, anything
+  off screen adds 20 and clips.  Replaying the 2,442 line calls the probe logged for one metaball
+  present through the port reproduces the demo's frame byte for byte (0 bytes differ).
+* **The plate `0x4257be`** adds a 320x26 picture at `0x876564` to row 170 of the frame, its rows
+  743 bytes apart, with a scroll counter that is incremented before use and wraps at `0x2bc`.
+
+The `0x4040e8` metaball was decoded here and ported in session 18 (below): a 30x30x30 float
+field of three balls (`600 / d^2` each, inside below 10), a cell mask over the eight corners, a
+table-driven marching-cubes mesh (table `0x415fb8`, triangles `0x4161b8`) and the three lines per
+triangle.  `re/o5probe2.py` records the masks, the 32-float corner block and every line call for
+five t values.
+
+## Session 18 (2026-12-13): order 5's metaball exact, the whole frame still open
+
+Goal: port `0x4040e8`, the last stage of order 5.
+
+### What it does
+
+* The three balls move on two phases, `[0x865074]` and `[0x865080]`.  The routine computes the
+  centres **first** and advances the phases from `t` afterwards, so a present uses the phases of
+  the previous one.  `0x4040a6` starts them at 0 and 20.  In mode 0 (`[0x87c124] = 0`) the step
+  is `t*50` and `t*100`; in mode 1 it is `t*10` and `t*20`.
+* Each centre gives a start cell `trunc(centre/3 + 12)`.  The routine walks that cell up in z (at
+  most to 22) until the mask is not zero, then solidifies it.
+* `0x40394d` computes a cell of the 30^3 grid when a mask asks for it and caches it (a cached
+  +0.0 does not count, the test is `test dword [cell], 0x7fffffff`).  A cell is
+  `sum 600/d^2` over the three balls; a corner is inside below 10.
+* `0x403a73` marks the inside flag, rejects cells outside 0..22, and packs the eight corner
+  tests into a mask.  0 and 0xff mean no surface.
+* `0x403bf5` builds the eight corner records and field values, meshes the cell, draws the
+  triangles, then visits `(a,b,c-1)`, `(a,b+1,c)`, `(a+1,b,c)`, `(a-1,b,c)`, `(a,b-1,c)` and
+  recurses into any neighbour that is not inside and has a surface.
+* Corner record k has x+1 for bit 0, z+1 for bit 1 and y+1 for bit 2: record 0 is `(a,b+1,c)`
+  and record 4 is `(a,b,c)`.  A cell is 3 world units wide and the axis centre is `(i-12)*3`.
+* The edge table `0x415fb8` (bit b = edge b, 512 bytes) picks the cut edges; an edge point is
+  the low corner moved `3*t` along x, y or z with `t = (10-f_lo)/(f_hi-f_lo)`.  The triangle
+  table `0x4161b8` is 16 bytes per mask, three edge slots per triangle, 0xff ends.
+* A point projects as `160 + x*400/(z+80)`, `100 + y*400/(z+80)`, truncated toward zero (a value
+  that does not fit 32 bits stores `0x80000000`, the x87 `fistp` result).
+* Each triangle draws three lines with `0x426634`: p0->p1, p2->p1, p2->p0.  The drawer leaves
+  the advanced end in its globals (`x1 += stepX`, `y1 += stepY`), so the p2->p1 line actually
+  ends one step past p1.  `wire.js` now exports `lineSteps()` for that.
+
+The two tables are program data: `mkscenes.mjs` copies them from the exe's DGROUP to
+`web/data/order5/mcube.bin` (4,608 bytes).
+
+### Result: exact on direct calls
+
+```
+python3 re/o5probe2.py /tmp/ad2/o5probe2
+cd . && node web/tools/mkscenes.mjs
+PROBE=/tmp/ad2/o5probe PROBE2=/tmp/ad2/o5probe2 node web/tools/test-order5.mjs
+```
+
+`re/o5probe2.py` resets `[0x865074] = 0` and `[0x865080] = 20` before each case, so all five
+recorded cases use the same ball centres and dump the same frame.  The port matches:
+
+* 411 meshes and 2,442 line calls, in the same order; all 9,768 line arguments are equal (0
+  differ, so the index order, the table order and the p1 mutation all match);
+* all five morph frames are byte for byte equal (`morph/NN.bin`, 64,000 bytes each);
+* the set of cells the lazy field computed is exact; 305 values differ in the last bit only
+  (the demo sums in 80-bit x87, the port in double);
+* the line drawer still passes its 15 direct cases after the `lineSteps()` change.
+
+The port's stages are `web/js/effects/metaball.js` (`Metaball`, `ballCentres`, `toInt`) and the
+existing `warp`/`shade`/`plateAdd` in `order05.js`.
+
+### The whole chain from the timeline
+
+`re/o5stages.py` had a bug: it dumped the globals `0x8764e4`, `0x8764e8`, `0x8764ec` and
+`0x8764f4`, which hold *pointers* (0x4043be allocates the buffers), not the buffers.  It now
+follows each pointer and also dumps the frame at the present call.  The run
+`/tmp/ad2/o5stages3` (2026-12-13) gives 4 presents with every stage:
+
+* the warp (from the dumped blit buffer), the metaball (phases 0/20 on the first present, then
+the previous present's phases), the shade and the plate (scroll = the counter after its
+increment) each match their dump byte for byte on rows 0-198;
+* the composed frame matches the presented frame on rows 0-198 for all 4 presents.
+
+Two caveats: the warp never writes `dest[0]`, which keeps the previous present's byte, and its
+last row reads map words past the 64,000-word field, where the demo reads its own heap (25 bytes
+in row 199 differ).  The blits are not part of this check because their source `0x7f2a28` is a
+copy of the zoom page made at the setup; the zoom page at the first present is no longer that
+copy.  The blit stage is already exact on 16 direct cases.
+
+**Not done.** The order-5 player mode (there is no per-present table, and the warp map and the
+zoom page are not shipped), and the orders after it.
+
+Note: `mkscenes.mjs`'s default order-3 probe is `/tmp/ad2/o3probe4`, which only holds 400
+presents; the table in the tree comes from `O3PROBE=/tmp/ad2/o3probe5 node web/tools/mkscenes.mjs`
+(700 presents, rows 0..56).  A plain run silently shortens order 3.
+
+## Session 19 (2026-12-13): order 5 in the player, the blits' source, the next order's setup
+
+Goal: put order 5 in the player, dump the six blits' source at `0x7f2a28`, and start the next
+order from its setup.
+
+### The six blits' source
+
+The blit stage is exact on 16 direct cases, but the whole-frame check started from the dumped
+blit buffer, not from the blits.  The reason is the source: the setup copies 64,000 bytes into
+`0x7f2a28`, and `0x419a75` samples up to 65,536 bytes, so a 64,000-byte source gives 249 bytes
+of difference in every present.  With the full 65,536-byte archive entry 4 the four presents of
+`/tmp/ad2/o5stages3` reproduce from the clear and the six blits: `blit.bin` is exact, and so are
+the warp, metaball, shade, plate and presented frame on rows 0-198.
+
+`web/data/order5/blit.bin` is that entry (65,536 bytes, written by `re/mkorder5data.py`);
+`data/order5/map.bin` (128,000 bytes) and `plate.bin` (20,000 bytes) are the dumped warp field
+and plate.  `re/o5stages.py` now also dumps `0x7f2a28` and the zoom page at the first loop entry
+(`0x406536`), 65,536 bytes each, as `setup_blitsrc.bin` and `setup_zoompage.bin`; the run
+`/tmp/ad2/o5stages4` (`npres=0`, 2026-12-13) finished and confirms it: the 65,536 bytes at
+`0x7f2a28` equal `data/order5/blit.bin` and archive entry 4 byte for byte, and their first
+64,000 bytes equal the zoom page.  The 249 bytes the 64,000-byte source got wrong were reads
+past its end, not different bytes.
+
+### Order 5 in the player
+
+`scenes.order5` (`mkscenes.mjs`, `O5STAGES`) holds the 4 dumped presents: row, float32 t, plate
+scroll and the metaball mode.  `Order5Scene.render()` runs the clear and the six blits (its glow
+starts at 0), the warp, the metaball (its phases carry from one present to the next), the shade
+and the plate.  `player.js` has an order-5 button (shown once the table loads) and order 5 in
+`PORT_ORDERS`, so the all-orders timeline ends with it.  `test-order5.mjs` now starts the whole
+chain from the shipped `blit.bin`: 20 ok checks, exit 0.
+
+### The next order
+
+Setup `0x4068f3`..`0x406996`, loop `0x406996`..`0x406c51`, present `0x406c3a`.
+`web/js/scenes/order06.js` records the setup (zoom page copy to `0x6d9a10`, noise mode 3, t step
+0.02, band source entry 2), the ten row keys and the decay, the two ring bytes from the sine and
+cosine of t, and the cleared 54 bytes of rows `0x6e`..`0xc7`.  Not ported: `0x425776`,
+`0x425350`, `0x4250f8` and the three `0x41873d` adds.
+
+**Not done.** The order-6 drawing routines; the dump of `0x7f2a28` is still running.
+
+## Session 20 (2026-12-13): order 6's three drawing routines, exact on direct calls
+
+Goal: port `0x4250f8` (the left-hand band), `0x425776` and `0x425350` and check them against the
+demo's own code.
+
+### From the disassembly
+
+**`0x4250f8`, the left-hand band.**  `pusha`; the scroll word is the 16-bit value at
+`0x4251eb` (dl = low byte, dh = high byte): `dl += 2`, `dh -= 2`, applied before the draw and
+stored after it (`0x42515e`).  The destination is `[0x865114] + 0x9605 + [0x87653c]` - row 120,
+column 5 - and each of the 50 rows is 80 bytes with `add edi,0xf0` (240) at the end.  Per pixel:
+
+```
+bx = word[0x5866b8 + 2*i]      ; the same 50x80 map order 4 builds
+bx += dx                        ; 16-bit, wraps
+al = bh ; bh = bh + sine[al+1] + al ; bl = bl + bh
+dst = tex[(bh << 8) | bl]       ; tex = [0x865110], archive entry 2
+```
+
+There is **no `xchg bl,bh`**, unlike its twin `0x4251f0` in order 4 - the first port of the twin
+used the swap and would have been wrong here.  The border is 0x29 words of `0x64` at `+0x94c4`
+(47,300: row 119, column 4) and `+0xd484` (row 170, column 4), then 0x34 byte columns at
+`+0x94c4` and `+0x9515` (column 85), all relative to `[0x865114] + [0x87653c]`.
+
+**`0x425776`, the strip copy.**  `[0x425772] += 0x20`, wraps to 0 at `0x7d00` (32,000); then 200
+rows of `rep movsd` x 8 (32 bytes) from `0x6ca010 + scroll`, `add edi,0x120` after each row.
+So it is a 32-wide column of entry 18 moved down by 32 bytes per call.  Archive entry 18 is
+32,000 bytes and the loader decodes it **twice in a row** (to `0x6ca010` and `0x6d1d10`), so
+the 64,000 bytes at `0x6ca010` are two copies; `web/tools/mkscenes.mjs` now ships them as
+`data/order6/strip.bin` by decoding entry 18 twice through a fresh archive (the ring is shared
+between calls).  The order passes `[0x8764ec] + 0xa + [0x876508] / 2`, so with a delay the copy
+starts further right and its last rows leave the 64,000-byte frame; the port clips them
+(the probe cannot compare bytes outside the frame either).
+
+**`0x425350`, the tunnel screen.**  A wrapper: arg1 -> `0x425348` (the zoom page), arg2 ->
+`0x42534c` (the frame + 0x14), then
+
+```
+0x425464  tables: for j = 0..254, c = 0xff-j:
+            tableA[j] = ((160*c) >> 8) + [0x42571b]     (0x42549b, 256 bytes)
+            tableB[j] = ((100*c) >> 8) + [0x42571c]     (0x42559b, 256 bytes)
+          index 255 is never written, so it keeps the previous call's byte
+0x425414  if [0x87c11c] == 1: fill 0x832a28 with 200 rows x 160 words, both bytes
+            (ramp[col] + ramp[row]) & 0xff, ramp = the 256 bytes at 0x42585b
+0x425389  edi = arg2 + 0x20; 200 rows x 255 columns:
+            texel = [0x832a28 + row*320 + col]
+            ah = ((texel*row) >> 8) + tableB[texel]        ; 8-bit mul
+            al = ((texel*col) >> 8) + tableA[texel]
+            esi = arg1 + ah*320 + al                      ; ah*256 + ah*64
+            word = [esi]; al -= tableA[row] (to 0, not below)
+            [edi] = word (2 bytes); edi++
+          then ebp += 0x41 and edi += 0x41, i.e. both advance 320 per row.  The 2-byte store
+          overlaps, so a pixel's high byte is overwritten by the next column except on the
+          last one (column 306, and the border then covers 307)
+0x425442  ramp[i+1] = ramp[i] for i = 0xfd..0, ramp[0] = old ramp[0xfe]; ramp[0xff] stays
+0x42571d  0xc8 at column 0x20 and column 0x11f over 200 rows, then 0x100 bytes at row 0 and
+          at +0xf8e0 (row 199, column 52)
+```
+
+The page read can in principle reach offset 255*320+255 = 81,856, past the 65,536-byte page, but
+the probe's highest `esi` was `0xef17` (61,207), so the page alone is the whole input here.
+
+### Result
+
+`re/o6probe.py` loads the exe image, sets the x87 control word to `0x027f`, puts the sources at
+the addresses the demo uses (entry 2 at `0x7d2a28`, the page at `0x812a28`, entry 15 at
+`0x822a28`, entry 18 twice at `0x6ca010`), builds the sine table with order 4's last arguments
+(index 100, phase float32 0.025) and the map at `0x5866b8`, then calls the three routines.
+
+```
+node web/tools/mkscenes.mjs                          # data/order6/strip.bin, ramp.bin
+python3 re/o6probe.py /tmp/ad2/o6probe
+PROBE=/tmp/ad2/o6probe node web/tools/test-order6.mjs
+```
+
+    ok   ramp.bin is the probe ramp
+    ok   strip.bin is the probe memory
+    ok   strip.bin is 64,000 bytes
+    ok   sine table 0x402439 (index 100, phase 0.025)
+    ok   left band 0x4250f8, 4 calls
+    ok   strip copy 0x425776, 4 calls
+    ok   the draw stays inside the 65,536-byte page
+    ok   tunnel screen 0x425350, frames
+    ok   tunnel tables 0x425464
+    ok   tunnel ramp 0x425442
+    ok   tunnel source 0x425414
+    all order-6 checks passed
+
+Four cases each: rows 0x20, 0x50 and 0 covers the band's offsets and scroll words
+0x0000 / 0xfe02 / 0x03fe / 0x18f0; delays 0, 0x28 and 0x140 cover the strip's scroll and its
+clipped last rows; t 0, 0.5 and 2.0 plus one call with `[0x87c11c] = 0` cover the tunnel's ring
+bytes, the ramp rotations and the fill gate.  The sine table and the 50x80 map are order 4's
+data, which order 6 never rebuilds, so the port takes them as arguments.
+
+**Not done.**  The three `0x41873d` adds (their sources are the buffers `0x6ad190`, `0x6c4890`,
+`0x6ba610`), the whole frame of this order (no present has been dumped), and the player.

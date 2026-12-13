@@ -102,15 +102,26 @@ const port2 = await page.pixels();
 await page.shot(SHOTS + '/port-play.png');
 ok('port animates', sum(port1) !== sum(port2));
 
-// -- the JS ports of orders 1 and 2 ------------------------------------------
-for (const id of ['order1', 'order2', 'order3']) {
+// -- the JS ports of orders 1-4 ----------------------------------------------
+// order 4 stays hidden until its presents have been dumped from the demo's own timeline
+// (re/o4run.py + node tools/mkscenes.mjs); the test covers it only when the data is there.
+const portIds = ['order1', 'order2', 'order3'];
+if (await page.eval('!document.getElementById("m-order4").hidden')) portIds.push('order4');
+if (await page.eval('!document.getElementById("m-order5").hidden')) portIds.push('order5');
+for (const id of portIds) {
   await page.click('#m-' + id);
   await page.waitFor(`/present \\d+/.test(document.getElementById("modenote").textContent)`);
   const note1 = await page.eval('document.getElementById("modenote").textContent');
   ok(`${id} reports its state`, /present \d+/.test(note1), note1);
   const f0 = await page.pixels();
   await page.shot(SHOTS + '/' + id + '0.png');
-  ok(`${id} frame is not blank`, distinct(f0) > 3, distinct(f0) + ' distinct colours');
+  if (id === 'order4') {
+    // this order opens on the brightness flash at 0x40648e: (0x10 - row) << 4 over the whole
+    // frame, so its first presents are pure white
+    ok(`${id} starts on the white flash`, distinct(f0) === 1, distinct(f0) + ' distinct colours');
+  } else {
+    ok(`${id} frame is not blank`, distinct(f0) > 3, distinct(f0) + ' distinct colours');
+  }
   await page.eval(`(() => { const s = document.getElementById('seek'); s.value = '500';
     s.dispatchEvent(new Event('input')); })()`);
   const f1 = await page.pixels();
@@ -146,7 +157,10 @@ ok('sequence seek changes the frame', sum(seq0) !== sum(seq1));
 await page.eval(`(() => { const s = document.getElementById('seek'); s.value = '1000';
   s.dispatchEvent(new Event('input')); })()`);
 const seqNoteEnd = await page.eval('document.getElementById("modenote").textContent');
-ok('sequence ends with order 3', /order 3, present \d+/.test(seqNoteEnd), seqNoteEnd);
+const lastOrder = portIds.includes('order5') ? 'order 5'
+  : portIds.includes('order4') ? 'order 4' : 'order 3';
+ok(`sequence ends with ${lastOrder}`, new RegExp(`${lastOrder}, present \\d+`).test(seqNoteEnd),
+  seqNoteEnd);
 await page.eval(`(() => { const s = document.getElementById('seek'); s.value = '0';
   s.dispatchEvent(new Event('input')); })()`);
 const seqBack = await page.pixels();
