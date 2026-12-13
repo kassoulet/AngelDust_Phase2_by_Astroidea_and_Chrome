@@ -312,13 +312,29 @@ def got_frame(d, how):
         log('  frame %d %dx%dx%d via %s' % (len(FB['frames']), d['w'], d['h'], d['bpp'], how))
 
 
+TIMER_T_ADD = 0x401150      # the demo's 16 ms timer: `t += [0x8764ac]` (0x401150 -> 0x402187)
+
+
 def ms_tick(ms):
+    """advance the virtual clock and run the timers that are now due.
+
+    Unicorn cannot start a nested emulation inside an API hook (see STUBCODE), so the demo's
+    timer callback is modelled here instead of executed.  0x401150 does one thing: it loads the
+    float32 at 0x8764ac, adds it to the float32 at 0x8764b0 and stores the result back.  On
+    Windows this runs on its own thread with its own x87 context; doing it here leaves the main
+    thread's registers, stack and x87 state alone.
+    """
     CLK['ms'] += ms
     while TIMERS and TIMERS[0][3] <= CLK['ms']:
         tid, per, cb, nxt = TIMERS.pop(0)
         TIMERS.append((tid, per, cb, nxt + per))
         TIMERS.sort(key=lambda t: t[3])
-        call_guest(cb, tid, nxt + per)
+        if cb == TIMER_T_ADD:
+            step = struct.unpack('<f', bytes(mu.mem_read(0x8764ac, 4)))[0]
+            t = struct.unpack('<f', bytes(mu.mem_read(0x8764b0, 4)))[0]
+            mu.mem_write(0x8764b0, struct.pack('<f', t + step))
+        elif cb:
+            log('timer callback %x not modelled' % cb)
 
 
 MODES = [(320, 200, 8), (320, 200, 15), (320, 200, 16), (320, 200, 24), (320, 200, 32),
@@ -445,7 +461,7 @@ def api(uc, addr, size, _):
         ret(1, 0)
         return
     if name == 'timeSetEvent':
-        per, cb = a[0], a[3]
+        per, cb = a[0], a[2]            # (uDelay, uResolution, lpTimeProc, dwUser, fuEvent)
         tid = TID[0]
         TID[0] += 1
         TIMERS.append((tid, per, cb, CLK['ms'] + per))

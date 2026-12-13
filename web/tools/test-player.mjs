@@ -108,6 +108,7 @@ ok('port animates', sum(port1) !== sum(port2));
 const portIds = ['order1', 'order2', 'order3'];
 if (await page.eval('!document.getElementById("m-order4").hidden')) portIds.push('order4');
 if (await page.eval('!document.getElementById("m-order5").hidden')) portIds.push('order5');
+if (await page.eval('!document.getElementById("m-order6").hidden')) portIds.push('order6');
 for (const id of portIds) {
   await page.click('#m-' + id);
   await page.waitFor(`/present \\d+/.test(document.getElementById("modenote").textContent)`);
@@ -146,7 +147,8 @@ const seqNote = await page.eval('document.getElementById("modenote").textContent
 ok('sequence starts with order 0', /order 0, present \d+/.test(seqNote), seqNote);
 const seq0 = await page.pixels();
 await page.shot(SHOTS + '/seq-start.png');
-await page.eval(`(() => { const s = document.getElementById('seek'); s.value = '550';
+// 44 % of the timeline: order 0 is ~20 s (2,106 presents) and order 1 follows it
+await page.eval(`(() => { const s = document.getElementById('seek'); s.value = '440';
   s.dispatchEvent(new Event('input')); })()`);
 const seqNoteMid = await page.eval('document.getElementById("modenote").textContent');
 const seq1 = await page.pixels();
@@ -157,7 +159,8 @@ ok('sequence seek changes the frame', sum(seq0) !== sum(seq1));
 await page.eval(`(() => { const s = document.getElementById('seek'); s.value = '1000';
   s.dispatchEvent(new Event('input')); })()`);
 const seqNoteEnd = await page.eval('document.getElementById("modenote").textContent');
-const lastOrder = portIds.includes('order5') ? 'order 5'
+const lastOrder = portIds.includes('order6') ? 'order 6'
+  : portIds.includes('order5') ? 'order 5'
   : portIds.includes('order4') ? 'order 4' : 'order 3';
 ok(`sequence ends with ${lastOrder}`, new RegExp(`${lastOrder}, present \\d+`).test(seqNoteEnd),
   seqNoteEnd);

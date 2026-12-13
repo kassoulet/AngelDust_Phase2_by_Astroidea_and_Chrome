@@ -1,7 +1,7 @@
 // node web/tools/test-order3.mjs : check the sprite/mosaic order (web/js/scenes/order03.js)
 // against frames dumped by re/o3probe.py.
 //
-//   PROBE=/tmp/ad2/o3probe4 node tools/test-order3.mjs
+//   PROBE=/tmp/ad2/o3probe6 node tools/test-order3.mjs
 //
 // o3probe writes, for presents of that order (its present returns to 0x406081),
 //   pNNNNN/mosaic.bin    [0x865110], the warp's source (65,536 bytes)
@@ -29,7 +29,7 @@ const read = (p) => new Uint8Array(fs.readFileSync(p));
 const STRIP = read(DATA + 'strip.bin');
 if (STRIP.length !== STRIP_LEN) throw new Error(`strip.bin is ${STRIP.length}, want ${STRIP_LEN}`);
 
-const PROBE = process.env.PROBE || '/tmp/ad2/o3probe4';
+const PROBE = process.env.PROBE || '/tmp/ad2/o3probe6';
 const diff = (a, b, n = a.length) => {
   let c = 0, first = -1;
   for (let i = 0; i < n; i++) if (a[i] !== b[i]) { c++; if (first < 0) first = i; }
@@ -185,13 +185,14 @@ if (fs.existsSync(DATA + 'source.bin')) {
     strip: STRIP,
   });
   let gflag = 0;
+  const f32 = (u) => new Float32Array(new Uint32Array([u >>> 0]).buffer)[0];
   for (const f of frames) {
     const m = f.m;
     let glow = 0;
     if (m.pages !== m.cur && m.row >= 0x30) { glow = (m.row - 0x30) << 4; gflag = 1; }
     if (gflag === 1 && m.pages !== m.cur && m.row === 0) glow = 0xff;
     sceneN++;
-    const [n, firstByte] = diff(sc.render(m.row, glow).pixels, f.frame);
+    const [n, firstByte] = diff(sc.render(m.row, glow, f32(m.t)).pixels, f.frame);
     if (n === 0) sceneOk++;
     else console.log(`present ${m.n}: scene frame, ${n} bytes differ, first ${firstByte}`);
   }

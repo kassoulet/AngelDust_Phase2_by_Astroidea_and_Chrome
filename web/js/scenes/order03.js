@@ -218,13 +218,20 @@ export class Order3Scene {
     this.tab = tab;                        // Uint16Array, warp2.bin (0x6055f8, entry 0)
     this.strip = strip;                    // warp1-style 9,600-byte plate 0x6efa28
     this.noise = noise || watcomNoise();
-    this.p = warpParams(t);                // the loop's scroll is frozen for the order
+    this.t = t;                            // [0x8764b0]; the 16 ms timer advances it by
+    this.p = warpParams(t);                // [0x8764ac] (0.05 here), so the scroll moves
     this.win = 0;                          // 0x87646c is set to 0 at the order's start
     this.page = new Uint8Array(FRAME_LEN);
     this.frame = new Uint8Array(FRAME_LEN);
   }
 
-  render(row, glow = 0) {
+  // `t` is the float32 [0x8764b0] for this present; the loop recomputes the warp's scroll bytes
+  // from it every time (0x405d36..0x405e29).  The dumps carry it per present (scenes.order3.t).
+  render(row, glow = 0, t = this.t) {
+    if (t !== this.t) {
+      this.t = t;
+      this.p = warpParams(t);
+    }
     warpPage(this.source, this.map, this.tab, this.p.dh, this.p.dl, this.page);
     ditherPage(this.page, this.noise, this.win, this.frame);
     this.win = advance(this.win);

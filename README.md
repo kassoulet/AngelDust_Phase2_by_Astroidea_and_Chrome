@@ -251,7 +251,7 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   scroll bytes from the loop's sine/cosine block), the mode-3 dither of the warped page into the
   frame, the 13 gated 80x50 sprite adds, the end-of-order brightness add (`0x418781`) and the
   9,600-byte text plate at `0x6efa28` added at frame offset `0x6a88` reproduce **700 of 700
-  dumped presents byte for byte** (`cd web && PROBE=/tmp/ad2/o3probe5 node
+  dumped presents byte for byte** (`cd web && PROBE=/tmp/ad2/o3probe6 node
   tools/test-order3.mjs`, tracker rows 0-56). Its source page is archive entry 2, so the order
   needs no per-frame input beyond the row and the noise window. Its map builder `0x40219a` is
   ported too (`buildWarpMap()` in `web/js/scenes/order03.js`): the map is a formula over the
@@ -299,11 +299,20 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   buffer). Its three `0x41873d` adds are ported and exact too: the saturated add takes archive
   entry 20 from `0x6aac10 + 0x2580` and entry 21 from `0x6ba610 + 0xa280` (or from its start
   when the glow is 0), gated by the page counter and the glow; four direct calls and the
-  loop's own three-call block on four glow/page combinations match (16 checks). No present of
-  this order has been dumped yet. Browser checks use
+  loop's own three-call block on four glow/page combinations match (16 checks). The whole
+  order is dumped from the demo's own timeline (`re/o6run.py`, 856 presents, plus the tunnel
+  page and the band's sine table) and the port replays **856 of 856 presents byte for byte**
+  (`PROBE=/tmp/ad2/o6probe node web/tools/test-order6.mjs`). Order 6 is in the player and in
+  the all-orders timeline. Browser checks use
   headless Chrome through `web/tools/cdp.mjs` (`node web/tools/test-player.mjs`), which passes
-  for the captured-frame player and the port modes (order 0 by clock, orders 1-5 by replay from
+  for the captured-frame player and the port modes (order 0 by clock, orders 1-6 by replay from
   the order's first present, each with a scene seek, plus the all-orders timeline).
+
+- **The 16 ms timer** (`0x401150`) adds `[0x8764ac]` to `[0x8764b0]` as a float32: 0.05 per
+  tick in order 3, 0.01 in order 4, 0.02 in order 6. The harness did not run it until session
+  22, so the dumps before that carry a frozen `t`. Order 3's warp scroll follows it, so the
+  port reads `t` per present (`scenes.order3.t`) and stays exact on 700/700 presents;
+  `Order3Scene.render(row, glow, t)` recomputes `warpParams(t)`.
 
 ## The later orders: what the routines draw
 

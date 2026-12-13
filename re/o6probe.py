@@ -35,9 +35,12 @@ never rebuilds them, so the probe builds the table with order 4's last arguments
 phase float32 0.025) and copies web/data/order4/bandmap.bin to 0x5866b8.  They are inputs of
 the port, not state of this order.
 
-The page is [0x8764f4] = 0x812a28 (archive entry 14, 65,536 bytes).  0x425389 samples up to
-offset 81,856, so the probe also loads archive entry 15 at 0x822a28, which is what follows the
-page in the demo; `meta.json` records the highest offset the draw reached.
+0x425350 samples the page [0x8764f4].  At order 6 the setup copies archive call 17 (64,000
+bytes, at 0x6d9a10) over that page, so the real input is entry 17; the routine does not care
+what the bytes are, and these calls use archive entry 14 at 0x812a28 (65,536 bytes) instead.
+0x425389 samples up to offset 81,856 in principle, so the probe also loads archive entry 15 at
+0x822a28, which is what follows the page in the demo; `meta.json` records the highest offset
+the draw reached.  re/o6run.py dumps the real page from the demo's own timeline.
 """
 import json
 import math

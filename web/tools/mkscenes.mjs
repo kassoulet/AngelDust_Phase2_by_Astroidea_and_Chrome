@@ -10,6 +10,7 @@
 //   data/order5/source.bin   archive entry 4  (order 5's zoom-blit source, 0x7f2a28)
 //   data/order5/mcube.bin    the metaball's tables: 0x415fb8 edge (512 bytes) + 0x4161b8
 //                            triangle (256 x 16 bytes)
+//   data/order6/page.bin     [0x8764f4] at order 6's first present, the tunnel's page (re/o6run.py)
 //   data/scenes.json         per-present tracker row and noise window, measured from the harness
 //
 // Order 3's other three assets (strip.bin, warp1.bin, warp2.bin) come from the Python side:
@@ -106,12 +107,15 @@ if (fs.existsSync(o3 + '/meta.json')) {
       return g;
     });
     const win = hits.map(() => { const v = w; w += NOISE_STEP; if (w >= NOISE_WRAP) w = 0; return v; });
+    const f32 = (u) => new Float32Array(new Uint32Array([u >>> 0]).buffer)[0];
     scenes.order3 = {
       first: hits[0].n,
       ms: hits.map((f, i) => +(i * 9.5).toFixed(1)),
       row: hits.map((f) => f.row),
       win,
       glow,
+      // the 16 ms timer adds [0x8764ac] (0.05 here) to [0x8764b0] between presents
+      t: hits.map((f) => f32(f.t)),
     };
     console.log(`scenes.order3 ${hits.length} presents from ${hits[0].n}, rows ${hits[0].row}..${hits.at(-1).row}`);
   }
@@ -156,5 +160,31 @@ if (fs.existsSync(o5 + '/meta.json')) {
     };
     console.log(`scenes.order5 ${hits.length} presents, rows ${hits[0].row}..${hits.at(-1).row}`);
   }
+}
+// order 6: the presents of the tunnel/band loop (present call 0x406c3a), from re/o6run.py.  The
+// scene replays from its first present, so the table carries the tracker row, the music order
+// (pages), cur (the setup stores it and the loop never changes it) and the float32 t.
+const o6run = process.env.O6RUN || '/tmp/ad2/o6run';
+if (fs.existsSync(o6run + '/meta.json')) {
+  const meta = JSON.parse(fs.readFileSync(o6run + '/meta.json', 'utf8'));
+  const hits = meta.filter((f) => fs.existsSync(
+    `${o6run}/p${String(f.n).padStart(5, '0')}/frame.bin`));
+  if (hits.length) {
+    const f32 = (u) => new Float32Array(new Uint32Array([u >>> 0]).buffer)[0];
+    scenes.order6 = {
+      first: hits[0].n,
+      ms: hits.map((f, i) => +(i * 9.5).toFixed(1)),
+      row: hits.map((f) => f.row),
+      pages: hits.map((f) => f.pages),
+      cur: hits.map((f) => f.cur),
+      t: hits.map((f) => f32(f.t)),
+    };
+    console.log(`scenes.order6 ${hits.length} presents, rows ${hits[0].row}..${hits.at(-1).row}`);
+  }
+  const page = `${o6run}/p00000/page.bin`;
+  if (fs.existsSync(page)) put('order6/page.bin', fs.readFileSync(page));
+  // the sine table at 0x843927 that order 4's loop left behind; the band reads it (0x4250f8)
+  const sine = `${o6run}/sine.bin`;
+  if (fs.existsSync(sine)) put('order6/sine.bin', fs.readFileSync(sine));
 }
 put('scenes.json', Buffer.from(JSON.stringify(scenes)));

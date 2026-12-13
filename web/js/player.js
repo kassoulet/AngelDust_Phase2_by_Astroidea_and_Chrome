@@ -27,6 +27,8 @@ import { Order2Scene, zoomForRow } from './scenes/order02.js';
 import { Order3Scene } from './scenes/order03.js';
 import { Order4Scene } from './scenes/order04.js';
 import { Order5Scene } from './scenes/order05.js';
+import { Order6Scene } from './scenes/order06.js';
+import { sineTable } from './scenes/order04.js';
 
 const canvas = document.getElementById('screen');
 const ctx = canvas.getContext('2d');
@@ -45,11 +47,12 @@ const modeBtns = {
   order3: document.getElementById('m-order3'),
   order4: document.getElementById('m-order4'),
   order5: document.getElementById('m-order5'),
+  order6: document.getElementById('m-order6'),
   seq: document.getElementById('m-seq'),
 };
 
 // the ported orders in the order the demo plays them; 'seq' runs them on one timeline
-const PORT_ORDERS = ['order0', 'order1', 'order2', 'order3', 'order4', 'order5'];
+const PORT_ORDERS = ['order0', 'order1', 'order2', 'order3', 'order4', 'order5', 'order6'];
 
 const W = 320, H = 200, NPIX = W * H;
 const PORT_PRESENT_MS = 9.5;      // the original's present clock (2 presents per 19 ms tick)
@@ -161,12 +164,16 @@ function makeOrder2() {
 }
 
 function makeOrder3() {
+  const t = assets.scenes.order3;
   const sc = new Order3Scene({
     source: assets.o3source, map: assets.o3map, tab: assets.o3tab, strip: assets.o3strip,
     noise: assets.noise3,
   });
-  const glow = (assets.scenes.order3 && assets.scenes.order3.glow) || [];
-  return { render(row, win, k) { return { pixels: sc.render(row, glow[k] || 0).pixels }; } };
+  const glow = (t && t.glow) || [];
+  // the 16 ms timer moves t ([0x8764b0]), which moves the warp scroll; the table has it per present
+  return {
+    render(row, win, k) { return { pixels: sc.render(row, glow[k] || 0, t.t ? t.t[k] : 0).pixels }; },
+  };
 }
 
 // All ported orders on one timeline.  Each order keeps its own clock (order 0 is a function of
@@ -222,6 +229,22 @@ function makeOrder5() {
   };
 }
 
+// Order 6 keeps every buffer inside the scene: the frame is only cleared by the setup, the strip
+// and the tunnel overwrite parts of it every present, and the band's two flags decide the first
+// strip and band call.  The table carries the music order (pages), cur and the float32 t.
+function makeOrder6() {
+  const t = assets.scenes.order6;
+  const sc = new Order6Scene({
+    tex: assets.o3source, map: assets.o4bandmap, sine: assets.o6sine, page: assets.o6page,
+    strip: assets.o6strip, ramp: assets.o6ramp, glowA: assets.o6glowA, glowB: assets.o6glowB,
+  });
+  return {
+    render(row, win, k) {
+      return { pixels: sc.render({ row: t.row[k], pages: t.pages[k], cur: t.cur[k], t: t.t[k] }) };
+    },
+  };
+}
+
 function selectPort(id) {
   if (!assets) return null;
   if (id === 'seq') return sequencePort();
@@ -240,6 +263,9 @@ function selectPort(id) {
   }
   if (id === 'order5' && assets.scenes.order5) {
     return replayPort('order 5', makeOrder5, assets.scenes.order5);
+  }
+  if (id === 'order6' && assets.scenes.order6) {
+    return replayPort('order 6', makeOrder6, assets.scenes.order6);
   }
   return null;
 }
@@ -361,6 +387,20 @@ async function loadAssets() {
   assets.o5tables = o5mcube;
   if (scenes.order4) modeBtns.order4.hidden = false;   // only once its presents are dumped
   if (scenes.order5) modeBtns.order5.hidden = false;
+  if (scenes.order6) {                                // its page, strip and glow pages
+    const [o6page, o6strip, o6ramp, o6glowA, o6glowB, o6sine] = await Promise.all([
+      getBin('data/order6/page.bin'), getBin('data/order6/strip.bin'),
+      getBin('data/order6/ramp.bin'), getBin('data/order6/glowA.bin'),
+      getBin('data/order6/glowB.bin'), getBin('data/order6/sine.bin'),
+    ]);
+    assets.o6page = o6page;
+    assets.o6strip = o6strip;
+    assets.o6ramp = o6ramp;
+    assets.o6glowA = o6glowA;
+    assets.o6glowB = o6glowB;
+    assets.o6sine = o6sine;                            // 0x843927, order 4's last table
+    modeBtns.order6.hidden = false;
+  }
 }
 
 function setMode(next) {
@@ -412,6 +452,7 @@ modeBtns.order2.addEventListener('click', () => setMode('order2'));
 modeBtns.order3.addEventListener('click', () => setMode('order3'));
 modeBtns.order4.addEventListener('click', () => setMode('order4'));
 modeBtns.order5.addEventListener('click', () => setMode('order5'));
+modeBtns.order6.addEventListener('click', () => setMode('order6'));
 modeBtns.seq.addEventListener('click', () => setMode('seq'));
 seek.addEventListener('input', () => {
   const a = rangeStart(), b = rangeEnd();

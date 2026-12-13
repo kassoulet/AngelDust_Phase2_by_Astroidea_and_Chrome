@@ -1515,7 +1515,7 @@ copy.  The blit stage is already exact on 16 direct cases.
 zoom page are not shipped), and the orders after it.
 
 Note: `mkscenes.mjs`'s default order-3 probe is `/tmp/ad2/o3probe4`, which only holds 400
-presents; the table in the tree comes from `O3PROBE=/tmp/ad2/o3probe5 node web/tools/mkscenes.mjs`
+presents; the table in the tree comes from `O3PROBE=/tmp/ad2/o3probe6 node web/tools/mkscenes.mjs`
 (700 presents, rows 0..56).  A plain run silently shortens order 3.
 
 ## Session 19 (2026-12-13): order 5 in the player, the blits' source, the next order's setup
@@ -1699,3 +1699,84 @@ pairs and one 64,000-byte case that saturates - and the loop's own three-call bl
 16 checks in all: the five above are new, the other 11 are session 20's.
 
 **Not done.**  The whole frame of this order (no present has been dumped) and the player.
+
+## Session 22 (2026-12-13): order 6's whole frame exact, the timer fixed, order 3's warp moves
+
+### The 16 ms timer was not running
+
+Session 8 found `timeSetEvent(16 ms, 0x401150)` and stored the callback's user data in the
+event's record; `re/emu.py` then read the callback from `a[3]` instead of `a[2]`, so every
+tick called the wrong address, and the code that tried to call the guest handler with a nested
+`emu_start` could not work either (a nested start on the same `Uc` corrupts the stack; the
+trampoline attempt made it worse).
+
+What `0x401150` does is one line:
+
+    0x401150  push edi
+    0x401151  mov edi,[esp+8]          ; the user data = the address of t, 0x8764b0
+    0x401155  fld dword [edi]
+    0x401157  fadd dword [0x8764ac]    ; the step each order stores
+    0x40115b  fstp dword [edi]         ; back as float32
+
+`re/emu.py` now calls the handler from the event's `a[2]` and, instead of entering the guest,
+models that single effect in `ms_tick`: `t = f32(t + [0x8764ac])`.  A fresh timeline run
+(120 chunks, 4,755 presents, no crash) ends with t ≈ 232 s, as the virtual clock does.
+
+Consequences: the scroll bytes that orders 3, 4 and 6 compute from `t` now move, and the band
+table that order 4's loop (`0x402439`, one caller at `0x4063fc`) leaves behind for order 6 is
+no longer the t = 0 table.  The order-3, order-4 and order-5 dumps made before this fix have a
+frozen `t` (order 5's loop advances `t` itself, so only the timer part is missing there).
+
+### Order 3: `t` per present
+
+`web/data/scenes.json` `scenes.order3` now carries `t` (the float32 at `0x8764b0`) for every
+present, and `Order3Scene.render(row, glow, t)` recomputes `warpParams(t)` when it changes -
+the loop recomputes the two scroll bytes from `t` on every present (`0x405d36..0x405e29`).  The
+new dump makes them move (399 distinct values over the 700 presents, t 31.2 to 52.2 s):
+
+    python3 re/o3probe.py /tmp/ad2/o3probe6 700
+    O3PROBE=/tmp/ad2/o3probe6 O5STAGES=/tmp/ad2/o5stages3 node web/tools/mkscenes.mjs
+    cd web && PROBE=/tmp/ad2/o3probe6 node tools/test-order3.mjs
+    ok   Order3Scene (archive entry 2 + warp1/warp2/strip): 700/700 frames exact
+
+The old dump still passes (t = 0 everywhere).  The player reads `scenes.order3.t`.
+
+### Order 6: the whole order from the demo's own timeline
+
+`re/o6run.py` runs the timeline to order 6 (it starts after about 15 s of virtual time, so a
+run takes about 25 minutes of harness time) and dumps every present plus the tunnel page at
+`0x8764f4` (archive call 17, 64,000 bytes; the setup copies it to `0x6d9a10`) and the
+`0x101`-byte sine table at `0x843927` at the first present.
+
+The loop's order of work, from the disassembly:
+
+- `pages != cur and row > 0x20` gates the strip and the tunnel; when the gate fails the strip
+  runs once more without delay and the band runs at its old offset once.
+- the strip (`0x425776`) runs delayed once (`[0x87c121]`), then again if the gate fails;
+- the tunnel (`0x425350`) runs on every present;
+- the band (`0x4250f8`) runs at `row = trunc((t - [0x87652c]) * 62.5)` when gated, and once at
+  the old offset while `[0x87c123] == 0`;
+- the three `0x41873d` adds close the frame.
+
+`mkscenes` ships `data/order6/page.bin`, `data/order6/sine.bin` and `scenes.order6` (856
+presents, row, pages, cur, float32 t).  `web/js/scenes/order06.js` replays all of it:
+
+    cd web && PROBE=/tmp/ad2/o6probe node tools/test-order6.mjs
+    ok   order6/sine.bin is the run's table
+    ok   whole frames, 856 presents: 856/856 exact
+
+The sine table matters: the band's row byte goes through it, and order 4's last present built
+it with the timer's `t`, not 0.  The probe's table (order 4 called directly with t = 0) makes
+every band row of every present differ - 3,800 bytes from y 120 to 169 - and nothing else.  The
+run's table is the one to use.
+
+### Player
+
+Order 6 is a port mode and part of the all-orders timeline (the button and the "0-6" labels in
+`web/index.html`, the assets fetched only when `scenes.order6` exists).  Its page, strip, ramp,
+two glow pages and sine table are shipped; `scenes.order6.t` drives the ring bytes, the tunnel
+tables and the band delay.  The player test covers it (`node web/tools/test-player.mjs`).
+
+**Not done.**  Orders 7+ (the next one starts at `0x407cb5`).  Order 4's and 5's dumps predate
+the timer fix, so their tables keep the frozen `t`; re-running `re/o4run.py` and
+`re/o5stages.py` would update them and exercise order 4's band with a moving table.

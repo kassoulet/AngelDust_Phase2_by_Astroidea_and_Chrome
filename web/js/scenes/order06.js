@@ -2,7 +2,7 @@
 //
 // Setup, 0x4068f3..0x406996 (the order-5 loop leaves to it when cur reaches pages):
 //
-//   0x418718(0x6d9a10, [0x8764f4], 0xfa00)   copy the zoom page to the buffer at 0x6d9a10
+//   0x418718(0x6d9a10, [0x8764f4], 0xfa00)   copy archive call 17 over the page [0x8764f4]
 //   [0x415f88] = 0x20
 //   [0x8764b0] = 0                            t
 //   [0x8764cc] = [0x8764cc] + 2               cur
@@ -24,15 +24,14 @@
 //   0x406a64  x = trunc(sin(t) * 30 + 13)   stored as a byte at 0x42571b
 //   0x406a88  y = trunc(cos(t) * 20)        stored as a byte at 0x42571c
 //   0x406ab0  rows 0x6e..0xc7: clear 0x36 bytes at [0x865114] + row * 320
-//   0x406afd  pages != cur and row > 0x20:
-//               0x425776([0x8764ec] + 0xa + [0x876508] / 2)
-//               [0x87c121] = 1
-//               0x425350([0x8764f4], [0x8764ec] + 0x14)
-//   0x406b54  pages != cur and row > 0x20:
-//               if [0x87c11b] == 1: [0x87652c] = t, [0x87c11b] = 0
-//               [0x876508] = trunc((t - [0x87652c]) * 40)
-//               [0x87c123] = 1, [0x87653c] = row * 320
-//               0x4250f8()   the left-hand band
+//   0x406adf  gate = pages != cur and row > 0x20
+//   gate:     0x425776([0x8764ec] + 0xa + [0x876508] / 2), then [0x87c121] = 1
+//   0x406b1f  0x425350([0x8764f4], [0x8764ec] + 0x14)     every present
+//   gate:     if [0x87c11b] == 1: [0x87652c] = t, [0x87c11b] = 0
+//             [0x876508] = trunc((t - [0x87652c]) * 40); [0x87c123] = 1
+//             [0x87653c] = [0x876508] * 320; 0x4250f8()   the left-hand band
+//   not gate and [0x87c123] == 0:  0x4250f8() at the old [0x87653c]
+//   not gate and [0x87c121] == 0:  0x425776([0x8764ec] + 0xa)   no delay
 //   pages == cur and glow != 0:  0x41873d(0x6ad190, [0x8764ec] + 0x2580, 0x4b00)   (src, dst, len)
 //   pages != cur and glow != 0:  0x41873d(0x6c4890, [0x8764ec] + 0xa280, 0x4b00)
 //   glow == 0:                   0x41873d(0x6ba610, [0x8764ec] + 0xa280, 0x4b00)
@@ -42,10 +41,10 @@
 // t advances outside the loop: 0x402187 loads [0x8764ac] and adds it to [0x8764b0] (0x40218d),
 // so the 0.02 step is applied by that shared routine, not by the loop body.
 //
-// This file holds the setup, the row keys, the t step, the ring bytes, the cleared window and
-// the routines the loop calls: 0x425776 (the strip copy), 0x4250f8 (the left-hand band),
-// 0x425350 (the tunnel screen) and the three 0x41873d adds.  They are checked against
-// re/o6probe.py, which calls them directly.  No present of this order has been dumped yet.
+// This file holds the setup, the row keys, the t step, the ring bytes, the cleared window, the
+// routines the loop calls and the whole-frame scene.  The routines are checked against
+// re/o6probe.py, which calls them directly.  re/o6run.py runs the demo's own timeline to this
+// order and dumps its presents; Order6Scene is checked against them present by present.
 
 export const ORDER6_SETUP = 0x4068f3;
 export const ORDER6_LOOP = 0x406996;
@@ -60,7 +59,7 @@ export const NOISE_MODE = 3;                 // [0x87c119]
 export const BAND_SRC = 0x7d2a28;            // archive entry 2, [0x865110]
 export const FRAME_W = 320;
 export const FRAME_LEN = 0xfa00;
-export const ZOOM_COPY = 0x6d9a10;           // the setup's 64,000-byte copy of [0x8764f4]
+export const ZOOM_COPY = 0x6d9a10;           // archive call 17, copied into [0x8764f4] by the setup
 export const WINDOW_FIRST = 0x6e;            // the cleared rows, 0x406ab0..0x406add
 export const WINDOW_LAST = 0xc7;
 export const WINDOW_BYTES = 0x36;            // 54 bytes at the start of each of those rows
@@ -313,6 +312,68 @@ export function glowAdds(frame, state, glowA, glowB) {
   if (cur !== pages && glow !== 0) saturatingAdd(frame, ADD_B_OFF, glowB, ADD_B_OFF, ADD_LEN);
   if (glow === 0) saturatingAdd(frame, ADD_B_OFF, glowB, 0, ADD_LEN);
   return frame;
+}
+
+export const DELAY_SCALE = 40;              // 0x41568c, [0x876508] = trunc((t - tRef) * 40)
+export const ROW_GATE = 0x20;               // the strip, tunnel and band need row > 0x20
+
+// The whole order: the setup at 0x4068f3 and the loop at 0x406996, one present per render().
+// `cur` is the value order 5 left in EAX (the setup stores it); it does not change, and the
+// loop ends when the music order reaches cur + 2.  `pages` is that music order ([0x876550]) and
+// `t` is the float32 at [0x8764b0] for this present.
+export class Order6Scene {
+  constructor({ tex, map, sine, page, strip, ramp, glowA, glowB }) {
+    this.tex = tex;                          // [0x865110], archive entry 2
+    this.map = map;                          // 0x5866b8, the 50x80 word map
+    this.sine = sine;                        // 0x843927, order 4's last table
+    this.page = page;                        // [0x8764f4], the tunnel's page
+    this.stripSrc = strip;                   // 0x6ca010, archive entry 18 twice
+    this.glowA = glowA;                      // 0x6aac10, archive entry 20
+    this.glowB = glowB;                      // 0x6ba610, archive entry 21
+    this.frame = new Uint8Array(FRAME_LEN);  // [0x8764ec], cleared by the setup
+    this.band = leftBandStart();             // 0x4251eb
+    this.stripState = stripStart();          // 0x425772
+    this.tunnel = tunnelStart(ramp);         // 0x87c11c, the ramp, tables and 0x832a28
+    this.t = 0;                              // 0x8764b0
+    this.glow = 0;                           // 0x876514
+    this.delay = 0;                          // 0x876508
+    this.tRef = 0;                           // 0x87652c
+    this.bandRow = 0;                        // 0x87653c
+    this.delayedStrip = 0;                   // 0x87c121
+    this.bandAtRow = 0;                      // 0x87c123
+    this.tRefSet = 1;                        // 0x87c11b, set to 1 at the setup
+  }
+
+  render({ row, pages, cur, t }) {
+    this.glow = glowFor(row, this.glow);
+    const ring = ringBytes(t);
+    this.tunnel.x = ring.x;
+    this.tunnel.y = ring.y;
+    clearWindow(this.frame);
+    const gate = pages !== cur && row > ROW_GATE;
+    if (gate) {                              // 0x406afd: the strip at the delay offset
+      strip(this.frame, this.stripSrc, this.stripState, STRIP_OFF + (this.delay >> 1));
+      this.delayedStrip = 1;
+    } else if (this.delayedStrip === 0) {    // 0x407cba: the strip without a delay, once
+      strip(this.frame, this.stripSrc, this.stripState, STRIP_OFF);
+    }
+    tunnelScreen(this.frame, this.page, this.tunnel);   // 0x406b1f, every present
+    if (gate) {                              // 0x406b54: the delay and the band
+      if (this.tRefSet === 1) {
+        this.tRef = Math.fround(t);
+        this.tRefSet = 0;
+      }
+      this.delay = Math.trunc((Math.fround(t) - this.tRef) * DELAY_SCALE);
+      this.bandAtRow = 1;
+      this.bandRow = this.delay * FRAME_W;
+      leftBand(this.frame, this.tex, this.map, this.sine, this.band, this.bandRow);
+    } else if (this.bandAtRow === 0) {       // 0x407cda: the band once, at the old offset
+      leftBand(this.frame, this.tex, this.map, this.sine, this.band, this.bandRow);
+    }
+    glowAdds(this.frame, { cur, pages, glow: this.glow }, this.glowA, this.glowB);
+    this.t = t;
+    return this.frame;
+  }
 }
 
 // one call of 0x425350: the five routines in the order the wrapper runs them

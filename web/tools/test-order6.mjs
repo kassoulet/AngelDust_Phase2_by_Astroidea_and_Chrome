@@ -22,10 +22,16 @@
 //   adds/block_NN.bin     the loop's own three-call block (0x406ba9..0x406c35) for four
 //                         ([0x8764cc], [0x876550], [0x876514]) combinations
 // meta.json holds the case parameters (row, initial scroll, dst offset, t, flag, src, glow).
+//
+//   python3 re/o6run.py /tmp/ad2/o6run
+//
+// runs the demo's own timeline to order 6 and dumps every present (pNNNNN/frame.bin) plus the
+// page [0x8764f4] (p00000/page.bin).  When that dump is there the test also replays the whole
+// order through Order6Scene and compares every present byte for byte.
 import fs from 'fs';
 import {
   leftBand, leftBandStart, strip, stripStart, tunnelScreen, tunnelStart, clearWindow,
-  saturatingAdd, glowAdds, ADD_A_OFF, ADD_B_OFF, ADD_LEN,
+  saturatingAdd, glowAdds, ADD_A_OFF, ADD_B_OFF, ADD_LEN, Order6Scene,
   BAND_MAP_LEN, FRAME_LEN, STRIP_OFF, STRIP_WRAP,
 } from '../js/scenes/order06.js';
 import { sineTable } from '../js/scenes/order04.js';
@@ -172,6 +178,45 @@ for (const c of meta.addBlock) {
 }
 check('the loop\'s three adds, 4 glow/page cases', blockOk === meta.addBlock.length,
   `${blockOk}/${meta.addBlock.length}`);
+
+// ---- the whole order, from the demo's own timeline (re/o6run.py)
+const f32 = (u) => new Float32Array(new Uint32Array([u >>> 0]).buffer)[0];
+const RUN = process.env.O6RUN || '/tmp/ad2/o6run';
+const runMeta = fs.existsSync(RUN + '/meta.json')
+  ? JSON.parse(fs.readFileSync(RUN + '/meta.json', 'utf8')) : [];
+if (runMeta.length && fs.existsSync(DATA + 'order6/page.bin')) {
+  const m6 = runMeta;
+  const page = read(DATA + 'order6/page.bin');
+  const [pg, pgfirst] = diff(page, read(`${RUN}/p00000/page.bin`));
+  check('order6/page.bin is the dumped 0x8764f4 page', pg === 0,
+    `${pg} bytes differ, first ${pgfirst}`);
+  // the timeline's own sine table: order 4's loop left it, so it is not the probe's t=0 table
+  const runSine = fs.existsSync(`${RUN}/sine.bin`) ? read(`${RUN}/sine.bin`) : sine;
+  if (fs.existsSync(`${RUN}/sine.bin`)) {
+    const [sd] = diff(read(DATA + 'order6/sine.bin'), runSine);
+    check('order6/sine.bin is the run\'s table', sd === 0, `${sd} bytes differ`);
+  }
+  const scene = new Order6Scene({
+    tex, map, sine: runSine, page, strip: stripSrc, ramp, glowA, glowB,
+  });
+  let frameOk6 = 0;
+  let firstBad = -1;
+  for (const c of m6) {
+    const id = String(c.n).padStart(5, '0');
+    const f = scene.render({ row: c.row, pages: c.pages, cur: c.cur, t: f32(c.t) });
+    const [d, first] = diff(f, read(`${RUN}/p${id}/frame.bin`));
+    if (d === 0) frameOk6++;
+    else {
+      if (firstBad < 0) firstBad = c.n;
+      console.log(`  present ${c.n}: ${d} bytes differ, first at ${first}`
+        + ` (y ${Math.floor(first / 320)}, x ${first % 320})`);
+    }
+  }
+  check(`whole frames, ${m6.length} presents`, frameOk6 === m6.length,
+    `${frameOk6}/${m6.length} exact, first bad present ${firstBad}`);
+} else {
+  console.log(`skip whole frames: no ${RUN}/meta.json (run re/o6run.py)`);
+}
 
 console.log(ok ? 'all order-6 checks passed' : 'order-6 checks FAILED');
 process.exit(ok ? 0 : 1);
