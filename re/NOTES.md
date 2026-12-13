@@ -820,3 +820,271 @@ order's first present with the measured per-present row and noise window from
 `web/data/scenes.json` (`web/tools/mkscenes.mjs`).  `node web/tools/test-player.mjs` passes
 (capture source + all three ports, seek and determinism; `cdp.mjs` now disables the HTTP cache,
 which had been serving a stale `player.js`).
+
+## Session 12 (2026-12-12): order 3's tiling stage exact, the missing plate found
+
+Goal: make the sprite/mosaic order's tiling stage (`0x405e8b`) exact against dumped frames.
+
+**The loop, from the disassembly** (`objdump -D -M intel`, AUTO section; the overlay code sits at
+its own VAs, so no mapping is needed):
+
+```
+405e67: 0x41996c(...)                 warp copy into [0x8764f0]
+405e80: 0x401180(page, frame)         dither, mode 3 (0x87c119 = 3 at 0x405d0c)
+405e8b: 0x41a4b6(frame)               fill the 80x50 sprite at 0x41a500
+405e99: 0x41a487(frame)               add it, unconditional
+405ea1..405fef: 12 more 0x41a487 adds, `cmp [0x87654c], N / jle` gates
+405fef: if [0x876550] != [0x8764cc] and row >= 0x30: (row - 0x30) << 4, 0x418781(frame), [0x87650c] = 1
+40603e: if the same and row == 0: 0x418781(frame, 0xff)
+40605a: 0x41873d(frame + 0x6a88, 0x6efa28, 0x2580)   add the text plate, saturating
+40607c: present(frame)
+```
+
+The 13 gate values are exactly the ones in `web/js/scenes/order03.js`: `0xbb80(48000) >2`,
+`0xf0 >15`, `0xbc70(48240) >18`, `0x78 >25`, `0xbbf8(48120) >26`, `0x5dc0 >31`, `0x5eb0 >34`,
+`0x2e7c >47`, `0x8d7c >50`, `0x2ef4 >56`, `0x8df4 >58`, `0x5e38(24120) >61`.  Session 11's
+list was wrong in two places (`0xbc70 >26` is `0xbbf8`, and `0x5e78` is `0x5e38`); the
+registers in that list also read the wrong bytes.
+
+**The extra writer was a text plate, not text drawing.** After the tiles, `0x41873d(dst, src, n)`
+adds `src[i]` to `dst[i]` with saturation.  The source is 0x6efa28, a 9,600-byte (320x30) plate
+of a text banner, and the destination is `frame + 0x6a88` - not a row boundary (27272 =
+85*320 + 72), so the plate's band is sheared: frame row 85 + k from x 72 + k.  The plate is not
+built in this loop; `0x404b40` loads six 0x2580-byte buffers (`0x6ed4a8`, `0x6efa28`,
+`0x6f1fa8`, ...) once at startup and this order always adds the one at 0x6efa28.
+
+Measured on the 20 dumped presents (9996-10015, tracker rows 0, 1 and 2): applying the 13 adds
+to the dumped `pretile.bin` reproduces every byte the presented frame changes - nothing our adds
+change is wrong, and the frame changes 1580 `0x6a88`-band pixels more.  Solving the plate from
+`frame - (pre + tiles)` gives 0 inconsistent bytes across the dumps.  The run that dumps the
+plate itself (below) has one distinct 9,600-byte value in all 20 presents, so it is constant for
+this part of the order.  When the plate is recovered from the frames, the pixels that saturate
+in every present (112 of 9,600) cannot be read; `re/mkorder3data.py` writes them as 255, which
+saturates the same way, and the 20/20 result below uses the exact dump instead.
+
+**Result.** `cd web && PROBE=/tmp/ad2/o3probe node tools/test-order3.mjs`:
+
+    mosaic presents dumped: 20
+    rows dumped: 0, 1; tiles in the table: 13
+    sprite 0x41a4b6: 20/20 exact
+    13 adds 0x41a487 + plate 0x41873d: 20/20 frames exact
+
+(`web/tools/test-order3.mjs` used to fail to load at all: `web/js/scenes/order03.js` imported
+`'../js/effects/zoom.js'`.  Fixed.)
+
+The plate ships as `web/data/order3/strip.bin`, written by `re/mkorder3data.py` from the probe
+dump (`pNNNNN/overlay.bin` when the dump has it, else recovered from the frames as above).
+`re/o3probe.py` now dumps `overlay.bin` and records `[0x8764cc]` as `cur` in `meta.json`;
+the run into `/tmp/ad2/o3probe2` (20 dumps, presents 9996-10015) gave one overlay for all of
+them, and `strip.bin` is that value (the leftover 255 fill of the recovered version differed in
+112 always-saturated bytes).  `meta.json` also shows `[0x8764cc] == [0x876550] == 9` throughout,
+which is why the 0x40600d brightness pass never ran in these presents.
+
+**Still open for this order:** the warp/crossfade before the tiling (`0x41996c`, `0x41f11b`,
+`0x4028c3`, `0x418abf`) and the brightness pass at 0x40600d..0x406057.  Both need frames from
+rows past 2, which the probe has not reached (it reached presents 9996-10015 only).  The order is
+not wired into `web/js/player.js` yet.
+
+## Session 13 (2026-12-12): order 3 complete - warp, dither, brightness, plate, all exact
+
+Goal: close the rest of the sprite/mosaic order (`0x405e8b`) - the warp, the dither, the
+brightness pass - and wire the order into the player.
+
+**The loop's real call list.** The session 12 note listed `0x41f11b` and `0x4028c3` as part of
+this order; they are not. Those two are called at `0x405c7b` / `0x405c86`, which is the *previous*
+order's tail (it ends by setting the order-3 state at `0x405cf8`: `[0x865110] = 0x7d2a28`,
+`[0x865114] = [0x8764ec]`, `[0x87646c] = 0`, `[0x87c119] = 3`, `[0x87650c] = 0`,
+`[0x8764ac] = 0.05`). Order 3 itself is only:
+
+```
+405d36  sine/cosine block -> [0x8764a0], [0x876498], [0x876494], 0x419a12..0x419a14
+405d3b  ... (0x4010b3 only for the music position)
+405e67  0x41996c(src [0x865110], dst [0x865114], three unused args)
+405e80  0x401180(page, frame)              noise mode 3
+405e8b  0x41a4b6(frame) -> sprite 0x41a500
+405e99..405fef  13 gated 0x41a487 adds, then the 0x40600d brightness pass
+40605a  0x41873d(frame + 0x6a88, 0x6efa28, 0x2580)
+40607c  present(frame)
+```
+
+**The warp `0x41996c`, decoded.** `esi = [0x865110]`, `edi = [0x865114]`, `ebp` starts at
+`0xfaa0` (= 100 * 640 + 160, the middle of the map), +1 per pixel, +0x140 after each of the 320
+pixels, so `ebp` advances one 640-wide map row per output row:
+
+```
+bx  = word[0x5885f8 + 2*ebp]                 the 640x400 word map
+bx  = (bx + dh:dl) & 0xffff                  the byte pair 0x419a12:0x419a13
+ax  = word[0x6055f8 + 2*bx]                  65,536-word table = archive entry 0
+ah += dl; al += dh                           two independent byte adds
+dst[i] = src[ax]                             movsb, no saturation: 0x4199e8 is dead code
+```
+
+`0x5885f8` is a **640x400 word map built once** by `0x40219a` (called from `0x404c6d` in the load
+path, not per frame); `0x6055f8` is where the archive decodes entry 0, i.e. the second table is
+the port's own `OvlArchive.decode(0)`, checked here at 0 bytes differ. The sibling `0x4198cc`
+takes an extra index offset and plain-copies; order 3 uses `0x41996c`.
+
+**The two scroll bytes.** Walking the x87 stack of `0x405d36..0x405e29` symbolically (only *,
++, /, fsin, fcos on t; `0x40a698` is frndint with round-to-zero before every `fistpl`) gives
+
+```
+m0 [0x8764a0] = trunc(50*sin(t/3) + 50*cos(t/4))
+m1 [0x876498] = trunc(90*sin(t) + 90*cos(t/2))
+m2 [0x876494] = trunc(30*sin(t/2) + 70*cos(t/3))
+dl 0x419a13   = trunc(64*sin(t/3) + 128*cos(t/2))     & 0xff
+dh 0x419a12   = trunc(80*sin(t/3) + 64*cos(t/4))      & 0xff
+d2 0x419a14   = trunc(128*sin(t) + 128)               & 0xff   (not read by 0x41996c)
+```
+
+with the arguments the loop pushes for the *sibling* warp: `0x280*m2 + m0`, `0x280*(m1>>1) + m2`,
+`0x280*m0 + m1`. `[0x8764b0]` (t) is **0 on all 700 dumped presents**, so the scroll is the
+constant 64:128 there and the frame does not move; the formulas are still in the port
+(`warpParams`) and match every dump.
+
+**The dither window.** `0x401187` adds 0x367 after each pass and sets `[0x87646c]` to **0** when
+it reaches 0xfa00 - a reset, not a modulo - so the offset runs 0, 871, 1742, ... and starts over
+after 74 passes (73 * 871 = 63,583, the 74th crosses 0xfa00). The dumped value is one step past
+the window the frame used.
+
+**Brightness pass, measured.** `0x405fef`: `[0x876550] != [0x8764cc]` and row >= 0x30 adds
+`(row - 0x30) << 4` and sets `[0x87650c] = 1`; the `0xff` add needs that flag plus row 0 (via the
+`0x407c84` path). With 700 dumped presents (rows 0..56) the rows 48..56 exercise the first case:
+`flag 0x87650c: 700/700`, and every frame stays byte-exact, so the levels are right.
+
+**Result** (`re/o3probe.py` extended: it now dumps `mosaic.bin` 65,536 bytes, `prebright.bin`
+at the brightness decision, `tab1.bin`/`tab2.bin` once, and per present `win`, `t`, `dh`, `dl`,
+`d2`, the three args and the buffer pointers):
+
+```
+cd web && PROBE=/tmp/ad2/o3probe5 node tools/test-order3.mjs
+archive entry 0 (131072 bytes) vs tab2.bin: 0 bytes differ
+warp1.bin vs the probe dump: 0 bytes differ
+warp2.bin vs the probe dump: 0 bytes differ
+mosaic presents dumped: 700
+Order3Scene (archive entry 2 + warp1/warp2/strip): 700/700 frames exact
+rows dumped: 0 .. 56
+warp source is archive entry 2: exact
+warp 0x41996c: 700/700 pages exact
+dither 0x401180 mode 3: 700/700 frames exact
+sprite 0x41a4b6: 700/700 exact
+13 adds 0x41a487 + brightness + plate 0x41873d: 700/700 frames exact; flag 0x87650c: 700/700
+```
+
+The warp's source page is **archive entry 2** (`0x7d2a28`), not a per-frame buffer, so nothing
+of the order depends on probe-only data except the map `warp1.bin` (the `0x40219a` builder is
+not ported; the map is constant) and the plate `strip.bin`.
+
+**Assets and wiring.** `web/data/order3/`: `source.bin` (mkscenes, archive entry 2), `warp1.bin`
+and `warp2.bin` and `strip.bin` (`re/mkorder3data.py`). `web/js/scenes/order03.js` has
+`warpPage`, `warpParams`, `ditherPage`, the tile/strip/brightness functions and `Order3Scene`;
+`web/js/player.js` and `web/index.html` have a fourth port mode, driven by
+`scenes.order3 = {first: 9996, ms, row, win, glow}` (700 presents, written by
+`web/tools/mkscenes.mjs` from the probe meta). `node web/tools/test-player.mjs` passes with the
+order-3 mode (frame not blank, seek moves the present and changes the frame, replay
+deterministic, no console errors).
+
+**Still open.** Orders after order 3, timeline/seek over the whole demo, music playback.  (The
+map builder `0x40219a` was ported in session 14.)
+
+## Session 14 (2026-12-13): the map builder 0x40219a, the player's all-orders timeline, order 4's
+## loop
+
+Goal: port the warp map builder, run the ported orders on one timeline, and start the next order.
+
+### 0x40219a is a formula, and its angle is a float32
+
+The map is 640x400 words at 0x5885f8, written once at load (0x404c6d).  The builder is two loops,
+y = 0..0x18f and x = 0..0x27f, and per pixel:
+
+```
+ratio = 1.6 * (320.01 - x) / (200.01 - y)          fild x; fsubr 320.01; fild y; fsubr 200.01;
+                                                    fdivp; fmul 1.6
+angle = atan(ratio) * 40.7436 * 2                   fld1; fpatan; fmul; fmul; fstp dword [ebp-8]
+if y > 200: angle = angle + 256                     fadd dword 256.0, then fstp dword again
+r     = sqrt(1.6*(200-y)^2 + (320-x)^2)
+v1    = trunc(r + sin(angle*0.5/8.17))
+v2    = trunc(v1 + 45*exp(1.2 - r/260)) & 0xffff    exp = 0x40a6be (f2xm1/fscale)
+v3    = trunc(v2 + 10*sqrt(1000*sin(exp(1.2 - r/25))))
+word  = trunc((v3 << 8) + angle) & 0xffff            store dx at 0x5885f8 + 2*(0x280*y + x)
+```
+
+Constants (all doubles unless noted): 0x4152cc 1.6, 0x4152d4 40.7436, 0x4152dc 2, 0x4152e4 0.5,
+0x4152ec 45, 0x4152f4 1000, 0x4152fc 10, 0x415304 320.01, 0x41530c 200.01, 0x415314 **dword**
+256.0, 0x41531c 8.17, 0x415324 260, 0x41532c 1.2, 0x415334 25.  `0x40a698` is the truncation
+helper (set the control word's rounding bits to truncate, `frndint`, restore) and is called before
+every `fistp`; `0x40a6be` is Watcom's `exp`.
+
+Two details matter and both are in the port (`buildWarpMap()` in `web/js/scenes/order03.js`):
+
+1. **the angle is rounded to float32** by `fstp DWORD PTR [ebp-8]` before every later use
+   (0x4021e0, and again after the +256 store at 0x4022fc).  In double precision row 312, column
+   468 gives 91.999990478 and truncates to 91; the demo's float32 is exactly 92.  Without the
+   `Math.fround` that one word in 256,000 is one too low.
+2. at the centre `sin(exp(1.2 - r/25))` is negative (r < 1.4), `fsqrt` returns NaN and `fistp`
+   stores 0x80000000, so the high byte is 0 there.  `truncI32` models the same.
+
+```
+cd web && PROBE=/tmp/ad2/o3probe5 node tools/test-order3.mjs
+... buildWarpMap (0x40219a) vs warp1.bin: 0 bytes differ
+... Order3Scene: 700/700 frames exact   (all other checks unchanged)
+```
+
+So order 3 no longer needs `warp1.bin` as an input; the asset stays because the test and the
+player still load it, and it is the reference the builder is checked against.
+
+### The player runs orders 0-3 on one timeline
+
+`web/js/player.js` has a fifth mode, **JS port · all orders**.  It builds the four port objects and
+a list of [start, duration) spans: order 0's 2106 presents at 9.5 ms (20007 ms), then orders 1, 2
+and 3 with the last measured `ms` of their `data/scenes.json` tables (4619, 7486 and 6640.5 ms).
+A time in a span maps to present `round((ms - start)/9.5)` of that order, and the order's own
+`seek(k)` runs (order 0 recomputes, orders 1-3 replay from their first present, so a backward
+seek restarts the order).  The demo's own gaps between orders (and the orders that are not ported)
+are not modelled.  `web/tools/test-player.mjs` checks that the sequence starts at order 0, that a
+seek to 50 % and 100 % lands in later orders and changes the frame, and that seeking back gives
+the same frame.
+
+### The order after order 3: loop decoded, not ported
+
+Order 3's loop exits at 0x406093 when `[0x8764cc]+2 == [0x876550]`; the setup for the next order
+runs at 0x406099..0x406123 and its loop is 0x406123..0x4064dd (**presents return to 0x4064cb**).
+Per present:
+
+```
+406123  call 0x4010b3                       music order/row
+406128  row in {0,0xe,0x10,0x1e,0x20,0x26,0x28,0x2e,0x30}  -> [0x876514] = 200
+4061d3  pages != cur and row in {0,3,6,8,0xb,0xe,0x10,0x16,0x1c,0x20,0x23,0x26,0x28,
+                                0x2b,0x2e,0x30,0x33,0x36,0x38,0x3b,0x3e} -> [0x8764fc] = 200
+406373  [0x876514] -= 25 when nonzero; 406383 [0x8764fc] -= 50 when nonzero
+406393  clear [0x8764ec] (0xfa00)
+4063a6  0x4240e7: add a starfield into [0x8764ec]                       NOT PORTED
+4063ab  u = t/100; index = trunc(100*(sin u + cos u)); phase = (sin u + cos(t/10))/40
+4063fc  0x402439(index, phase): sine table 0x843927, tab[i] = trunc(sin(i*phase)*index), i=1..0x100
+406401  crossfade(0x822a28 = entry 15, frame, frame, [0x876514])
+406420  crossfade(0x802a28 = entry 16, frame, frame, [0x8764fc])
+40643c  pages != cur: if row%2 == 1 and row >= 0x38 skip, else 0x4251f0        NOT PORTED
+406474  row < 0x38 -> 0x4251f0                                                  NOT PORTED
+406482  dither mode 2 ([0x87c119] = 2)
+40648e  pages == cur and row <= 0x10: add (0x10 - row) << 4
+4064c1  present [0x8764ec]
+```
+
+[0x8764b0] (t) is set to 0 at 0x4060b3 and nothing in this loop advances it (the `fadd -0.2` at
+0x4068ce is in the *next* order's loop, which starts at 0x406604 after 0x4064e3 resets the
+state), so u = 0, index = 100, phase = 0.025 here.
+
+`web/js/scenes/order04.js` has the loop record, `loopPhase`, `sineTable` (0x402439), the row
+key tables, `stepCounters` and `brightnessFor`, plus an `Order4Scene` that runs clear, starfield,
+sine table, the two crossfades, dither and the brightness add.  It cannot draw a frame yet:
+0x4240e7 (100 rows x 160 columns, a 2x2 pixel per star from [0x8764f4] = entry 14, positions from
+four 256-word tables at 0x4248f5/0x424af5/0x424cf5/0x424ef5, saturating add) and 0x4251f0 (a band
+at [0x865114]+0x96d2) are not ported.  No present of this order has been dumped, so nothing of it
+is checked: `re/o3probe.py`'s 700-present run ends at present 10704, still inside order 3
+(707 presents in, row 57, pages == cur == 9).
+
+**Probe note.**  A run that reaches order 4 has to go past present ~10705, i.e. ~55 minutes for
+700 more presents at the rate measured here; order 3's exit needs `cur+2 == pages` after the row
+passes, which the dumped run does not reach.
+
+**Still open.** 0x4240e7 and 0x4251f0 for order 4, frames from that order to check them, the
+orders after it, the demo's real timeline/music.

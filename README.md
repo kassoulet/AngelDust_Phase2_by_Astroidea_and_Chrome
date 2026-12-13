@@ -241,16 +241,28 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   shows no writes into either surface buffer, so the surface path is not the one that gets the
   picture. The Win32 port's frame timing against a real machine is not measured at all.
   Nothing has been compared against DOSBox or a real PC. `AD2.IT` has not been listened to (it
-  is only read for the position). Orders 0, 1 and the order-2 chain (clear, blur, dither, the
-  16.16 zoom blit, the 80x50 sprite) are ported and exact against the harness; the sprite/mosaic
-  order (`0x405e8b`) is only mapped, not ported - its loop also draws through `0x41996c` (a
-  table-driven warp copy), `0x41f11b` and `0x4028c3` and crossfades through `0x418abf`, none of
-  which is ported, and no frames have been captured from it (it runs much later in the demo: a
-  harness run has to reach it, which takes tens of minutes). The later orders, the timeline/seek
-  over the whole demo and the music are still to do. Browser checks use headless Chrome through
-  `web/tools/cdp.mjs` (`node web/tools/test-player.mjs`), which passes for the captured-frame
-  player and the three port modes (order 0 by clock, orders 1-2 by replay from the order's
-  first present, each with a scene seek).
+  is only read for the position). Orders 0, 1, 2 and 3 are ported and exact against the
+  harness. The sprite/mosaic order (`0x405e8b`) is complete: its warp copy `0x41996c` (a
+  640x400 word map at `0x5885f8`, archive entry 0 as the second table at `0x6055f8`, and the two
+  scroll bytes from the loop's sine/cosine block), the mode-3 dither of the warped page into the
+  frame, the 13 gated 80x50 sprite adds, the end-of-order brightness add (`0x418781`) and the
+  9,600-byte text plate at `0x6efa28` added at frame offset `0x6a88` reproduce **700 of 700
+  dumped presents byte for byte** (`cd web && PROBE=/tmp/ad2/o3probe5 node
+  tools/test-order3.mjs`, tracker rows 0-56). Its source page is archive entry 2, so the order
+  needs no per-frame input beyond the row and the noise window. Its map builder `0x40219a` is
+  ported too (`buildWarpMap()` in `web/js/scenes/order03.js`): the map is a formula over the
+  pixel coordinates - `atan` of `1.6*(320.01-x)/(200.01-y)`, a radius from
+  `sqrt(1.6*(200-y)^2 + (320-x)^2)`, three integer truncations - and reproduces
+  `web/data/order3/warp1.bin` with 0 of 256,000 words different (`node
+  web/tools/test-order3.mjs`). The angle is rounded to float32 before use (`fstp dword
+  [ebp-8]`), which one entry in 256,000 needs. The player has an all-orders mode: orders 0-3
+  run in the demo's order on one timeline, and a seek maps the time into the right order and
+  present. The order after order 3 is decoded but not ported: its loop, row keys and sine table
+  are in `web/js/scenes/order04.js`, and its starfield `0x4240e7` is still missing. The orders
+  after that, the timeline over the whole demo and the music are still to do. Browser checks use
+  headless Chrome through `web/tools/cdp.mjs` (`node web/tools/test-player.mjs`), which passes
+  for the captured-frame player and the port modes (order 0 by clock, orders 1-3 by replay from
+  the order's first present, each with a scene seek, plus the all-orders timeline).
 
 ## The later orders: what the routines draw
 

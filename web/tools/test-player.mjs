@@ -103,7 +103,7 @@ await page.shot(SHOTS + '/port-play.png');
 ok('port animates', sum(port1) !== sum(port2));
 
 // -- the JS ports of orders 1 and 2 ------------------------------------------
-for (const id of ['order1', 'order2']) {
+for (const id of ['order1', 'order2', 'order3']) {
   await page.click('#m-' + id);
   await page.waitFor(`/present \\d+/.test(document.getElementById("modenote").textContent)`);
   const note1 = await page.eval('document.getElementById("modenote").textContent');
@@ -127,6 +127,30 @@ for (const id of ['order1', 'order2']) {
   const g1 = await page.pixels();
   ok(`${id} replay is deterministic`, sum(f1) === sum(g1) && sum(f0) === sum(g0));
 }
+
+// -- all ported orders on one timeline ---------------------------------------
+await page.click('#m-seq');
+await page.waitFor(`/present \\d+/.test(document.getElementById("modenote").textContent)`);
+const seqNote = await page.eval('document.getElementById("modenote").textContent');
+ok('sequence starts with order 0', /order 0, present \d+/.test(seqNote), seqNote);
+const seq0 = await page.pixels();
+await page.shot(SHOTS + '/seq-start.png');
+await page.eval(`(() => { const s = document.getElementById('seek'); s.value = '550';
+  s.dispatchEvent(new Event('input')); })()`);
+const seqNoteMid = await page.eval('document.getElementById("modenote").textContent');
+const seq1 = await page.pixels();
+await page.shot(SHOTS + '/seq-mid.png');
+ok('sequence seek lands in order 1', /order 1, present \d+/.test(seqNoteMid), seqNoteMid);
+ok('sequence seek moves to a later order', seqNoteMid !== seqNote, seqNoteMid);
+ok('sequence seek changes the frame', sum(seq0) !== sum(seq1));
+await page.eval(`(() => { const s = document.getElementById('seek'); s.value = '1000';
+  s.dispatchEvent(new Event('input')); })()`);
+const seqNoteEnd = await page.eval('document.getElementById("modenote").textContent');
+ok('sequence ends with order 3', /order 3, present \d+/.test(seqNoteEnd), seqNoteEnd);
+await page.eval(`(() => { const s = document.getElementById('seek'); s.value = '0';
+  s.dispatchEvent(new Event('input')); })()`);
+const seqBack = await page.pixels();
+ok('sequence seek back is deterministic', sum(seqBack) === sum(seq0));
 
 // 4:3 aspect and integer scaling, as the CSS promises
 const box = await page.eval(`(() => { const c = document.getElementById('screen');

@@ -128,6 +128,27 @@ export function spriteFromMask(src, out = new Uint8Array(SPRITE_W * SPRITE_H)) {
   return out;
 }
 
+// 0x41873d(dst, src, n): dst[i] = min(255, dst[i] + src[i]) - the additive plate blit the
+// sprite/mosaic order uses for its text strip (9600 bytes at frame offset 0x6a88).
+export function addBuffers(dst, src, n) {
+  for (let i = 0; i < n; i++) {
+    const v = dst[i] + src[i];
+    dst[i] = v > 255 ? 255 : v;
+  }
+  return dst;
+}
+
+// 0x418781(dst, level): add `level` (clamped to 255) to all 0xfa00 bytes, saturating.  The order
+// uses it for the white flash at a new `pages` value and the fade near its end.
+export function addBrightness(dst, level) {
+  const v = level > 255 ? 255 : level & 0xff;
+  for (let i = 0; i < PAGE_LEN; i++) {
+    const s = dst[i] + v;
+    dst[i] = s > 255 ? 255 : s;
+  }
+  return dst;
+}
+
 // 0x41a487(dst): add the 80x50 sprite with saturation at (0, 0) of a 320-wide frame
 export function addSprite(dst, sprite) {
   let edi = 0;

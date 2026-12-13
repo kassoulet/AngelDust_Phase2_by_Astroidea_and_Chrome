@@ -24,6 +24,7 @@ import { dither, advance } from './effects/noise.js';
 import { Order0Scene } from './scenes/order00.js';
 import { Order1Scene } from './scenes/order01.js';
 import { Order2Scene, zoomForRow } from './scenes/order02.js';
+import { Order3Scene } from './scenes/order03.js';
 
 const canvas = document.getElementById('screen');
 const ctx = canvas.getContext('2d');
@@ -39,7 +40,12 @@ const modeBtns = {
   order0: document.getElementById('m-order0'),
   order1: document.getElementById('m-order1'),
   order2: document.getElementById('m-order2'),
+  order3: document.getElementById('m-order3'),
+  seq: document.getElementById('m-seq'),
 };
+
+// the ported orders in the order the demo plays them; 'seq' runs them on one timeline
+const PORT_ORDERS = ['order0', 'order1', 'order2', 'order3'];
 
 const W = 320, H = 200, NPIX = W * H;
 const PORT_PRESENT_MS = 9.5;      // the original's present clock (2 presents per 19 ms tick)
@@ -120,7 +126,7 @@ function replayPort(id, makeScene, table) {
       }
       while (this.k < k) {
         this.k++;
-        const r = scene.render(table.row[this.k], table.win[this.k]);
+        const r = scene.render(table.row[this.k], table.win[this.k], this.k);
         this.pixels = r.pixels;
       }
       this.note = id + ', present ' + k + ', row ' + table.row[k];
@@ -149,14 +155,58 @@ function makeOrder2() {
   };
 }
 
+function makeOrder3() {
+  const sc = new Order3Scene({
+    source: assets.o3source, map: assets.o3map, tab: assets.o3tab, strip: assets.o3strip,
+    noise: assets.noise3,
+  });
+  const glow = (assets.scenes.order3 && assets.scenes.order3.glow) || [];
+  return { render(row, win, k) { return { pixels: sc.render(row, glow[k] || 0).pixels }; } };
+}
+
+// All ported orders on one timeline.  Each order keeps its own clock (order 0 is a function of
+// the present number, the others replay from their first present), so the sequence is a list of
+// [start, duration) spans in milliseconds and a time in the span maps to present
+// round((ms - start) / 9.5) of that order.  Seeking backwards replays the order from the top,
+// which is what the individual modes do too.  Gaps between the orders in the original (the
+// tracker rows between one order's last present and the next order's first) are not modelled.
+function sequencePort() {
+  const parts = [];
+  let at = 0;
+  for (const id of PORT_ORDERS) {
+    const port = selectPort(id);
+    if (!port || !port.total) continue;
+    const dur = port.msAt(port.total - 1);
+    parts.push({ id, port, start: at, dur });
+    at += dur;
+  }
+  if (!parts.length) return null;
+  return {
+    id: 'all orders', pixels: null, endMs: at,
+    seekTime(ms) {
+      let part = parts[0];
+      for (const p of parts) if (ms >= p.start) part = p;
+      const local = Math.max(0, Math.min(part.dur, ms - part.start));
+      const k = Math.min(part.port.total - 1, Math.round(local / PORT_PRESENT_MS));
+      part.port.seek(k);
+      this.pixels = part.port.pixels;
+      this.note = 'all orders: ' + part.port.note;
+    },
+  };
+}
+
 function selectPort(id) {
   if (!assets) return null;
+  if (id === 'seq') return sequencePort();
   if (id === 'order0') return order0Port();
   if (id === 'order1' && assets.scenes.order1) {
     return replayPort('order 1', makeOrder1, assets.scenes.order1);
   }
   if (id === 'order2' && assets.scenes.order2) {
     return replayPort('order 2', makeOrder2, assets.scenes.order2);
+  }
+  if (id === 'order3' && assets.scenes.order3) {
+    return replayPort('order 3', makeOrder3, assets.scenes.order3);
   }
   return null;
 }
@@ -166,8 +216,12 @@ function drawPort() {
     modenote.textContent = 'loading the port...';
     return;
   }
-  const k = Math.min(port.total - 1, Math.max(0, Math.round(pos / PORT_PRESENT_MS)));
-  port.seek(k);
+  if (port.seekTime) {
+    port.seekTime(pos);
+  } else {
+    const k = Math.min(port.total - 1, Math.max(0, Math.round(pos / PORT_PRESENT_MS)));
+    port.seek(k);
+  }
   const lut = assets.lut, px = port.pixels, rgba = assets.rgba;
   for (let i = 0; i < NPIX; i++) rgba[i] = lut[px[i]];
   ctx.putImageData(assets.img, 0, 0);
@@ -181,14 +235,19 @@ function draw() {
     seek.value = String(Math.round(((pos - t0) / (t1 - t0)) * 1000));
   } else {
     drawPort();
-    const end = port ? port.msAt(port.total - 1) : 0;
+    const end = portEnd();
     tcur.textContent = fmt(pos);
     seek.value = String(end > 0 ? Math.round((pos / end) * 1000) : 0);
   }
 }
 
+function portEnd() {
+  if (!port) return 0;
+  return port.endMs !== undefined ? port.endMs : port.msAt(port.total - 1);
+}
+
 function rangeEnd() {
-  return mode === 'capture' ? t1 : (port ? port.msAt(port.total - 1) : 0);
+  return mode === 'capture' ? t1 : portEnd();
 }
 function rangeStart() {
   return mode === 'capture' ? t0 : 0;
@@ -219,16 +278,21 @@ async function loadAssets() {
     if (!r.ok) throw new Error(url + ' ' + r.status);
     return r.arrayBuffer();
   }).then((b) => new Uint8Array(b));
-  const [page, palette, tex, page7, texmap, zoom, itpos, scenes] = await Promise.all([
-    getBin('data/order0/page.bin'),
-    getBin('data/order0/palette.bin'),
-    getBin('data/order1/tex.bin'),
-    getBin('data/order1/page7.bin'),
-    getBin('data/order1/texmap.bin'),
-    getBin('data/order2/zoom.bin'),
-    fetch('data/order0/itpos.json').then((r) => r.json()),
-    fetch('data/scenes.json').then((r) => (r.ok ? r.json() : {})),
-  ]);
+  const [page, palette, tex, page7, texmap, zoom, o3source, o3warp1, o3warp2, o3strip, itpos, scenes]
+    = await Promise.all([
+      getBin('data/order0/page.bin'),
+      getBin('data/order0/palette.bin'),
+      getBin('data/order1/tex.bin'),
+      getBin('data/order1/page7.bin'),
+      getBin('data/order1/texmap.bin'),
+      getBin('data/order2/zoom.bin'),
+      getBin('data/order3/source.bin'),
+      getBin('data/order3/warp1.bin'),
+      getBin('data/order3/warp2.bin'),
+      getBin('data/order3/strip.bin'),
+      fetch('data/order0/itpos.json').then((r) => r.json()),
+      fetch('data/scenes.json').then((r) => (r.ok ? r.json() : {})),
+    ]);
   const lut = new Uint32Array(256);            // palette as the canvas wants it (ABGR)
   for (let i = 0; i < 256; i++) {
     lut[i] = 0xff000000 | (palette[3 * i + 2] << 16) | (palette[3 * i + 1] << 8) | palette[3 * i];
@@ -236,14 +300,17 @@ async function loadAssets() {
   const img = new ImageData(W, H);
   assets = {
     page, palette, tex, page7, texmap, zoom, rows: itpos.rows, scenes, lut, img,
-    rgba: new Uint32Array(img.data.buffer), noise2: null,
+    rgba: new Uint32Array(img.data.buffer), noise2: null, noise3: null,
+    o3source, o3strip,
+    o3map: new Uint16Array(o3warp1.buffer, o3warp1.byteOffset, o3warp1.length >> 1),
+    o3tab: new Uint16Array(o3warp2.buffer, o3warp2.byteOffset, o3warp2.length >> 1),
   };
   if (scenes.order2 && scenes.order2.noise) assets.noise2 = new Uint8Array(scenes.order2.noise);
 }
 
 function setMode(next) {
   modeBtns.capture.classList.toggle('on', next === 'capture');
-  for (const id of ['order0', 'order1', 'order2']) {
+  for (const id of [...PORT_ORDERS, 'seq']) {
     modeBtns[id].classList.toggle('on', next === id);
   }
   mode = next;
@@ -287,6 +354,8 @@ modeBtns.capture.addEventListener('click', () => setMode('capture'));
 modeBtns.order0.addEventListener('click', () => setMode('order0'));
 modeBtns.order1.addEventListener('click', () => setMode('order1'));
 modeBtns.order2.addEventListener('click', () => setMode('order2'));
+modeBtns.order3.addEventListener('click', () => setMode('order3'));
+modeBtns.seq.addEventListener('click', () => setMode('seq'));
 seek.addEventListener('input', () => {
   const a = rangeStart(), b = rangeEnd();
   pos = a + (Number(seek.value) / 1000) * (b - a);

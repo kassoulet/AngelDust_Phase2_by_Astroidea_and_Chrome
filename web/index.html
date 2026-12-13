@@ -22,6 +22,8 @@
     <button id="m-order0" title="Readable JavaScript port of the opening scene (music order 0)">JS port &middot; order 0</button>
     <button id="m-order1" title="Readable JavaScript port of the rotozoom/warp scene (music order 1)">JS port &middot; order 1</button>
     <button id="m-order2" title="Readable JavaScript port of the zoom-blit scene (music order 2)">JS port &middot; order 2</button>
+    <button id="m-order3" title="Readable JavaScript port of the sprite/mosaic scene (music order 3)">JS port &middot; order 3</button>
+    <button id="m-seq" title="All ported orders (0-3) one after another on one timeline, with seek">JS port &middot; all orders</button>
     <span id="modenote" class="time"></span>
   </div>
   <div class="bar">
@@ -38,9 +40,10 @@
   demo's own 256-entry colour table (recovered from the code that expands its frame to 32bpp).
   These are the frames the demo presents, including its fade-in, which is driven by the tracker
   row: the harness takes the position from libopenmpt playing <code>AD2.IT</code>. The archive
-  decoder is ported to readable JavaScript and byte-exact, and the first scene (music order 0)
-  has a readable JS port that matches the original frame for frame: press <b>JS port &middot; order 0</b>
-  to watch it render in this player. The later orders are not ported yet.</p>
+  decoder is ported to readable JavaScript and byte-exact, and music orders 0 to 3 have readable
+  JS ports that match the original frame for frame: press <b>JS port &middot; all orders</b> to run
+  them one after another on one timeline, or one order at a time. The orders after order 3 are
+  not ported yet.</p>
 
   <p class="note">The <b>JS port</b> button draws order 0 with <code>web/js/scenes/order00.js</code>,
   the code <code>web/tools/test-scene0.mjs</code> diffs against the harness frames. Its only assets

@@ -4,7 +4,11 @@
 //   data/order1/page7.bin    archive call 7  (page 7, what the copy slides through the scratch)
 //   data/order1/texmap.bin   archive call 5  (block 0x4045da turns into the column-offset table)
 //   data/order2/zoom.bin     archive entry 14 (source of the zoom blit at 0x812a28)
+//   data/order3/source.bin   archive entry 2 (the sprite/mosaic order's warp source, 0x7d2a28)
 //   data/scenes.json         per-present tracker row and noise window, measured from the harness
+//
+// Order 3's other three assets (strip.bin, warp1.bin, warp2.bin) come from the Python side:
+// `python3 re/mkorder3data.py /tmp/ad2/o3probe5`.
 //
 // The archives are decoded here by the ported decoder itself (web/js/data/ovl.js).  The scene
 // table is measured: re/frame_oracle.py (order 1, SKIP=1) and re/o2probe.py (order 2) record for
@@ -14,6 +18,7 @@ import fs from 'fs';
 import { OvlArchive } from '../js/data/ovl.js';
 import { TEX_CALL, SCROLL_CALL, TEXMAP_CALL } from '../js/scenes/order01.js';
 import { ZOOM_CALL } from '../js/scenes/order02.js';
+import { NOISE_STEP, NOISE_WRAP } from '../js/effects/noise.js';
 
 const ROOT = new URL('../../', import.meta.url).pathname;
 const archive = new OvlArchive(new Uint8Array(fs.readFileSync(ROOT + 'ad2.dat')));
@@ -27,6 +32,7 @@ put('order1/tex.bin', archive.decode(TEX_CALL));
 put('order1/page7.bin', archive.decode(SCROLL_CALL));
 put('order1/texmap.bin', archive.decode(TEXMAP_CALL));
 put('order2/zoom.bin', archive.decode(ZOOM_CALL));
+put('order3/source.bin', archive.decode(2));
 
 // ---- per-present scene tables
 const scenes = {};
@@ -58,5 +64,31 @@ if (fs.existsSync(o2 + '/meta.json')) {
     win,
   };
   console.log(`scenes.order2 ${hits.length} presents from ${hits[0].n}`);
+}
+// order 3: the presents of the sprite/mosaic loop (its present returns to 0x406081).  The
+// tracker row comes from the probe; the noise window follows 0x401187 from 0 at the order's
+// start; the brightness level is the add the demo applied on that present (0x405fef..0x406057).
+const o3 = process.env.O3PROBE || '/tmp/ad2/o3probe4';
+if (fs.existsSync(o3 + '/meta.json')) {
+  const meta = JSON.parse(fs.readFileSync(o3 + '/meta.json', 'utf8'));
+  const hits = meta.filter((f) => f && f.ret === '0x406081' && fs.existsSync(`${o3}/p${String(f.n).padStart(5, '0')}/frame.bin`));
+  if (hits.length) {
+    let flag = 0, w = 0;
+    const glow = hits.map((f) => {
+      let g = 0;
+      if (f.pages !== f.cur && f.row >= 0x30) { g = (f.row - 0x30) << 4; flag = 1; }
+      if (flag === 1 && f.pages !== f.cur && f.row === 0) g = 0xff;
+      return g;
+    });
+    const win = hits.map(() => { const v = w; w += NOISE_STEP; if (w >= NOISE_WRAP) w = 0; return v; });
+    scenes.order3 = {
+      first: hits[0].n,
+      ms: hits.map((f, i) => +(i * 9.5).toFixed(1)),
+      row: hits.map((f) => f.row),
+      win,
+      glow,
+    };
+    console.log(`scenes.order3 ${hits.length} presents from ${hits[0].n}, rows ${hits[0].row}..${hits.at(-1).row}`);
+  }
 }
 put('scenes.json', Buffer.from(JSON.stringify(scenes)));
