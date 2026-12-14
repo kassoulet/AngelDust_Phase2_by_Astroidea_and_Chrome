@@ -39,8 +39,13 @@
   refilled with <code>0x20</code> at the start of every call.</p>
 
   <h2>The music</h2>
-  <p><code>AD2.IT</code> has not been listened to in this project yet; the port will play it
-  through libopenmpt rather than the original fmod, and the site will say so.</p>
+  <p><code>AD2.IT</code> is the Impulse Tracker module the port loads through Firelight FMOD.
+  The player plays the same module through <b>libopenmpt</b> (the chiptune3 AudioWorklet in
+  <code>vendor/</code>), not through fmod's own mixer: 32 orders, 279.9 s. It starts on the
+  first press of Play, pauses and seeks with the picture, and each scene starts the module at
+  the music order the demo enters that scene on. libopenmpt's rendered peak is 0.833 at unity
+  gain, so the player does not attenuate it. fmod's mix has not been compared with
+  libopenmpt's.</p>
 </main>
 </body>
 </html>

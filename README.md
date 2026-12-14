@@ -16,7 +16,7 @@ builds it from `web/` with `.github/workflows/pages.yml` on every push to `main`
 > sampled across the whole order (0-16.3 s) and on 120 consecutive presents, and the site
 > player now switches between the captured frames and that port. Order 1 is not ported yet,
 > but its whole per-frame chain is mapped (tunnel warp + page crossfade, below); the rest of
-> the orders, the timeline/seek and the music are still to do.
+> the rest of the orders are still to do. The music plays through libopenmpt (see [Music](#music-the-module-through-libopenmpt)).
 > Everything below marked *measured* was run; everything else is a plan.
 
 The demo is *angeldust phase II - the heaven's gate* by **chrometroidea** (tsc, atx, enok,
@@ -97,8 +97,8 @@ where it starts loading its archive (measured, `EMULOG=1`):
 - `DialogBoxParamA` (an unhandled dialog, the setup dialog), **1 frame** captured through
   `Blt` (320x200x8) before the archive is touched;
 - `_FSOUND_Init@12(44100, 0x20, 2)` and `_FMUSIC_LoadSong@4("ad2.it")` from `fmod.dll`
-  (so music playback is the original fmod + `AD2.IT`, to be replaced with libopenmpt in
-  the port);
+  (the original plays the music as fmod + `AD2.IT`; the site player uses libopenmpt on the
+  same module, see [Music](#music-the-module-through-libopenmpt));
 - then `CreateFileA("ad2.dat")`, the 8-byte footer read, one directory entry, and the first
   block (94,507 B) into the decoder.
 
@@ -252,8 +252,8 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   `0x2002d000`) is **blank** at Lock, Unlock and Blt, and a 12 M instruction write histogram
   shows no writes into either surface buffer, so the surface path is not the one that gets the
   picture. The Win32 port's frame timing against a real machine is not measured at all.
-  Nothing has been compared against DOSBox or a real PC. `AD2.IT` has not been listened to (it
-  is only read for the position). Orders 0, 1, 2 and 3 are ported and exact against the
+  Nothing has been compared against DOSBox or a real PC. `AD2.IT` is played through
+  libopenmpt in the player, but not compared with fmod's mix (fmod is not run). Orders 0, 1, 2 and 3 are ported and exact against the
   harness. The sprite/mosaic order (`0x405e8b`) is complete: its warp copy `0x41996c` (a
   640x400 word map at `0x5885f8`, archive entry 0 as the second table at `0x6055f8`, and the two
   scroll bytes from the loop's sine/cosine block), the mode-3 dither of the warped page into the
@@ -606,10 +606,50 @@ Read from the disassembly and, where stated, measured in the harness.
   it is a scrolled texture with a rotozooming band, warped through the polar tables, and the
   page is only the other half of the crossfade.
 
+## Music (the module through libopenmpt)
+
+`AD2.IT` (974,093 B, Impulse Tracker) is the demo's soundtrack. The original Windows port
+plays it with Firelight FMOD (`fmod.dll`, `_FMUSIC_LoadSong@4("ad2.it")`); the web player ships
+the same module (`web/assets/ad2.it`) and plays it with **libopenmpt**, through the chiptune3
+AudioWorklet in `web/vendor/` (`chiptune3.js`, `chiptune3.worklet.js`,
+`libopenmpt.worklet.js`, MIT - the same files `acme_303` ships). fmod is not run and its mix
+is not reproduced.
+
+- **Measured, the module**: libopenmpt reports 279.851 s and 32 orders; rendering the whole
+  module through libopenmpt at 48 kHz gives a peak of 0.8334, so the player's gain is 1.0
+  (`web/data/music.json`, written by `re/mkmusicmap.py`).
+- **The clock**: audio starts on the first Play press (browsers only allow it from a gesture);
+  pause pauses the module and seek sets its position. While playing, the module is the master
+  clock: if its position drifts more than 0.15 s from the picture's clock, the player
+  re-anchors the picture to the module.
+- **Each mode starts at its own section**: the demo switches scene when the tracker reaches a
+  given music order (`[0x876550]`), measured at each scene's first present. libopenmpt's start
+  time for that order is the mode's offset:
+
+  | mode | module order | offset (ms) |
+  |---|---|---|
+  | order 0 | 0 | 0 |
+  | order 1 | 1 | 19,989 |
+  | order 2 | 3 | 53,721 |
+  | order 3 | 9 | 94,949 |
+  | order 4 | 11 | 109,941 |
+  | order 5 | 13 | 124,933 |
+  | order 6 | 15 | 139,925 |
+  | order 7 | 17 | 154,917 |
+  | order 8 | 26 | 222,381 |
+
+  The two orders with a continuous measured run agree with their probe's virtual clock to
+  2 ms (order 7: 154,919 ms, order 8: 222,383 ms). The all-orders sequence takes each part's
+  offset, so the music jumps where the picture cuts.
+- **Not exact / not checked**: fmod's mixer, its row timing and its playback quirks are not
+  reproduced or compared; the positions are libopenmpt's. The audio was not heard in this
+  environment (no speakers): `web/tools/fftest.mjs` checks that the module loads, its
+  duration, each mode's offset and that the position advances while playing.
+
 ## Next steps
 
-1. Order 8 is done (rows, the three ending loops and the player mode). Next: the music through
-   libopenmpt, and a check that playing the all-orders timeline from order 7 into order 8 carries
+1. Order 8 is done (rows, the three ending loops and the player mode). Next: a check that
+   playing the all-orders timeline from order 7 into order 8 carries
    order 7's buffers the way the demo does (the probe's order 8 starts from the load state).
 2. Orders 2-6's tests were re-run in session 26 after regenerating every probe dump and all
    pass: order 2 40/40 blur and 40/40 dither+zoom, order 3 700/700 on each of its stages, order
@@ -619,7 +659,7 @@ Read from the disassembly and, where stated, measured in the harness.
    `node web/tools/test-order5.mjs` finds the timeline dump at `/tmp/ad2/o5stages`
    (`python3 re/o5stages.py /tmp/ad2/o5stages 4`).
 3. The usual loose ends: order 4's and 5's dumps predate the 16 ms timer fix (their tables keep
-   a frozen `t`), music playback through libopenmpt, and order 5's whole-order run
+   a frozen `t`), and order 5's whole-order run
    (`re/o5run.py`, about an hour of harness time; the mode still replays the stage check's four
    presents until it lands).  The write-ups are written: [WRITEUP-asm.md](WRITEUP-asm.md) (the
    self-patching zoom blit, the band's carry, the crossfade tables, the x87 matrix) and

@@ -19,6 +19,7 @@
 // 2,106 presents, to t = 421.2073.  Orders 1 and 2 keep their own rolling buffers, so they are
 // replayed present by present from the order's first present (fast: ~1 ms a present).
 
+import { ChiptuneJsPlayer } from '../vendor/chiptune3.js';
 import { levelForRow, stepTime, crossfade } from './effects/fade.js';
 import { dither, advance, watcomNoise } from './effects/noise.js';
 import { Order0Scene } from './scenes/order00.js';
@@ -76,6 +77,96 @@ let port = null;          // the selected port scene: {id, scene, k, pixels, tot
 const fmt = (ms) => {
   const s = ms / 1000;
   return Math.floor(s / 60) + ':' + (s % 60).toFixed(1).padStart(4, '0');
+};
+
+// ---- the music: AD2.IT through libopenmpt -------------------------------------------
+// The demo plays AD2.IT through Firelight FMOD; this player plays the same module through
+// libopenmpt (the chiptune3 AudioWorklet in vendor/, the one acme_303 ships), not fmod's own
+// mixer.  Audio starts on the first Play press, because browsers only start it from a gesture.
+// Each mode has an offset into the module (data/music.json, re/mkmusicmap.py): the position of
+// the music order the demo is on when that scene begins, measured from the module through
+// libopenmpt.  The all-orders sequence takes each part's own offset, so the music jumps where
+// the picture cuts.  While playing, the module is the master clock: if it drifts more than
+// 0.15 s from the player's clock, the player re-anchors to the module.
+let musicMap = null;             // data/music.json
+let music = null;                // {cp, ac, buf, ended, part, seekAt}
+let musicLoading = null;
+const musicOffset = () => {
+  if (!musicMap) return 0;
+  const id = mode === 'seq' && port && port.partId ? port.partId : mode;
+  return (musicMap.offset[id] || 0) / 1000;
+};
+const musicTarget = () => Math.max(0, musicOffset() + pos / 1000);
+
+async function initMusic() {
+  const ac = new AudioContext();                 // created in the click's own task
+  ac.resume().catch(() => {});
+  if (!musicMap) {
+    try { musicMap = await (await fetch('data/music.json')).json(); } catch { musicMap = null; }
+  }
+  const cp = new ChiptuneJsPlayer({ context: ac, repeatCount: 0, interpolationFilter: 8 });
+  const ready = new Promise((r) => cp.onInitialized(r));
+  cp.gain.gain.value = musicMap ? musicMap.gain : 1;   // measured peak x gain stays under 0.9
+  cp.gain.connect(ac.destination);
+  await ready;
+  let buf;
+  try {
+    buf = await (await fetch(musicMap ? musicMap.module : 'assets/ad2.it')).arrayBuffer();
+  } catch (e) {
+    console.warn('angeldust2: no music:', e);
+    ac.close();
+    return;
+  }
+  const m = music = { cp, ac, buf, ended: false, part: null, seekAt: -1e9, lastProg: 0 };
+  cp.onEnded(() => { m.ended = true; });
+  cp.onProgress((msg) => {
+    const t = performance.now();
+    if (t - m.lastProg < 100) return;              // the worklet posts every render quantum
+    m.lastProg = t;
+    if (!playing || m.ended || mode === 'seq' || t - m.seekAt < 300) return;
+    const lat = (ac.outputLatency || 0) + (ac.baseLatency || 0);
+    const want = musicTarget(), got = msg.pos - lat;
+    if (Math.abs(got - want) > 0.15) {
+      pos = mode === 'capture' ? got * 1000 : Math.max(0, (got - musicOffset()) * 1000);
+      last = performance.now();
+      draw();
+    }
+  });
+  cp.play(buf);
+  cp.setPos(musicTarget());
+  if (!playing) cp.pause();                       // paused while the module was loading
+}
+
+async function musicPlay() {
+  if (!music) {
+    musicLoading ||= initMusic().finally(() => { musicLoading = null; });
+    await musicLoading;
+  }
+  if (!music) return;
+  if (playing) music.ac.resume().catch(() => {});
+  if (music.ended) { music.ended = false; music.cp.play(music.buf); }
+  else music.cp.unpause();
+  music.seekAt = performance.now();
+  music.cp.setPos(musicTarget());
+}
+const musicPause = () => { if (music) music.cp.pause(); };
+function musicSeek() {
+  if (!music) return;
+  music.seekAt = performance.now();
+  music.cp.setPos(musicTarget());
+  music.part = port && port.partId;
+}
+// the all-orders timeline cuts between orders: move the module to the new part's section
+function musicFollowPart() {
+  if (!music || mode !== 'seq') return;
+  const id = port && port.partId;
+  if (!id || id === music.part) return;
+  music.part = id;
+  if (playing) musicSeek();
+}
+window.__music = () => music && {
+  duration: music.cp.duration, pos: music.cp.currentTime, state: music.ac.state,
+  target: musicTarget(), offset: musicOffset(), mode,
 };
 
 function drawCapture() {
@@ -222,6 +313,7 @@ function sequencePort() {
         part.port.kAt ? part.port.kAt(local) : Math.round(local / PORT_PRESENT_MS));
       const done = () => {
         this.pixels = part.port.pixels;
+        this.partId = part.id;                    // the music follows the part's own section
         this.note = 'all orders: ' + part.port.note;
       };
       // order 7 replays seconds' worth of passes: defer instead of blocking the page
@@ -566,6 +658,7 @@ function tick(now) {
   last = now;
   if (pos >= rangeEnd()) { pos = rangeEnd(); setPlaying(false); }
   draw();
+  musicFollowPart();
   if (playing) requestAnimationFrame(tick);
 }
 
@@ -576,7 +669,10 @@ function setPlaying(on) {
   if (on) {
     if (pos >= rangeEnd()) pos = rangeStart();
     last = performance.now();
+    musicPlay().catch((e) => console.warn('angeldust2: no music:', e));
     requestAnimationFrame(tick);
+  } else {
+    musicPause();
   }
 }
 
@@ -710,6 +806,7 @@ function setMode(next) {
   mode = next;
   pos = 0;
   if (next === 'capture') { pos = t0; }
+  musicSeek();                                  // the new mode starts at its own section
   if (!assets) {
     modenote.textContent = 'loading the port...';
     loadAssetsOnce()
@@ -762,17 +859,18 @@ seek.addEventListener('input', () => {
   clearTimeout(seekTimer);
   if (mode === 'capture' || !port || !(port.seekSlow || port.id === 'all orders')) {
     draw();                                     // cheap: keep the drag live
+    musicSeek();
   } else {
     modenote.textContent = 'seeking...';        // visible at once: the draw below is deferred
-    seekTimer = setTimeout(draw, 80);           // order 7 replays: one seek per drag, not 60
+    seekTimer = setTimeout(() => { draw(); musicSeek(); }, 80);   // one seek per drag, not 60
   }
 });
 addEventListener('keydown', (e) => {
   if (e.code === 'Space') { e.preventDefault(); setPlaying(!playing); }
-  if (e.code === 'ArrowRight') { pos = Math.min(rangeEnd(), pos + 200); draw(); }
-  if (e.code === 'ArrowLeft') { pos = Math.max(rangeStart(), pos - 200); draw(); }
-  if (e.code === 'Home') { pos = rangeStart(); draw(); }
-  if (e.code === 'End') { pos = rangeEnd(); draw(); }
+  if (e.code === 'ArrowRight') { pos = Math.min(rangeEnd(), pos + 200); draw(); musicSeek(); }
+  if (e.code === 'ArrowLeft') { pos = Math.max(rangeStart(), pos - 200); draw(); musicSeek(); }
+  if (e.code === 'Home') { pos = rangeStart(); draw(); musicSeek(); }
+  if (e.code === 'End') { pos = rangeEnd(); draw(); musicSeek(); }
 });
 
 loadAssetsOnce().catch(() => {});   // so the port buttons appear without pressing another one first

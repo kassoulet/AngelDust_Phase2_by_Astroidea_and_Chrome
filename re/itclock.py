@@ -11,7 +11,7 @@ seconds, and inverts that into `at(ms) -> (order, row)`.
 
 That is a model of the position, not fmod's own player: the row/order mapping comes
 from libopenmpt's IT reader, and the timing is libopenmpt's.  Measured for AD2.IT:
-33 orders, length 3:59.
+32 orders, 279.851 s long (libopenmpt's own duration).
 
 usage: python3 itclock.py [MODULE] [MS...]        # position at those times
 """

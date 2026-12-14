@@ -23,7 +23,7 @@ const ROOT = new URL('../', import.meta.url).pathname;
 const MIME = {
   '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript',
   '.css': 'text/css', '.json': 'application/json', '.bin': 'application/octet-stream',
-  '.png': 'image/png',
+  '.png': 'image/png', '.it': 'audio/it',
 };
 const server = http.createServer((req, res) => {
   let p = decodeURIComponent(req.url.split('?')[0]);
@@ -50,7 +50,9 @@ const port = 9900 + Math.floor(Math.random() * 90);
 const snapDir = path.join(os.homedir(), 'snap/firefox/common');   // snap Firefox cannot see the host /tmp
 const prof = fs.mkdtempSync(path.join(fs.existsSync(snapDir) ? snapDir : os.tmpdir(), 'ffprof-'));
 fs.writeFileSync(path.join(prof, 'user.js'),
-  'user_pref("browser.shell.checkDefaultBrowser", false);\nuser_pref("network.dns.disableIPv6", false);\n');
+  'user_pref("browser.shell.checkDefaultBrowser", false);\nuser_pref("network.dns.disableIPv6", false);\n'
+  + 'user_pref("media.autoplay.default", 0);\nuser_pref("media.autoplay.blocking_policy", 0);\n'
+  + 'user_pref("media.autoplay.block-webaudio", false);\n');
 const ff = spawn('firefox', ['--headless', '--no-remote', '--profile', prof,
   `--remote-debugging-port=${port}`, '--width=1100', '--height=900'], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -238,6 +240,32 @@ const pausePx = await px(), pauseClock = await clock();
 check(pausePx.s === playPx.s && pauseClock === playEnd,
   `pause freezes clock ${pauseClock} and frame (hash ${pausePx.s})`);
 
+// ---- 4b. the music ------------------------------------------------------------------
+// AD2.IT through libopenmpt in an AudioWorklet.  A headless Firefox may have no audio device,
+// so the module load and the offsets are always checked; the position advancing is checked
+// only if the context is running.
+const music = async () => JSON.parse(await ev('JSON.stringify(window.__music && window.__music())') || 'null');
+const m0 = await music();
+check(!!m0 && Math.abs(m0.duration - 279.851) < 0.05,
+  `music: AD2.IT loaded through libopenmpt, duration ${m0 ? m0.duration : 'none'} s`);
+check(!!m0 && Math.abs(m0.offset - 154.917) < 0.002,
+  `music: order 7 starts at its own module position ${m0 ? m0.offset : 'none'} s`);
+await seekTo(250);
+await settled();
+const m2 = await music();
+check(!!m2 && Math.abs(m2.target - (m2.offset + 0.25 * end / 1000)) < 0.5,
+  `music: a seek moves the module target (${m2 ? m2.target : 'none'} s)`);
+if (!m0 || m0.state !== 'running') {
+  console.log('skip  music advances: the audio context is ' + (m0 ? m0.state : 'absent'));
+} else {
+  await ev("document.getElementById('play').click()");
+  await sleep(1200);
+  const m1 = await music();
+  await ev("document.getElementById('play').click()");
+  check(m1.pos > m2.target + 0.5,
+    `music advances with playback: target ${m2.target.toFixed(2)} -> ${m1.pos.toFixed(2)} s`);
+}
+
 // ---- 5. the all-orders timeline ----------------------------------------------------
 await ev("document.getElementById('m-seq').click()");
 const seqT = await waitFor("/^all orders:/.test(document.getElementById('modenote').textContent)", 120);
@@ -251,6 +279,9 @@ const seqEnd = await note();
 // the timeline now runs through order 8 (or ends in order 7 if its data is missing)
 check(/^all orders: order [78],/.test(seqEnd),
   `at 100 % the timeline is in order 8: ${seqEnd}`);
+const mseq = await music();
+check(!!mseq && Math.abs(mseq.offset - 222.381) < 0.002,
+  `music: the sequence plays order 8's own section (${mseq ? mseq.offset : 'none'} s)`);
 
 // order 8's own mode: a pass of its 5,131-present run, with the seek on the measured clock
 if (await waitFor("!document.getElementById('m-order8').hidden", 30)) {

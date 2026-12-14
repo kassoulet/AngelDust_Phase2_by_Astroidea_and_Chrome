@@ -2642,3 +2642,33 @@ not playable.
   `web/tools/test-order5run.mjs` replays the whole order and diffs every dumped frame.  The run
   takes about an hour of harness time (the demo reaches order 5 after ~10,700 presents); started
   here, not finished, so the shipped `scenes.order5` is still the four-present table.
+
+## Session 37 (2026-12-14): AD2.IT in the player through libopenmpt
+
+- **The module now plays.** `web/vendor/` gains chiptune3 (`chiptune3.js`,
+  `chiptune3.worklet.js`, `libopenmpt.worklet.js`, MIT - copied from `acme_303/web/vendor/`)
+  and `web/assets/ad2.it` is the demo's own 974,093-byte module. The player (`web/js/player.js`)
+  creates the AudioContext on the first Play press (a page can only start audio from a gesture),
+  loads the module through the worklet and plays it; Play/pause, the seek bar and the arrow keys
+  move the module with the picture. While playing, the module is the master clock: a drift over
+  0.15 s re-anchors the picture (the worklet posts its position every render quantum; the handler
+  is throttled to 10 Hz).
+- **Each mode starts at its own section.** The demo switches scene when the tracker reaches a
+  given music order (`[0x876550]`), measured at each scene's first present: order 0 -> 0,
+  order 1 -> 1, order 2 -> 3 (pages = 3 at present 5656, `re/o2probe.py`), order 3 -> 9
+  (`re/o3probe6/meta.json`), order 4 -> 11 (`re/o4run.py`), order 5 -> 13
+  (`re/o5stages/meta.json`), order 6 -> 15 (`re/o6run.py`), order 7 -> 17 (`re/o7seq.py`),
+  order 8 -> 26 (`re/o8probe.py`). New `re/mkmusicmap.py` walks AD2.IT with libopenmpt
+  (`re/itclock.py`), takes the first row of each of those orders and writes
+  `web/data/music.json`: offsets 0, 19,989, 53,721, 94,949, 109,941, 124,933, 139,925,
+  154,917 and 222,381 ms. The two continuous runs agree with their probes' clocks to 2 ms
+  (154,919 and 222,383). The all-orders sequence takes each part's offset, so the music jumps
+  where the picture cuts.
+- **Measured:** libopenmpt reports duration 279.851 s and 32 orders; rendering the whole module
+  at 48 kHz peaks at 0.8334, so the player's gain is 1.0 (no attenuation, no clipping).
+- **Checked in the browser** (`web/tools/fftest.mjs`, new 4b block): **35/35 checks pass**, no
+  console errors - the module loads with duration 279.851 s, order 7's offset is 154.917 s, a
+  seek moves the target to 171.785 s (order 7 at 25 %), the sequence's last part uses order 8's
+  offset 222.381 s, and the module position advanced 171.78 -> 173.11 s while playing. The
+  advance check is skipped (with a message) if a headless Firefox keeps the context suspended;
+  here it ran. The audio itself was not heard (no speakers are monitored on this machine).

@@ -1,0 +1,18 @@
+{
+ "module": "assets/ad2.it",
+ "duration": 279.851,
+ "peak": 0.8334,
+ "gain": 1.0,
+ "offset": {
+  "order0": 0.0,
+  "order1": 19989.3,
+  "order2": 53721.3,
+  "order3": 94949.3,
+  "order4": 109941.3,
+  "order5": 124933.3,
+  "order6": 139925.3,
+  "order7": 154917.3,
+  "order8": 222381.3
+ },
+ "note": "module time (ms) at the first row of the order each scene starts on; libopenmpt, not fmod (re/mkmusicmap.py)"
+}
