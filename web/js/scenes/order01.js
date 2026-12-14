@@ -95,11 +95,12 @@ export class Rotozoom {
     const page = this.page, n = len & ~3;
     for (let i = 0; i < n; i++) buf[dest + i] = page[src + i];
     this.row1 = (230 + ((c0 - 0x15e) >> 3)) & 0xffff;
-    this.band(buf, dest, c0, c2);
-    // 0x41a428 runs after the band, so the scan offset the band uses is 0x41a078/0x41a07c as
-    // they stand when 0x41a0e0 is entered (-290 / 320 at present 2155, from the harness)
+    // 0x41a428 (ax78 -= 8, ax7c += 4) is called *before* the band at 0x41a1ba, so the band
+    // samples with the already-advanced scan offsets (measured: 0x41a078 = 102, 0x41a07c = 124
+    // inside the band at order 7's first present, from the load's 110 / 120)
     this.ax78 = (this.ax78 - 8) | 0;
     this.ax7c = (this.ax7c + 4) | 0;
+    this.band(buf, dest, c0, c2);
     // the clamp after the band
     if (this.row0 < 1) this.row0 = 1;
     const last = (this.row1 - 1) & 0xffff;

@@ -1917,3 +1917,92 @@ data), the sheet is the exe's own, shipped as `web/data/order7/sprite.bin`.
 whole frame of order 7.  `re/o7run.py` hooks only the third phase's present; it needs hooks for
 `0x40727a` and `0x40751c` to give phase A/B presents, and every phase needs its setup buffers
 dumped (the `0x41a0xx` rotozoom state in particular).
+
+## Session 24 (2026-12-14): order 7's archive data, its first phase's whole frame, its second phase
+
+Three things at once: the archive entries order 7 reads, phase A end to end, phase B.
+
+### The archive entries
+
+The order's loop reads six archive blocks that no earlier order touched (all dumped from the
+demo's own decoder in `re/o7probe2.py`, `meta.json` names them, and each is byte-identical to
+`web/js/data/ovl.js`'s output for that call):
+
+| file | archive call | entry | address | bytes |
+|---|---|---|---|---|
+| `web/data/order7/scriptA.bin` | 23 | 22 | `0x6842e0` | 28,012 |
+| `web/data/order7/scriptB.bin` | 24 | 23 | `0x6e9a10` | 14,458 |
+| `web/data/order7/addA.bin` | 25 | 24 | `0x69b210` | 64,000 |
+| `web/data/order7/addB.bin` | 26 | 25 | `0x743328` | 64,000 |
+| `web/data/order7/plateA.bin` | 27 | 26 | `0x6ed4a8` | 9,600 |
+| `web/data/order7/plateB.bin` | 28 | 27 | `0x6f1fa8` | 9,600 |
+
+`re/mkorder7data.py` also ships the two 65,536-byte maps the terrain walks
+(`web/data/order7/terrain.bin`: the shade map at `0x47c338` then the height map at `0x48c338`,
+both exe data).  The sprite sheet the order draws from (`0x425b39`) was already shipped.
+
+Worth saying plainly: the two script files are *shipped but not exercised*.  `[0x87c11e]` is
+written only by `0x40489a`/`0x4048af`, both gated on `[0x415f80]`, which the exe stores as 0 and
+nothing writes, so `c11e` is 1 and the live branch at `0x407d10` is the ring of 160 sprites - the
+two script walkers are dead code in phase A.
+
+### Phase A (loop `0x406d23`, present `0x40727a`)
+
+`web/js/scenes/order07.js` `Order7Scene.renderA`.  Per present: the key table sets `glow` to 200
+then decays it (25 if the page counter equals the current page, 50 otherwise, and it can go
+negative); `c2 = trunc(sin(t/10)*350 + 650)`, `c0 = trunc(750 - |sin(t/20)*300|)`; clear the
+frame; `0x41a0e0` slides the 240,000-byte scratch (`[0x8764f4] + 0x1f400`) and rotozooms a band
+into it; the lens warp `0x42595c` + border `0x4259c3`; `0x407d10`'s sprite ring when `glow == 0`;
+one of the two `0x41873d` additive pages when it is not; the three band gates on `[0x87653c]`;
+the fades; present; and the next present's lens table `0x4046eb((400 - 2*glow)*f32(sin(t/10)))`.
+
+Two fixes this session.  `0x41a428` (`ax78 -= 8`, `ax7c += 4`) runs *before* the band at
+`0x41a1ba`, so `web/js/scenes/order01.js`'s `Rotozoom.frame` had its band before the update -
+reordering it is what took phase A from 0 to 14 exact.  And `0x5866b8` (the band's 50x80 map) is
+16-bit words, read as words by `0x42512e`.
+
+**Result: 14 of 15 presents byte for byte.**  Present 8 (row `0x21`, pages 1, glow 25, t 123.4)
+differs in 560 bytes, first at (y 11, x 76) - the rotozoom band's rows 0..26.  The band's
+first-row registers are identical to the emulator's (`Dv 269750 B 535429 E 1655429 H 3113
+Cn 7265 row1 275 d0 0x13240 ecx 0xF8E3A944 ebx 0xA9A64417 ebp 0x3A65FFFF esi 0x793F0001`), so the
+difference is inside one of the later rows and is not diagnosed.
+
+### Phase B (loop `0x4072c6`, present `0x40751c`)
+
+`0x402fca` -> `0x402dd4` -> 120 x `0x402bc9`.  Per present the terrain frame is filled with
+`(0x40-row)*4`, `ec += 147456`, `f0 -= (cos(t/4)/5 + sin(t/10))*147456`, `g104 = f32(sin(t)*40960)`,
+then the terrain is walked in 120 rings of 8 segments: for ring `s`, `S = s << 16`,
+`scale = 0x6400/(s+1)`, and the two ring diagonals give the four endpoints
+`p = edi + cos(t +- pi/4)*S`, `q = f0 + sin(t +- pi/4)*S`; each column's `0x402bc9` run walks
+`row = trunc(f0 + sin(...))`, `col` from its partner, interpolates the height map bilinearly and
+the shade map the same way, and stores `((h - off)*scale >> 11) + 100`-th row downward.
+
+The bug that cost this session: `0x402dd4` takes `eax = [0x8650ec]` and `edx = [0x8650f0]`, and
+saves `edx` in its frame - but `eax` lives on in `edi`, and `0x402f62`'s copy of page 7 over
+`0x49c338` goes through `0x418718`, a `rep movs` that leaves `edi = 0x49c338 + 0xfa00 =
+0x4abd38`.  Since `[0x87c11a] == 1` in phase B, every present draws the terrain around that
+leftover *address*, not around `ec`: the row index and the vertical fraction come from
+`0x4abd38`, the column index and the horizontal fraction from `f0`.  `off` only comes out right
+with the bug reproduced - the demo's `off` at the first present is 26 and the port now prints 26
+too (sample `shade/height[10058] = 222` from row 74, column 39), and the four argument registers
+of `0x402bc9` match the emulator for the first three segments
+(`eax = ebx = 4898104/4944444/4990785`, `edx = 2591948/2545607/2499266`,
+`ecx = 2591948/2638288/2684629`).
+
+**Result: 1 of 12 presents exact**, and not close enough to call done: the tops are 1-3 rows
+below the emulator's (`ytop[0]` 93 vs 92, 119 vs 91, 107 vs 90), so 21,753 to 33,643 bytes of
+each 64,000-byte frame differ from the top of the terrain down.  With `off` and the endpoints
+matching, the remaining difference is inside `0x402bc9` - the height/shade bilinear or the run's
+start row - and is not diagnosed yet.
+
+### Commands
+
+    ~/venv/bin/python3 re/o7probe2.py /tmp/ad2/o7probe2 15 12     # ~2 min
+    cd web && PROBE=/tmp/ad2/o7probe node tools/test-order7.mjs   # 6 archive + 1 terrain ok,
+                                                                  # then 14/15 and 1/12 -> FAILED
+
+`re/o7probe2.py` seeds the phase-A scratch with `(i*73 + 5) & 0xff` over
+`[dest - 0x2940, dest + 0xfa00)` because `0x41a0e0` only writes part of it per present; the
+frames are therefore a function of that defined start state, not of the previous order's
+leftovers.  Phase A/B also start from the load state's `ax78/ax7c` (110/120) and the load-time
+band tables, not from what a real order 7 inherits from order 6.

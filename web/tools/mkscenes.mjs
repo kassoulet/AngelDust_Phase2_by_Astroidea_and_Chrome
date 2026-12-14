@@ -63,6 +63,18 @@ put('order6/glowB.bin', Buffer.from(o6[22]));
 // order 7's sprite blit 0x425f4e copies the 32x32 sheet at 0x425b39 (up to 0x425f39, where
 // the routine's other entry starts), which is program data
 put('order7/sprite.bin', Buffer.from(dgroup(0x425b39, 0x400)));
+// order 7's two sprite scripts (0x6842e0 = archive call 23, entry 22, 28,012 bytes; 0x6e9a10
+// = call 24, entry 23, 14,458), the two pages its loop adds whole (0x69b210 = call 25, entry
+// 24; 0x743328 = call 26, entry 25) and the two 9,600-byte plates phase B adds at frame +
+// 0xc800 (0x6ed4a8 = call 27, entry 26; 0x6f1fa8 = call 28, entry 27).  The same decode
+// sequence as the demo's own 38 loader calls (the ring is shared), so the bytes are the ones
+// the loader leaves in memory; re/o7probe2.py dumps those addresses and the test compares.
+put('order7/scriptA.bin', Buffer.from(o6[23]));
+put('order7/scriptB.bin', Buffer.from(o6[24]));
+put('order7/addA.bin', Buffer.from(o6[25]));
+put('order7/addB.bin', Buffer.from(o6[26]));
+put('order7/plateA.bin', Buffer.from(o6[27]));
+put('order7/plateB.bin', Buffer.from(o6[28]));
 
 // ---- per-present scene tables
 const scenes = {};

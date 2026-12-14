@@ -15,7 +15,7 @@
 import fs from 'fs';
 import {
   lensTable, lensWarp, subtractFade, spriteBlit, spriteStart, spriteScript,
-  LENS_LEN, FRAME_LEN,
+  Order7Scene, LENS_LEN, FRAME_LEN,
 } from '../js/scenes/order07.js';
 
 const DATA = new URL('../data/', import.meta.url).pathname;
@@ -135,6 +135,83 @@ for (const c of meta.walk) {
 }
 check(`sprite walkers 0x425a45 / 0x425ab6, ${meta.walk.length} runs`,
   walkOk === meta.walk.length, `${walkOk}/${meta.walk.length} exact`);
+
+// ---- the archive blocks the order's loop reads (re/o7probe2.py dumps those addresses)
+const P2 = process.env.PROBE2 || '/tmp/ad2/o7probe2';
+const p2 = (name) => read(`${P2}/${name}`);
+if (fs.existsSync(P2 + '/meta.json')) {
+  const shipped = [
+    ['order7/scriptA.bin', 'scriptA.bin', 'archive call 23 (entry 22) at 0x6842e0'],
+    ['order7/scriptB.bin', 'scriptB.bin', 'archive call 24 (entry 23) at 0x6e9a10'],
+    ['order7/addA.bin', 'addA.bin', 'archive call 25 (entry 24) at 0x69b210'],
+    ['order7/addB.bin', 'addB.bin', 'archive call 26 (entry 25) at 0x743328'],
+    ['order7/plateA.bin', 'plateA.bin', 'archive call 27 (entry 26) at 0x6ed4a8'],
+    ['order7/plateB.bin', 'plateB.bin', 'archive call 28 (entry 27) at 0x6f1fa8'],
+  ];
+  for (const [rel, dump, what] of shipped) {
+    const a = read(DATA + rel);
+    const [n, first] = diff(a, p2(dump));
+    check(`${rel} is ${what}, ${a.length} bytes`, n === 0 && a.length === p2(dump).length,
+      `${n} bytes differ, first ${first}`);
+  }
+  const terrain = fs.existsSync(DATA + 'order7/terrain.bin') ? read(DATA + 'order7/terrain.bin') : null;
+  check('order7/terrain.bin is the height and shade maps (re/mkorder7data.py)',
+    terrain !== null && terrain.length === 0x20000);
+
+  const meta2 = JSON.parse(fs.readFileSync(P2 + '/meta.json', 'utf8'));
+  const f32b = (u) => new Float32Array(new Uint32Array([u >>> 0]).buffer)[0];
+  const pad = (n) => String(n).padStart(2, '0');
+  // 0x5866b8 is 4,000 16-bit words; leftBand (0x42512e) reads it as words
+  const bandMapRaw = p2('band_map.bin');
+  const bandMap = new Int16Array(bandMapRaw.buffer, bandMapRaw.byteOffset, bandMapRaw.length >> 1);
+  const scene = new Order7Scene({
+    tex6: read(DATA + 'order1/tex.bin'),
+    texmap: read(DATA + 'order1/texmap.bin'),
+    page7: read(DATA + 'order1/page7.bin'),
+    bandTex: read(DATA + 'order3/source.bin'),
+    bandMap,
+    bandSine: p2('band_sine.bin'),
+    scriptA: read(DATA + 'order7/scriptA.bin'),
+    scriptB: read(DATA + 'order7/scriptB.bin'),
+    addA: read(DATA + 'order7/addA.bin'),
+    addB: read(DATA + 'order7/addB.bin'),
+    plateA: read(DATA + 'order7/plateA.bin'),
+    plateB: read(DATA + 'order7/plateB.bin'),
+    zoomPage: read(DATA + 'order5/source.bin'),
+    sheet: read(DATA + 'order7/sprite.bin'),
+    terrainField: terrain.subarray(0x10000),
+    terrainShade: terrain.subarray(0, 0x10000),
+  });
+
+  // ---- phase A
+  const aCases = meta2.filter((m) => m.phase === 'A');
+  let aOk = 0;
+  for (const m of aCases) {
+    const got = scene.renderA(m.row, m.pages, f32b(m.t));
+    const [n, first] = diff(got, p2(`a${pad(m.n)}/frame.bin`));
+    if (n === 0) aOk++;
+    else console.log(`  phase A present ${m.n} (row ${m.row}, pages ${m.pages}, glow ${m.glow}):`
+      + ` ${n} bytes differ, first ${first} (y ${Math.floor(first / 320)}, x ${first % 320})`);
+  }
+  check(`phase A loop 0x406d23, ${aCases.length} presents`, aOk === aCases.length,
+    `${aOk}/${aCases.length} exact`);
+
+  // ---- phase B (its setup runs in the probe as phase A's fall-through)
+  const bCases = meta2.filter((m) => m.phase === 'B');
+  if (bCases.length) scene.setupB(bCases[0].cur);
+  let bOk = 0;
+  for (const m of bCases) {
+    const got = scene.renderB(m.row, m.pages, f32b(m.t));
+    const [n, first] = diff(got, p2(`b${pad(m.n)}/frame.bin`));
+    if (n === 0) bOk++;
+    else console.log(`  phase B present ${m.n} (row ${m.row}, pages ${m.pages}, glow ${m.glow}):`
+      + ` ${n} bytes differ, first ${first} (y ${Math.floor(first / 320)}, x ${first % 320})`);
+  }
+  check(`phase B loop 0x4072c6, ${bCases.length} presents`, bOk === bCases.length,
+    `${bOk}/${bCases.length} exact`);
+} else {
+  console.log(`skip the phase A/B frames: no ${P2}/meta.json (run re/o7probe2.py)`);
+}
 
 console.log(ok ? 'all order-7 checks passed' : 'order-7 checks FAILED');
 process.exit(ok ? 0 : 1);

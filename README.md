@@ -324,10 +324,31 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   `0x418759` (4/4 levels; 300 clamps to 255), and the sprite machinery: the 32x32 additive
   blit `0x425f4e` (9 direct positions covering every clip branch) and the two script walkers
   `0x425a45`/`0x425ab6` (2 synthetic runs, frames and pointers). `web/data/order7/sprite.bin`
-  is the 1,024-byte sheet at `0x425b39` (program data, copied by `mkscenes.mjs`). **Not
-  ported:** the order's loop and gates, the two `0x41873d` add sources it reads (`0x69b210`,
-  `0x743328`), the archive data of its two sprite scripts, and the order's other two phases -
-  so no frame of order 7 is claimed yet.
+  is the 1,024-byte sheet at `0x425b39` (program data, copied by `mkscenes.mjs`).
+- **Order 7's data and phases A/B** (session 24). The six archive entries the order reads are
+  shipped and each is byte-identical to the demo's own decoder output (`web/tools/test-order7.mjs`
+  checks them against `re/o7probe2.py`'s dumps): `order7/scriptA.bin` (call 23, entry 22,
+  28,012 B at `0x6842e0`), `scriptB.bin` (call 24, `0x6e9a10`, 14,458 B), `addA.bin` (call 25,
+  entry 24, 64,000 B at `0x69b210`), `addB.bin` (call 26, `0x743328`, 64,000 B), `plateA.bin`
+  (call 27, entry 26, 9,600 B at `0x6ed4a8`), `plateB.bin` (call 28, `0x6f1fa8`, 9,600 B); plus
+  `order7/terrain.bin`, the shade and height maps at `0x47c338`/`0x48c338` (`re/mkorder7data.py`).
+  Two things about them are worth stating: `[0x87c11e]` is 1 in the demo (only `0x40489a`/
+  `0x4048af` write it, gated on `[0x415f80]`, which is stored as 0), so the live sprite branch
+  is the ring at `0x407d10` and the two *script* files are shipped but never exercised; and the
+  phase-A/B dumps start from the load state (scratch seeded with `(i*73+5)&0xff`, `ax78/ax7c` =
+  110/120, the load-time band tables), not from what a real order 7 inherits from order 6.
+  Phase A (`renderA`, loop `0x406d23`, present `0x40727a`) is **14 of 15 presents byte for
+  byte**; present 8 (row `0x21`, pages 1, glow 25, t 123.4) differs in **560 bytes**, first at
+  (y 11, x 76) - inside the rotozoom band, whose first-row registers match the emulator's.
+  Phase B (`renderB`, loop `0x4072c6`, present `0x40751c`) is ported - the terrain's
+  `0x402fca`/`0x402dd4` walk and its `0x402bc9` column runs, the zoom blit, the plate, the two
+  fades - and reproduces the demo's `off` (26) and the argument registers of `0x402bc9`, but is
+  **1 of 12 presents exact**: the terrain's tops are 1-3 rows below the emulator's, so 21,753 to
+  33,643 of each frame's 64,000 bytes differ from the top of the terrain down. The measured
+  cause of the `off` agreement is a bug in the original that the port has to keep: `0x402dd4`
+  keeps its first argument in `edi`, and `0x402f62`'s page copy goes through `0x418718`'s `rep
+  movs`, which leaves `edi = 0x4abd38`, so the terrain is drawn around that leftover address
+  rather than around `ec`. Phase C (`0x407fdc`) is not ported.
 
 - **The 16 ms timer** (`0x401150`) adds `[0x8764ac]` to `[0x8764b0]` as a float32: 0.05 per
   tick in order 3, 0.01 in order 4, 0.02 in order 6. The harness did not run it until session
@@ -376,10 +397,11 @@ Read from the disassembly and, where stated, measured in the harness.
 
 ## Next steps
 
-1. Order 7's first phase: dump its presents from the demo's own timeline (`re/o7run.py`
-   currently hooks only the third phase's present at `0x407fdc`), ship the two archive pages
-   the adds read and the two sprite scripts, then assemble the loop and check whole frames.
-2. Order 7's second and third phases; then the orders after it.
+1. Order 7's remaining frame differences: phase A's present 8 (560 bytes in the rotozoom
+   band's rows 0..26, first row matching) and phase B's terrain tops (1-3 rows low even though
+   `off` and the ring endpoints match - the suspect is `0x402bc9`'s height/shade bilinear or
+   its run start row).
+2. Order 7's third phase (`0x407fdc`) and its setup, then the orders after it.
 3. The usual loose ends: order 4's and 5's dumps predate the 16 ms timer fix (their tables keep
    a frozen `t`), music playback through libopenmpt, the write-ups.
 
