@@ -223,6 +223,97 @@ def on_off(uc, addr, size, ud):
 
 E.mu.hook_add(UC_HOOK_CODE, on_off, begin=0x402eaf, end=0x402eaf)
 
+# YRAW=1: every column of every ring, as 0x402bc9 computes it, so the port's terrainColumn can
+# be diffed column by column (7 int32: col, y, top, h, off, scale, q).  Hooked at 0x402d11,
+# just after `sar eax,0xb` and the yTop load, so eax+0x64 is the y and ebx the old top.
+YRAW = os.environ.get('YRAW')
+YBUF = []
+
+
+def on_y(uc, addr, size, ud):
+    ebp = E.R(UC_X86_REG_EBP)
+
+    def i32(a):
+        return int.from_bytes(bytes(uc.mem_read(a, 4)), 'little', signed=True)
+
+    def sv(x):
+        return x - 0x100000000 if x >= 0x80000000 else x
+
+    eax = sv(E.R(UC_X86_REG_EAX))
+    YBUF.append(struct.pack('<7i', i32(ebp - 4), eax + 0x64, sv(E.R(UC_X86_REG_EBX)),
+                            i32(ebp - 0x3c), i32(ebp + 0x10), i32(ebp + 0x14), i32(ebp - 0x44)))
+
+
+if YRAW:
+    E.mu.hook_add(UC_HOOK_CODE, on_y, begin=0x402d11, end=0x402d11)
+
+# ARAW=<present index>: dump phase A's frame after the clear (0x407011, just after 0x41872a) and
+# after the lens warp (0x40702c, just after 0x42595c), so a failing present can be split into
+# the rotozoom, the slide copy and the lens.
+ARAW = os.environ.get('ARAW')
+CUR_A = [None]
+
+
+BBUF = []
+
+
+def on_band(uc, addr, size, ud):
+    # 0x41a3af: the column loop's head, so edi/ecx/ebx/ebp/esi are the state the write uses;
+    # the row's Dv and the running d0 are globals.
+    if CUR_A[0] is None or len(BBUF) >= 400:
+        return
+    ebp = E.R(UC_X86_REG_EBP)
+
+    def i32(a):
+        return int.from_bytes(bytes(uc.mem_read(a, 4)), 'little', signed=True)
+
+    def sv(x):
+        return x - 0x100000000 if x >= 0x80000000 else x
+
+    BBUF.append(struct.pack('<7i', sv(E.R(UC_X86_REG_EDI)), sv(E.R(UC_X86_REG_ECX)),
+                            sv(E.R(UC_X86_REG_EBX)), sv(E.R(UC_X86_REG_EBP)),
+                            sv(E.R(UC_X86_REG_ESI)), i32(0x41a0d0), i32(0x41a094)))
+
+
+def on_astage(uc, addr, size, ud):
+    if CUR_A[0] is None:
+        return
+    name = {0x407011: 'postclear.bin', 0x40702c: 'postlens.bin'}.get(addr)
+    path = os.path.join(out, CUR_A[0], name)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    open(path, 'wb').write(bytes(uc.mem_read(E.rd(0x8764f0), FRAME)))
+    if addr == 0x40702c:
+        open(os.path.join(out, CUR_A[0], 'band.bin'), 'wb').write(b''.join(BBUF))
+        print('  band trace: %d columns' % len(BBUF), flush=True)
+
+
+# 0x41a0e0 has run (0x407024 -> 0x407027) and the lens table 0x4046eb built is at 0x842428
+def on_arot(uc, addr, size, ud):
+    if CUR_A[0] is None:
+        return
+    d = os.path.join(out, CUR_A[0])
+    os.makedirs(d, exist_ok=True)
+    open(os.path.join(d, 'scratch.bin'), 'wb').write(
+        bytes(uc.mem_read(E.rd(0x8764f4) + 0x1f400, FRAME)))
+    open(os.path.join(d, 'lens.bin'), 'wb').write(bytes(uc.mem_read(0x842428, 4 * 320)))
+
+
+if ARAW is not None:
+    E.mu.hook_add(UC_HOOK_CODE, on_astage, begin=0x407011, end=0x407011)
+    E.mu.hook_add(UC_HOOK_CODE, on_astage, begin=0x40702c, end=0x40702c)
+    E.mu.hook_add(UC_HOOK_CODE, on_arot, begin=0x407027, end=0x407027)
+    E.mu.hook_add(UC_HOOK_CODE, on_band, begin=0x41a3af, end=0x41a3af)
+
+
+def dump_yraw(name):
+    if not YRAW:
+        return
+    path = os.path.join(out, name)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    open(path, 'wb').write(b''.join(YBUF))
+    print('  %s: %d ring columns' % (path, len(YBUF)), flush=True)
+    del YBUF[:]
+
 
 def record(phase, n, row, pages):
     return {
@@ -246,6 +337,7 @@ def record(phase, n, row, pages):
 for i, (row, delta, t) in enumerate(seq_a):
     last = (i == len(seq_a) - 1)
     pages = cur0 + (2 if last else delta)
+    CUR_A[0] = 'a%02d' % i if (ARAW is None or int(ARAW) == i) else None
     E.ROW[0] = row
     E.ORDER[0] = pages
     E.wr(0x8764b0, f32bits(t))
@@ -286,6 +378,8 @@ else:
     dump('b00/frame.bin', (E.rd(0x8764f0) + FRAME), FRAME)
     dump('b00/terrain.bin', 0x49c338, FRAME)
     dump('b00/ytop.bin', 0x4abd38, 4 * 320)
+    dump('b00/tail.bin', 0x4abd38, 0x2400)
+    dump_yraw('b00/yraw.bin')
     m['off'] = LAST_OFF[0]
     print('B 0: row %#x pages %d glow %d t %.2f' % (seq_b[0][0], curb, m['glow'], seq_b[0][2]),
           flush=True)
@@ -305,6 +399,8 @@ for i, (row, delta, t) in enumerate(seq_b[1:], start=1):
     dump('b%02d/frame.bin' % i, (E.rd(0x8764f0) + FRAME), FRAME)
     dump('b%02d/terrain.bin' % i, 0x49c338, FRAME)
     dump('b%02d/ytop.bin' % i, 0x4abd38, 4 * 320)
+    dump('b%02d/tail.bin' % i, 0x4abd38, 0x2400)
+    dump_yraw('b%02d/yraw.bin' % i)
     meta[-1]['off'] = LAST_OFF[0]
     print('B %d: row %#x pages %d glow %d t %.2f ec %d f0 %d'
           % (i, row, pages, m['glow'], t, m['ec'], m['f0']), flush=True)

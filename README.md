@@ -212,7 +212,12 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   all 45 captures at 2150, 2160, ... 2590.  The two misses are the first two presents: the
   port starts from a zeroed scratch allocation, while the original enters order 1 with order
   0's leftovers still in that 240,000-byte block, so bytes the copy and the band do not write
-  differ for two frames.  From present 2107 on, 486/486 are exact.  The band itself was also
+  differ for two frames.  From present 2107 on, 486/486 are exact.  **Caveat (session 25):**
+  the rotozoom band's column loop was given the carry that `0x41a39a`'s pointer add leaves
+  (see order 7 below), which changes the band's first 33 rows on every call; the 486/488
+  above was measured before that fix and has not been re-run (these dumps are not in the repo,
+  and regenerating them costs 2,100 presents of emulator time - next steps, item 2).  Order 7,
+  which drives the same band, is exact with the fix.  The band itself was also
   checked row by row: `re/rowprobe3.py` records 30,400 registers (all 95 drawn rows x 320
   columns) and the port reproduces every one, and `re/rowdump.py`'s after-row frames are 0
   bytes different from the port's.
@@ -337,15 +342,35 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   is the ring at `0x407d10` and the two *script* files are shipped but never exercised; and the
   phase-A/B dumps start from the load state (scratch seeded with `(i*73+5)&0xff`, `ax78/ax7c` =
   110/120, the load-time band tables), not from what a real order 7 inherits from order 6.
-  Phase A (`renderA`, loop `0x406d23`, present `0x40727a`) is **14 of 15 presents byte for
-  byte**; present 8 (row `0x21`, pages 1, glow 25, t 123.4) differs in **560 bytes**, first at
-  (y 11, x 76) - inside the rotozoom band, whose first-row registers match the emulator's.
-  Phase B (`renderB`, loop `0x4072c6`, present `0x40751c`) is ported - the terrain's
+  Phase A (`renderA`, loop `0x406d23`, present `0x40727a`) is **15 of 15 presents byte for
+  byte** and phase B (`renderB`, loop `0x4072c6`, present `0x40751c`, the terrain's
   `0x402fca`/`0x402dd4` walk and its `0x402bc9` column runs, the zoom blit, the plate, the two
-  fades - and reproduces the demo's `off` (26) and the argument registers of `0x402bc9`, but is
-  **1 of 12 presents exact**: the terrain's tops are 1-3 rows below the emulator's, so 20,724 to
-  22,732 of each frame's 64,000 bytes differ from the top of the terrain down. The rings are a
-  fixed diamond, not a rotating one: the angle at `0x402eba` is `[ebp+0x18] +- 0x415fb4` and
+  fades) is **12 of 12**, both finished in session 25 by three measured bugs, none of them in
+  the code the port already had:
+
+  1. `0x402bc9`'s span loop walks the *bound* down (`dec ebx`, `0x402d8b`) while `edi` stays at
+     the column's y; the port incremented a row counter as well, so every run painted half its
+     rows and the terrain tops came out 1-3 rows low (20,724..22,732 of 64,000 bytes per
+     present).
+  2. The warp `0x41b4a0` reads `src[tab[v]]` with no bounds check, and the table's largest
+     entry is 68,824 - 4,824 bytes past the 64,000-byte terrain frame, i.e. into the `yTop`
+     array, which the demo has at exactly frame + `0xfa00` (`0x4abd38`). The port's buffer
+     ended at the frame, so the pixels whose displacement overran read 0 instead of the
+     demo's yTop byte (one pixel in each of two presents). `yTop` is now a view into the same
+     buffer, and the 3,544 bytes past it are zero in the demo (`re/o7probe2.py` dumps them as
+     `b*/tail.bin`: 7,936 of 7,936 zero on every present).
+  3. The rotozoom band's column loop opens with `adc ecx,ebp`, and its carry is the one left
+     by `0x41a39a`'s `add edi,[0x41a0dc]`: there `edi = 0x10900 - d0`, negative for the band's
+     first 33 rows, so adding the scratch pointer overflows 32 bits and the first `adc` adds
+     one. The band trace at `0x41a3af` (400 columns of phase A's present 8) shows the demo's
+     `ecx` one above a carry-free chain from column 1 on; with the carry the scratch and the
+     frame match. That is order 1's band code too, so order 1's band rows move with this fix;
+     its dumps are not in the repo (`re/o1probe.py` needs 2,100 presents of emulator time) and
+     it is not re-measured here.
+
+  A note from session 24 was an arithmetic slip in the write-up, not a difference:
+  `cos(0.7853981852531433) * 1,114,112 = 787,796.13`, so trunc gives the demo's 787,796.
+  The rings are a fixed diamond, not a rotating one: the angle at `0x402eba` is `[ebp+0x18] +- 0x415fb4` and
   `[ebp+0x18]` is a constant 0 (measured on three presents, it never follows `t`), so the
   terrain slides with `f0` and does not turn - the port had `t +- pi/4` there, and correcting it
   cut each present's differing bytes by about a third. The measured
@@ -401,11 +426,10 @@ Read from the disassembly and, where stated, measured in the harness.
 
 ## Next steps
 
-1. Order 7's remaining frame differences: phase A's present 8 (560 bytes in the rotozoom
-   band's rows 0..26, first row matching) and phase B's terrain tops (1-3 rows low even though
-   `off` and the ring endpoints match - the suspect is `0x402bc9`'s height/shade bilinear or
-   its run start row).
-2. Order 7's third phase (`0x407fdc`) and its setup, then the orders after it.
+1. Order 7's third phase (`0x407fdc`) and its setup, then the orders after it.
+2. Re-check order 1 now that its band shares session 25's carry fix
+   (`python3 re/o1probe.py /tmp/ad2/o1probe 2151 2160`, then
+   `PROBE=/tmp/ad2/o1probe node web/tools/test-scene1.mjs`).
 3. The usual loose ends: order 4's and 5's dumps predate the 16 ms timer fix (their tables keep
    a frozen `t`), music playback through libopenmpt, the write-ups.
 

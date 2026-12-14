@@ -2051,3 +2051,58 @@ hand-written stack model of the routine gets right. The next probe should read t
 (`FP0..FP7` at `0x402ed9` and `0x402f19`) instead of guessing, and the port should then use the
 measured operands. `0x402d14` (col, y, h) and `0x402d4e` (the run's shade `idiv`) are
 otherwise the only unprinted points of the column loop.
+
+## Session 25 (2026-12-14)
+
+Goal: finish order 7's first two phases. Both are now **byte-exact**: phase A 15 of 15 presents,
+phase B 12 of 12 (`PROBE=/tmp/ad2/o7probe node web/tools/test-order7.mjs` after
+`YRAW=1 ARAW=8 python3 re/o7probe2.py /tmp/ad2/o7probe2 15 12`, ~2 min). Three bugs, none of them
+in code the port already had:
+
+**1. Session 24's "the demo's product is 95 higher" was my arithmetic, not the demo.** The ring
+endpoint was right all along: `cos(0.7853981852531433) * 1,114,112 = 787,796.13`, trunc 787,796,
+which is exactly the argument the probe saw (`eax = ebx = 5,685,900 = edi + 787,796`). The
+787,700.6 in the session-24 entry came from mis-multiplying 0.7071068 * 1,114,112 by hand; no
+FPU stack model was ever needed (`0x402ed9`/`0x402f19` are plain `st,st(2)`/`st,st(4)` products
+of the ring's own operands, and the disassembly's `faddp st(3),st` / `fmulp st(2),st` /
+`faddp st(1),st` sequence leaves nothing behind).
+
+**2. The terrain's span loop (`0x402bc9`, 0x402d7f..0x402d9a) never increments its row index.**
+`edi` is the column's y (clamped to 0 at 0x402d9c) and `ebx` walks *down* from the previous
+`yTop[col]`, so the loop runs `top - y` times and stores `yTop[col] = y`. The port had
+`e2++` next to `bot--`, so every run painted half its rows and the tops came out 1-3 rows low
+(20,724..22,732 bytes per present). Fix -> 10 of 12 exact.
+
+**3. The polar warp reads 4,824 bytes past the terrain frame, into `yTop`.** `0x41b4a0` is
+`mov al,[esi+eax]` with `eax = dword[0x5466b8 + 4*((ah + rows[ah])<<8 | al)]`, no bound check,
+and the table's largest entry is 68,824 (`row = 100 + trunc(cos(b)/2.22)` -> 214,
+`col = 160 + trunc(sin(b)/1.38)` -> 344), i.e. past the 64,000-byte frame. The demo's `yTop`
+array is at exactly frame + 0xfa00 (`0x4abd38`, so `0x4ac238` marks its end): the reads land in
+yTop and then in the 3,544 bytes after it. Measured with the new `b*/tail.bin` dump
+(0x4abd38..0x4ae138): the first 0x500 bytes are the yTop array and the remaining 7,936 bytes are
+**all zero on every present**, so the port only has to put yTop where the demo has it
+(`web/js/scenes/order07.js`: `YTOP_OFF = TERRAIN_FRAME + FRAME_LEN`, `yTop` an Int32Array view
+into `mem`, buffer `TERRAIN_FRAME + 0x11000`). One pixel each in B2 and B3 were the only visible
+effect. Fix -> 12 of 12.
+
+**4. The rotozoom band's column loop starts with a carry.** Phase A's present 8 (560 bytes in the
+band's rows 0..26) survived the rotozoom check: the scratch after `0x41a0e0` differed from the
+port's, while `c0`/`c2` (716/571), `ax78`/`ax7c` (38/156 after the call), `row0`/`row1`
+(230/275) and the whole lens table (320/320) matched. The trace put at `0x41a3af` (the column
+loop head; 400 columns, `re/o7probe2.py` `ARAW=8`) shows the demo's `ecx` is **one higher than a
+carry-free chain from column 1 on**, and the carry comes from `0x41a39a`'s
+`add edi,[0x41a0dc]`: `edi = 0x10900 - d0` there, i.e. `0xffffd6c0` for the first row, so adding
+the scratch pointer overflows 32 bits and the first `adc ecx,ebp` adds one. That holds for the
+band's first 33 rows (`d0 <= 0x10900`); from row 33 on `0x10900 - d0` is non-negative and the
+carry is 0. Fix in `Rotozoom.band` (`web/js/scenes/order01.js`): `cf = (0x10900 - d0) < 0 ? 1 :
+0` instead of 0. Fix -> 15 of 15. **Order 1 shares this code**; its band rows move with it, but
+its dumps are not in the repo (`o1probe.py` re-runs 2,100 presents) so it is not re-measured
+here - listed under next steps in the README.
+
+Probe additions (all env-gated, no effect on the dumped frames unless asked for): `YRAW=1` writes
+`b*/yraw.bin`, seven int32 per column of every ring (`col, y, top, h, off, scale, q`) hooked at
+`0x402d11`, which is what pinned bug 2 (2,920 ring columns of B0 matched after the fix);
+`ARAW=<present>` writes `a*/postclear.bin`, `postlens.bin`, `scratch.bin`, `lens.bin` and
+`band.bin` (the `0x41a3af` trace) for one phase-A present; `b*/tail.bin` (the yTop overrun) is
+dumped with every phase-B present. Scratch diagnostics (`tools/diag-a.mjs`, `diag-a8.mjs`,
+`diag-b.mjs`) were deleted after use.

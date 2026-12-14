@@ -245,6 +245,12 @@ export const B_PLATE_OFF = 0x1c200;          // frame + 0xc800 = row 160 of phas
 export const B_PLATE_LEN = 0x2580;
 export const B_SCALE = 0x6400;               // 0x402eb7's dividend
 export const TERRAIN_FIELD = 0x10000;        // 0x48c338 in the combined buffer
+export const TERRAIN_FRAME = 0x20000;        // 0x49c338
+// 0x41b4a0 reads src[tab[v]] unchecked and the table's largest entry is 68,824 (0x10cd8):
+// 4,824 bytes past the frame, i.e. over the yTop array at 0x4abd38 (+0xfa00) and 3,544 bytes
+// past it.  The buffer has to cover that for the port to read what the demo reads.
+export const YTOP_OFF = TERRAIN_FRAME + FRAME_LEN;
+export const WARP_OVERRUN = 0x11000;
 export const TERRAIN_SHADE = 0;              // 0x47c338
 
 export class Order7Scene {
@@ -268,10 +274,14 @@ export class Order7Scene {
     this.page7 = page7;                      // 0x68b810, archive entry 7
     this.sheet = sheet;                      // 0x425b39, the 32x32 sprite sheet
     // 0x47c338 (shade) | 0x48c338 (field) | 0x49c338 (the terrain frame the warp reads)
-    this.mem = new Uint8Array(0x20000 + FRAME_LEN);
+    // 0x4abd38 (yTop) follows the frame at exactly +0xfa00, and the warp's displacement table
+    // reaches 68,824 (0x10cd8) - 4,824 bytes past the frame - so 0x41b4a0 reads *into* the yTop
+    // array (and past it) with no bounds check.  The original's frames depend on those bytes,
+    // so yTop is a view into the same buffer here, exactly where the demo has it.
+    this.mem = new Uint8Array(TERRAIN_FRAME + WARP_OVERRUN);
     this.mem.set(terrainShade, TERRAIN_SHADE);
     this.mem.set(terrainField, TERRAIN_FIELD);
-    this.yTop = new Int32Array(FRAME_W);
+    this.yTop = new Int32Array(this.mem.buffer, YTOP_OFF, FRAME_W);
     this.shadeTop = new Int32Array(FRAME_W);
     // 0x41a0e0 only fills part of [0x8764f4] + 0x1f400 per present (the 0x1f400 - off byte
     // slide copy plus the band's rows -33..34); the rows under that keep whatever the buffer
@@ -388,8 +398,8 @@ export class Order7Scene {
     this.glow = g;
     const same = pages === this.cur;
     // 0x418706(0x49c338, 0xfa00, (0x40 - row) * 4 in all four bytes) - the sky
-    this.mem.fill(((0x40 - row) * 4) & 0xff, TERRAIN_FIELD + 0x10000,
-      TERRAIN_FIELD + 0x10000 + FRAME_LEN);
+    this.mem.fill(((0x40 - row) * 4) & 0xff, TERRAIN_FRAME,
+      TERRAIN_FRAME + FRAME_LEN);
     // 0x402fca(t)
     const fc9 = Math.fround(16384.0) * 9;           // [0x8650fc] * 0x415458 (9.0f)
     this.ec = Math.trunc(this.ec + fc9);
@@ -401,7 +411,7 @@ export class Order7Scene {
     // 0x4027e6: the flat row table from the scroll [0x86510c] = trunc((cos(t/4)/5 + sin(t/10))*60)
     const scroll = Math.fround(ang * 60);
     const rows = rowTable(scroll);
-    warp(this.mem, TERRAIN_FIELD + 0x10000, this.map, this.tab, rows, this.frameB);
+    warp(this.mem, TERRAIN_FRAME, this.map, this.tab, rows, this.frameB);
     // 0x419a75(x, 100, 0x7f2a28, frame + 0xfa00, (0x1f4 - glow*6) << 16)
     const zoom = (((0x1f4 - g * 6) | 0) << 16) | 0;
     const x = Math.trunc((Math.cos(tf * 0.25) / 5 + Math.sin(tf / 10)) * 100 + 160);
@@ -423,7 +433,7 @@ export class Order7Scene {
 // [0x87c11a] == 1, then 120 bowed segments of the height field, each drawn by 0x402bc9.
 export function terrainDraw(sc, ec, f0, t) {
   const mem = sc.mem;
-  const terr = TERRAIN_FIELD + 0x10000;
+  const terr = TERRAIN_FRAME;
   if (sc.c11a === 1) mem.set(sc.page7, terr);
   sc.yTop.fill(0xc8);
   sc.shadeTop.fill(-1);
@@ -473,7 +483,7 @@ export function terrainColumn(sc, x2, y2, x1, y1, off, scale) {
   const mem = sc.mem;
   const fld = (i) => mem[TERRAIN_FIELD + i] | 0;
   const shd = (i) => mem[TERRAIN_SHADE + i] | 0;
-  const terr = TERRAIN_FIELD + 0x10000;
+  const terr = TERRAIN_FRAME;
   // 0x402bd1: stepP = (ebx - eax)/320 = (y1 - y2)/320; 0x402be1: stepQ = (ecx - edx)/320
   const stepX = Math.trunc((y1 - y2) / FRAME_W);      // stepP, added to b0 (the f0 side)
   const stepY = Math.trunc((x1 - x2) / FRAME_W);      // stepQ, added to a0 (the ec side)
@@ -514,14 +524,15 @@ export function terrainColumn(sc, x2, y2, x1, y1, off, scale) {
         acc += bot * step;
         bot = 0xc7;
       }
-      let e2 = y < 0 ? 0 : y;
+      // 0x402d7f..0x402d9a: `edi` is the y (clamped at 0) and only `ebx` walks up the span -
+      // the row counter is the loop bound, not a second index.
+      const e2 = y < 0 ? 0 : y;
       for (;;) {
         if (e2 >= bot) break;
         mem[esi] = (acc >> 18) & 0xff;
         bot--;
         acc += step;
         esi -= FRAME_W;
-        e2++;
       }
       sc.yTop[col] = e2;
     }

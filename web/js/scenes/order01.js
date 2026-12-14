@@ -146,7 +146,13 @@ export class Rotozoom {
         const f16 = u32(mul(step, F) >> 16n);             // low32 of step*F >> 16
         const ebp = ((Math.imul(step, F) & 0xffff0000) | ((g16 >>> 16) & 0xffff)) | 0;
         const esi = (((g16 & 0xffff) << 16) | (f16 >>> 16)) | 0;
-        let cf = 0;
+        // 0x41a393..0x41a39a: `edi = 0x10900 - d0; add edi,[0x41a0dc]`.  That add's carry is
+        // still set when the column loop's first `adc ecx,ebp` runs (the two movs in between
+        // leave the flags alone), and for the band's first 33 rows 0x10900 - d0 is negative, so
+        // edi is a huge unsigned value and adding the scratch pointer carries: the demo's scan
+        // accumulator is one higher from the first column on.  Measured on order 7's phase A
+        // present 8 (the band trace at 0x41a3af in re/o7probe2.py).
+        let cf = (0x10900 - d0) < 0 ? 1 : 0;
         let edi = 0x10900 - d0 + dest;
         for (let c = 0; c < 320; c++) {
           let t1 = (ecx >>> 0) + (ebp >>> 0) + cf;
