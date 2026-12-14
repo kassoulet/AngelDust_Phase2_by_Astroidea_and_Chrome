@@ -191,7 +191,7 @@ if (fs.existsSync(mtPath) && fs.existsSync(P2 + '/morph/00.bin')) {
 }
 
 // ---- the whole chain, from the demo's own timeline (re/o5stages.py)
-const S = process.env.O5STAGES || '/tmp/ad2/o5stages3';
+const S = process.env.O5STAGES || '/tmp/ad2/o5stages';   // re/o5stages.py OUTDIR [NPRESENTS]
 if (fs.existsSync(S + '/meta.json')) {
   const meta5 = JSON.parse(fs.readFileSync(S + '/meta.json', 'utf8'));
   const names = meta5.filter((m) => fs.existsSync(`${S}/${m.k}/blit.bin`) && fs.existsSync(`${S}/${m.k}/frame.bin`));
@@ -200,10 +200,12 @@ if (fs.existsSync(S + '/meta.json')) {
     const plate = read(S + '/platesrc.bin');
     const tables = read(DATA + 'order5/mcube.bin');
     const blitSrc = read(DATA + 'order5/blit.bin');
-    const SU = process.env.O5SETUP || '/tmp/ad2/o5stages4';
+    const SU = process.env.O5SETUP || S;
     if (fs.existsSync(SU + '/setup_blitsrc.bin')) {
       const [n, first] = diff(blitSrc, read(SU + '/setup_blitsrc.bin'));
       check('order5/blit.bin is the dumped 0x7f2a28', n === 0, `${n} bytes differ, first ${first}`);
+    } else {
+      console.log(`skip order5/blit.bin vs the dump: no ${SU}/setup_blitsrc.bin`);
     }
     // the warp never writes dest[0] (left over from the present before) and its last row reads
     // map words past the 320x200 field.  Compare rows 0..198 from byte 1 and say so.
@@ -252,7 +254,11 @@ if (fs.existsSync(S + '/meta.json')) {
     }
     check(`whole chain from the six blits, ${names.length} presents (rows 0-198)`,
       chainOk === names.length, `${chainOk}/${names.length} exact`);
+  } else {
+    console.log(`skip whole chain: no present dumps under ${S} (run re/o5stages.py)`);
   }
+} else {
+  console.log(`skip whole chain: no ${S}/meta.json (run re/o5stages.py ${S} 4)`);
 }
 
 process.exit(ok ? 0 : 1);

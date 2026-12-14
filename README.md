@@ -287,12 +287,15 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   `web/tools/test-order5.mjs`: 96/96 arguments, 16/16 frames). Its four later stages - the
   `0x4252d0` warp, the `0x4040e8` metaball, the `0x42580d` shade and the `0x4257be` plate - are
   ported and exact on direct calls (the metaball: 411 meshes, 2,442 line calls, 9,768/9,768
-  arguments and 5/5 frames), and the whole chain composes on 4 presents from the demo's own
-  timeline: the clear and the six blits, then the warp, metaball, shade, plate and the presented
-  frame, equal on rows 0-198. The blits start from the full 65,536-byte archive entry 4
+  arguments and 5/5 frames), and the whole chain composes from the clear and the six blits on
+  **5 presents of the demo's own timeline** (`python3 re/o5stages.py /tmp/ad2/o5stages 4`,
+  `O5STAGES=/tmp/ad2/o5stages node web/tools/test-order5.mjs`): every stage buffer equals the
+  demo's dump - the six blits (all 64,000 bytes), the warp, the metaball, the shade, the plate
+  and the presented frame (rows 0-198; the warp leaves byte 0 alone and its last row reads past
+  the end of the map). The blits start from the full 65,536-byte archive entry 4
   (`data/order5/blit.bin`, written by `re/mkorder5data.py`), which is their source at 0x7f2a28 -
-  `0x419a75` samples past the 64,000 bytes the setup copies. A dump of that buffer
-  (`re/o5stages.py`, `/tmp/ad2/o5stages4`) confirms the shipped source: the 65,536 bytes equal it
+  `0x419a75` samples past the 64,000 bytes the setup copies. The probe's dump of that buffer
+  (`setup_blitsrc.bin` in the same run) confirms the shipped source: the 65,536 bytes equal it
   and archive entry 4, and their first 64,000 bytes are the zoom page. Order 5 is in the player and in the
   all-orders timeline (`scenes.order5`, 4 presents; the warp map and the plate are shipped too).
   The next order starts at its setup `0x4068f3` (`web/js/scenes/order06.js`: the setup
@@ -564,11 +567,11 @@ Read from the disassembly and, where stated, measured in the harness.
    order-7 sequence's exit.
 2. Orders 2-6's tests were re-run in session 26 after regenerating every probe dump and all
    pass: order 2 40/40 blur and 40/40 dither+zoom, order 3 700/700 on each of its stages, order
-   4 every check including its 40 timeline presents, order 5 all its direct stages, order 6 all
-   16 direct checks and 856/856 whole frames. The one check still missing is order 5's
-   whole-chain replay: `re/o5stages.py` needs the demo's own timeline past order 4 and was
-   still running (`python3 re/o5stages.py /tmp/ad2/o5stages 4`, then
-   `O5STAGES=/tmp/ad2/o5stages node web/tools/test-order5.mjs`).
+   4 every check including its 40 timeline presents, order 5 all its direct stages plus its
+   whole-chain replay (5 presents, every intermediate buffer exact), order 6 all 16 direct
+   checks and 856/856 whole frames. Every order 2-6 check now runs and passes:
+   `node web/tools/test-order5.mjs` finds the timeline dump at `/tmp/ad2/o5stages`
+   (`python3 re/o5stages.py /tmp/ad2/o5stages 4`).
 3. The usual loose ends: order 4's and 5's dumps predate the 16 ms timer fix (their tables keep
    a frozen `t`), music playback through libopenmpt, the write-ups.
 

@@ -2466,3 +2466,28 @@ The mapping is exact against the measured timeline, and that timeline is one con
 the demo's own order 7 under the virtual clock (as with every probe here), not what a real PC
 interleaves; the frames themselves are the ones `test-order7order.mjs` proves (307/307 sampled
 frames, 7,089 presents).
+
+## Session 31 (2026-12-14): order 5's whole-chain replay measured
+
+`test-order5.mjs` has had a whole-chain section since session 19, but session 26's re-run of
+every probe left it unrun: `re/o5stages.py` walks the demo's own timeline, so it only reaches
+order 5 after order 4 (about 20 minutes of harness time), and the dump it points at was missing
+after `/tmp` was cleared.  The probe run in `/tmp/ad2/o5stages` (npres 4, 9 order-5 presents
+recorded, `o5stages.log` "done, 9 order-5 presents") supplies what the test needs, and it now
+passes - the only changes were pointing the test's defaults at the path the README documents
+(`/tmp/ad2/o5stages`, with `O5SETUP` falling back to the same run):
+
+* `order5/blit.bin` (65,536 bytes) equals the probe's `setup_blitsrc.bin`, i.e. the copy of the
+  zoom page the setup makes at `0x7f2a28`;
+* **5 presents** replay from the clear and the six `0x419a75` blits through the whole chain -
+  `blit.bin` (all 64,000 bytes), then `warp.bin`, `morph.bin`, `shade.bin`, `plate.bin` and
+  `frame.bin` - each byte for byte on rows 0-198, 5/5;
+* the metaball's phases come from the previous present's `[0x865074]` / `[0x865080]` (0 and 20 on
+  the first, as `0x4040a6` starts them), and the plate scroll is the counter after its increment.
+
+Two caveats stay: the warp never writes `dest[0]` (it keeps the previous present's byte) and its
+last row reads map words past the 64,000-word field, where the demo reads its own heap, so those
+are excluded (rows 0-198, from byte 1).
+
+With this, every order 2-6 check in the README's list has been run against a fresh dump and
+passes.  There is no Chrome on this machine, so nothing here is a browser result.
