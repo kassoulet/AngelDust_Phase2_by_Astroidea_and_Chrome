@@ -2177,10 +2177,22 @@ measured on the five picture presents). The entry state is the load-time one (th
 
 ### Orders 2-6 re-dumped
 
-`re/o2probe.py` finished (5,698 presents, 40 dumped) and `PROBE=/tmp/ad2/o2probe node
-web/tools/test-order2.mjs` is exact: 40/40 blur, 40/40 dither + zoom. `re/o5probe.py`,
-`re/o5probe2.py`, `re/wireprobe.py` and `re/o6probe.py` were re-run: `test-order5.mjs` (9
-checks) and `test-order6.mjs` (16 checks, whole-frame part skipped until `re/o6run.py` has
-presents) pass. `re/o3probe.py /tmp/ad2/o3probe6 700`, `re/o4run.py /tmp/ad2/o4run 40 20` and
-`re/o6run.py /tmp/ad2/o6run` were still running when this entry was written (order 3 needs 700
-presents, orders 4/6 reach their orders at over 10,700 presents); their tests were not re-run.
+Every probe of orders 2-6 was re-run and every test re-run against the new dumps:
+
+- **order 2** `re/o2probe.py` (5,698 presents, 40 dumped): `test-order2.mjs` **40/40** blur,
+  **40/40** dither + zoom, and the 0x812a28 prefix and window check.
+- **order 3** `re/o3probe.py /tmp/ad2/o3probe6 700`: `test-order3.mjs` **700/700** frames,
+  **700/700** warp pages, dither, sprite, 13 adds + plate, flag 0x87650c - all exact, and the
+  archive entry 0 / warp1 / warp2 dumps byte-identical to the shipped data.
+- **order 4** `re/o4probe.py` (direct calls) and `re/o4run.py /tmp/ad2/o4run 40 20` (the
+  timeline, 474 presents: 448 of order 4, 26 of order 5): `test-order4.mjs` passes every check
+  (star tables, band map, sine table, 22 starfield calls, 8 band calls, fade table, the two
+  crossfades, the noise table, the 8-present chain, the order's 40 dumped presents replayed
+  from its first, and `t` rising with the timer).
+- **order 5** `re/o5probe.py`, `re/o5probe2.py` and `re/wireprobe.py` re-run: `test-order5.mjs`
+  passes the 16 blit cases (96/96 arguments), the warp on its three maps, the shade, the two
+  plate scrolls, the line drawer (15 cases) and the metaball (5 cases). The whole-chain part
+  needs `re/o5stages.py`, which was still running (order 5 starts after order 4, i.e. past a
+  minute of demo time and tens of minutes of harness time).
+- **order 6** `re/o6probe.py` and `re/o6run.py /tmp/ad2/o6run` (858 presents dumped):
+  `test-order6.mjs` passes all 16 direct checks and **856 of 856 whole frames** byte for byte.

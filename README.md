@@ -480,11 +480,13 @@ Read from the disassembly and, where stated, measured in the harness.
 1. Join order 7's three phases into one order (they run setup A, loop A, setup B, loop B,
    setup C, the three music-order loops and then the dispatch loop) and then the orders after
    order 7.
-2. Orders 2-6's tests were re-run in session 27 after regenerating their probe dumps (order 2
-   40/40 blur and 40/40 dither+zoom, orders 5 and 6 all their stage checks); order 3's dump and
-   orders 4's/6's timeline runs take tens of minutes of emulator time and were still running
-   when the session ended - re-run `PROBE=/tmp/ad2/o3probe6 node web/tools/test-order3.mjs` and
-   `PROBE=/tmp/ad2/o4probe node web/tools/test-order4.mjs` once they finish.
+2. Orders 2-6's tests were re-run in session 26 after regenerating every probe dump and all
+   pass: order 2 40/40 blur and 40/40 dither+zoom, order 3 700/700 on each of its stages, order
+   4 every check including its 40 timeline presents, order 5 all its direct stages, order 6 all
+   16 direct checks and 856/856 whole frames. The one check still missing is order 5's
+   whole-chain replay: `re/o5stages.py` needs the demo's own timeline past order 4 and was
+   still running (`python3 re/o5stages.py /tmp/ad2/o5stages 4`, then
+   `O5STAGES=/tmp/ad2/o5stages node web/tools/test-order5.mjs`).
 3. The usual loose ends: order 4's and 5's dumps predate the 16 ms timer fix (their tables keep
    a frozen `t`), music playback through libopenmpt, the write-ups.
 
