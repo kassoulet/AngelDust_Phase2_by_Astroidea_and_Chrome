@@ -241,9 +241,18 @@ def on_present(uc, addr, size, ud):
         'c11f': E.mu.mem_read(0x87c11f, 1)[0],
         'rowhist': E.rd(0x876524),
         'pd8': d8, 'pdc': dc,
+        # the ending loops' mesh: 0x4032c8 writes up to 41*26 12-byte vertices at
+        # [0x8650e4]; 0x426024 draws them into [0x8650e8]
+        'mesh': hex(E.rd(0x8650e4)), 'dst': hex(E.rd(0x8650e8)),
+        'nrec': E.rd(0x8650c4),
+        't1': E.mu.mem_read(0x47bd90, 8).hex(), 't2': E.mu.mem_read(0x47bd98, 8).hex(),
+        't3': E.mu.mem_read(0x47bda0, 8).hex(),
     })
     bufs[name] = (bytes(E.mu.mem_read(frame, FRAME)),
                   bytes(E.mu.mem_read(d8, 0x300)) + bytes(E.mu.mem_read(dc, 0x300)))
+    # the mesh the pass drew (the ending loops): 12,792 bytes at [0x8650e4]
+    meshp = os.path.join(out, 'm%05d.bin' % m['n'])
+    open(meshp, 'wb').write(bytes(E.mu.mem_read(E.rd(0x8650e4), 0x31f8)))
     if walk['presents'] % sample == 0:
         dump_present(name)
     walk['presents'] += 1

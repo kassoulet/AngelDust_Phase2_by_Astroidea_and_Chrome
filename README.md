@@ -490,9 +490,14 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   the page's 64,000 bytes; the port ships the 1,536 bytes that follow each page in flat memory
   (`0x743328` after the first, `0x713928` after the second) and the port became exact - before
   that, 2 frames of the 162 differed by 63 bytes each (`web/data/order8/*_tail.bin`).  The three
-  ending loops are **not ported**: end-a/b draw `0x4032c8` (a procedural scene writer) plus the
-  two zoom blits, and end-c adds the 5.35-band fade; their passes are in the probe's meta but
-  the test skips them.  Order 8 is **not in the player** yet for that reason.
+  ending loops are **not ported**: all three call `0x4032c8`, which fills a 26x41 grid of
+  12-byte vertices with a three-angle rotation matrix (`0x403061`, `0x403152`) and a projection,
+  and `0x426024`, which draws that grid as textured additive segments through the two 64 KB
+  tables the end-a setup copies over `[0x8650d0]` / `[0x8650e0]`.  That is a new subsystem, not
+  a variation of the scenes above (it is decoded in `re/NOTES.md`, session 29); the probe now
+  also dumps each present's 12,792-byte vertex array (`m<pass>.bin`) and the three `t` values so
+  it can be ported stage by stage.  The ending loops' passes are in the probe's meta but the
+  test skips them, and order 8 is **not in the player** yet for that reason.
 
 - **The 16 ms timer** (`0x401150`) adds `[0x8764ac]` to `[0x8764b0]` as a float32: 0.05 per
   tick in order 3, 0.01 in order 4, 0.02 in order 6. The harness did not run it until session

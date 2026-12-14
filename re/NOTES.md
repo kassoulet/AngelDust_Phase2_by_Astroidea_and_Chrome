@@ -2382,3 +2382,44 @@ yet, so no browser check. The frames between the 162 sampled presents are not co
 pass's flag/row history and palette pointers are). The run starts from the load state, not what
 a real order 7 leaves; the setup only reads `[0x8764e4]` and overwrites `[0x8764ec]`, so the
 port is exact for the probe's entry state.
+
+## Session 29 (2026-12-14): order 8's ending loops - decoded, not ported yet
+
+The three ending loops (end-a `0x40858b`, end-b `0x408654`, end-c `0x408720`) all call
+`0x4032c8` and then zoom the two credit pages onto the frame, so the picture behind the ending
+is *not* a variation of the rows phase. Reading `0x4031b5` (the scene's init, called once from
+the load at `0x4044a5`) and `0x4032c8`/`0x426024` shows what it is:
+
+* `0x4031b5` sets `[0x8650d0] = 0x45bc0000` and `[0x8650e0] = 0x45bd0000` (two 64 KB tables),
+  allocates `0x31f8` bytes for `[0x8650e4]` (1,066 12-byte vertices), sets the three angles
+  `[0x47bd48]` / `[0x44bce8]` / `[0x47bd38]` to 0, builds the three base vectors
+  `0x47bdf0` / `0x47be20` / `0x47bdd8` from `sin` of two constants (`0x415484`, `0x41548c`),
+  and points `[0x8650e8]` at `[0x8764f4]` (the frame the lines go into).
+* `0x403061` builds a 3-angle rotation matrix as 9 doubles at `0x47bcf0`..`0x47bd30`;
+  `0x403152` applies it to a vector of three doubles.
+* `0x4032c8` rotates the three base vectors, derives three step vectors
+  (`0x47bd50/58/60`, `0x47bd68/70/78`) from them, and fills the vertex grid: 26 rows
+  (`0x1a`) x 41 columns (`0x29`) = 1,066 vertices, each projected with `q = 0x4154c4 / t`
+  (and, past `0x4154cc`, replaced by a vertex whose level byte is `0xff`), the x/y/level
+  truncated and stored, while `t` advances by the row and column steps. It then calls
+  `0x426024`.
+* `0x426024` is the renderer: it copies the 41 vertices to its scratch area at `0x42623c`
+  (the bytes there are leftover strings in the EXE, overwritten every frame), and then runs
+  26 x 8 x 40 iterations that write textured, additively lit points into `[0x8650e8]`,
+  reading a byte from the two 64 KB tables at `[0x8650d0]` / `[0x8650e0]` indexed by bits of
+  the segment coordinates and storing it at `edi+ebp`. That is why end-a's setup copies
+  0x7d2a28 over `[0x8650d0]` and the fade table 0x6549f8 over `[0x8650e0]`.
+
+The decode is from the disassembly; none of it is ported. The probe now records what a port
+needs to be diffed stage by stage: every present's vertex array (`m<pass>.bin`, 12,792 bytes at
+`[0x8650e4]`) and the three `t` values (`t1`/`t2`/`t3` in the meta), besides the frame.
+
+Next steps, in order: (1) port `0x403061` + `0x403152` as double maths and diff the matrix and
+the three rotated base vectors (not yet dumped - add them to the probe); (2) port the grid
+fill and diff `m<pass>.bin` on the ending passes; (3) port `0x426024` and diff the frame;
+(4) then the three loops themselves, which are simple (end-a: clear `[0x8764f4]`, `0x4032c8`,
+zoom 0x733328 at (0xa0,0x6e) with zoom 0 and 0x703f28 at (0xa0,0x64) with zoom 0x1400000,
+present; end-b: the same with the row-4 fade `0x418759` and the `0x87c11f` flag; end-c: the
+36-row version with the two zooms moved by `t` and the row*8 fade). The x87 is in double
+precision here (doubles through `fldl`/`fmull`/`fstpl`), so `Math.sin`/`Math.cos` will need
+checking against the emulator's glibc values before the grid can be exact.
