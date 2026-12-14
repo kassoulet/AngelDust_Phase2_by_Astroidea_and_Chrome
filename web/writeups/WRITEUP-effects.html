@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>angeldust2 - the heaven's gate - how each effect works</title>
+  <style>
+    /* Default styles provided by pandoc.
+    ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+    */
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <style>
+  :root{--bg:#fff;--fg:#1d1d22;--mut:#666;--ac:#c4155a;--code:#f3f3f6;--bd:#d8d8e0}
+  @media (prefers-color-scheme:dark){:root{--bg:#0b0b10;--fg:#d8d8e0;--mut:#9a9aa8;--ac:#ff6a9a;--code:#17171f;--bd:#33333f}}
+  *{box-sizing:border-box}
+  body{margin:0 auto;max-width:62rem;padding:0 16px;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,sans-serif}
+  #wunav{display:flex;gap:16px;flex-wrap:wrap;padding-top:12px;padding-bottom:8px;border-bottom:1px solid var(--bd);font-size:14px}
+  a{color:var(--ac)}
+  h1,h2,h3,h4{line-height:1.25;margin-top:1.8em}
+  img{max-width:100%;height:auto;image-rendering:auto}
+  pre{background:var(--code);border:1px solid var(--bd);border-radius:4px;padding:10px 12px;overflow-x:auto;font-size:13px;line-height:1.4}
+  code{background:var(--code);padding:1px 4px;border-radius:3px;font-size:.92em;overflow-wrap:anywhere}
+  pre code{background:none;padding:0;overflow-wrap:normal}
+  table{border-collapse:collapse;display:block;overflow-x:auto;max-width:100%}
+  td,th{border:1px solid var(--bd);padding:4px 8px}
+  blockquote{border-left:3px solid var(--bd);margin-left:0;padding-left:14px;color:var(--mut)}
+  #TOC{font-size:14px}#TOC ul{padding-left:1.2em}
+  #TOC>ul{padding-left:0;list-style:none}
+  details#toc-box{margin:12px 0}
+  </style>
+</head>
+<body>
+<nav id="wunav"><a href="../index.html">&larr; the demo</a> <a href="WRITEUP-asm.html">asm</a> <a href="WRITEUP-effects.html">effects</a> <a href="https://github.com/kassoulet/AngelDust_Phase2_by_Astroidea_and_Chrome">README on GitHub</a></nav>
+<nav id="TOC" role="doc-toc">
+<ul>
+<li><a href="#angeldust2---the-heavens-gate---how-each-effect-works"
+id="toc-angeldust2---the-heavens-gate---how-each-effect-works">angeldust2
+- the heaven's gate - how each effect works</a>
+<ul>
+<li><a href="#the-machinery-every-order-shares"
+id="toc-the-machinery-every-order-shares">The machinery every order
+shares</a></li>
+<li><a href="#order-0---the-lies-page-0x404d3f"
+id="toc-order-0---the-lies-page-0x404d3f">Order 0 - the LIES page
+(<code>0x404d3f</code>)</a></li>
+<li><a href="#order-1---the-tunnel-0x404efe"
+id="toc-order-1---the-tunnel-0x404efe">Order 1 - the tunnel
+(<code>0x404efe</code>)</a></li>
+<li><a href="#order-2---blur-and-zoom-0x4052b2"
+id="toc-order-2---blur-and-zoom-0x4052b2">Order 2 - blur and zoom
+(<code>0x4052b2</code>)</a></li>
+<li><a href="#order-3---the-mosaic-0x405e8b"
+id="toc-order-3---the-mosaic-0x405e8b">Order 3 - the mosaic
+(<code>0x405e8b</code>)</a></li>
+<li><a href="#order-4---stars-and-bands-0x4062xx"
+id="toc-order-4---stars-and-bands-0x4062xx">Order 4 - stars and bands
+(<code>0x4062xx</code>)</a></li>
+<li><a href="#order-5---zoom-blits-warp-metaball-shade-plate-0x406536"
+id="toc-order-5---zoom-blits-warp-metaball-shade-plate-0x406536">Order 5
+- zoom blits, warp, metaball, shade, plate
+(<code>0x406536</code>)</a></li>
+<li><a href="#order-6---strip-band-tunnel-adds-0x4068f3"
+id="toc-order-6---strip-band-tunnel-adds-0x4068f3">Order 6 - strip,
+band, tunnel, adds (<code>0x4068f3</code>)</a></li>
+<li><a href="#order-7---three-phases-0x406c57"
+id="toc-order-7---three-phases-0x406c57">Order 7 - three phases
+(<code>0x406c57</code>)</a></li>
+<li><a href="#order-8---the-ending-0x407ff9"
+id="toc-order-8---the-ending-0x407ff9">Order 8 - the ending
+(<code>0x407ff9</code>)</a></li>
+<li><a href="#what-the-ports-do-not-reproduce"
+id="toc-what-the-ports-do-not-reproduce">What the ports do not
+reproduce</a></li>
+</ul></li>
+</ul>
+</nav>
+<h1
+id="angeldust2---the-heavens-gate---how-each-effect-works">angeldust2 -
+the heaven's gate - how each effect works</h1>
+<p>The demo is a sequence of tracker orders; each order is a
+hand-written loop that renders one 320x200 8-bit frame per present. This
+document walks the effects in order. Addresses are virtual addresses in
+the loaded image (<code>ad2.exe</code>, base 0x400000) and the counts
+are the ones the readable ports are checked against (see the <a
+href="https://github.com/kassoulet/AngelDust_Phase2_by_Astroidea_and_Chrome/blob/main/README.md">README</a>
+for the exactness tables and <a
+href="https://github.com/kassoulet/AngelDust_Phase2_by_Astroidea_and_Chrome/blob/main/re/NOTES.md">NOTES</a>
+for the sessions that measured them). The asm write-up (<a
+href="WRITEUP-asm.html">WRITEUP-asm</a>) covers the routines that carry
+the clever parts.</p>
+<h2 id="the-machinery-every-order-shares">The machinery every order
+shares</h2>
+<ul>
+<li><strong>The frame buffer.</strong> Each order renders into its own
+64,000-byte page and calls a present that copies it into the visible
+buffer <code>[0x8764f4]</code> (order 7's phase C uses
+<code>[0x8764ec]</code>, order 8 the same pair) and then expands it to
+32bpp through the colour table at <code>0x864a68</code>
+(<code>0x409d04</code>: each palette byte <code>&lt;&lt; 2</code>,
+stored B,G,R) into the DIB the window shows. There is no
+<code>SetPalette</code> anywhere in the binary.</li>
+<li><strong>The timer.</strong> <code>0x401150</code> adds
+<code>[0x8764ac]</code> to the float32 <code>[0x8764b0]</code> every 16
+ms tick (0.05 per tick in order 3, 0.01 in order 4, 0.02 in order 6);
+effects that animate with <code>t</code> read that global.</li>
+<li><strong>The noise.</strong> 128,000 bytes of Watcom
+<code>rand()</code> (bits 23..30 of a seed that is multiplied by
+0x41C64E6D and never re-seeded) reduced to
+<code>rand() &gt;&gt; 7</code>; orders 0, 1, 2 and 3 add it to their
+page as a brightness dither, with a window that advances 0x367 bytes per
+pass and wraps at 0xfa00.</li>
+<li><strong>The fade tables.</strong>
+<code>0x6549f8</code>/<code>0x6648f8</code> are two 256x256 tables of
+<code>trunc((a/255)*b)</code> computed in float (double-slash precision:
+the runtime's x87 control word is 0x027f). Every crossfade in the demo
+is <code>a*level + b*(255-level)</code> through them, and every
+fade-in/out is <code>0x418759</code>/<code>0x418781</code> on the frame
+bytes.</li>
+</ul>
+<h2 id="order-0---the-lies-page-0x404d3f">Order 0 - the LIES page
+(<code>0x404d3f</code>)</h2>
+<p>The demo starts on the page "LIES are filling up my body":
+<code>0x423fbc</code> adds the noise table to the 320x200 page at
+<code>0x7c2a28</code> with saturation, <code>0x418abf</code> crossfades
+that with a frame buffer that the routine <strong>zeroes every
+frame</strong>, at <code>level = 256 - 4*row + trunc(10*sin(t/2))</code>
+clamped to 255, and the present shows the result. So the picture "boils"
+with the noise and fades in over each pattern of the module. Port:
+<code>web/js/scenes/order00.js</code>, exact on the 50 sampled presents
+and 120 consecutive ones.</p>
+<h2 id="order-1---the-tunnel-0x404efe">Order 1 - the tunnel
+(<code>0x404efe</code>)</h2>
+<p>The first real effect: a circular texture (order 1's page 7 is
+<em>not</em> the background) with a <strong>rotozoomed band</strong>
+drawn over it every frame (<code>0x41a0e0</code>: copy 64,000 bytes of
+the circular 128,000-byte texture, then <code>0x41a1ba</code> draws the
+band from texture 6 - 320 columns x 5 scanlines per texel row through
+the 16.16 tables at <code>0x842928</code>/<code>0x863a28</code>), then
+<code>0x41b4a0</code> <strong>warps it polar</strong>: a 320x200x3 map
+(<code>0x5178b8</code>: angle, radius, third byte) gives
+<code>u</code>/<code>v</code>, the row table <code>0x5177b8</code> bends
+<code>v</code>, and a 256x256 dword table (<code>0x5466b8</code>) turns
+<code>(u,v)</code> into a source offset. The tunnel frame is then
+crossfaded with the dithered LIES page at
+<code>4*row + trunc(30*sin(t))</code> with <code>t</code> frozen at
+421.2073. The band's first 33 rows move with the carry described in the
+asm write-up.</p>
+<h2 id="order-2---blur-and-zoom-0x4052b2">Order 2 - blur and zoom
+(<code>0x4052b2</code>)</h2>
+<p>A softer one: the page at <code>0x7b2a28</code> is <strong>blurred in
+place</strong> (<code>0x41a454</code>, the four-neighbour average
+<code>(p[-1]+p[1]+p[-320]+p[320])&gt;&gt;2</code> walked forward),
+dithered into the frame (<code>0x401180</code>), and a texture (archive
+entry 14) is <strong>added zoomed</strong> on top
+(<code>0x419a75</code>, the self-patching blit) at
+<code>(160,100)</code> with <code>zoom = 0xfac80000</code> on the
+order's first row and
+<code>((row &lt;&lt; 6) - 0x538) &lt;&lt; 16</code> after, so the
+picture zooms in. The same blit is the demo's most reused routine.</p>
+<h2 id="order-3---the-mosaic-0x405e8b">Order 3 - the mosaic
+(<code>0x405e8b</code>)</h2>
+<p>A wavy, tiled version of a page: <code>0x41996c</code> copies through
+a <strong>640x400 word map</strong> built once by <code>0x40219a</code>
+(<code>atan</code> of <code>1.6*(320.01-x)/(200.01-y)</code>, a radius
+from <code>sqrt(1.6*(200-y)^2 + (320-x)^2)</code>, three truncations),
+the result is dithered (mode 3), <strong>13 gated 80x50 sprites</strong>
+are added (<code>0x41a487</code> on the 4,000-byte sheet at
+<code>0x41a500</code>), the order ends with a brightness add
+(<code>0x418781</code>) and a 9,600-byte text plate is added at frame
+offset <code>0x6a88</code>. Port: <code>web/js/scenes/order03.js</code>,
+700/700 presents.</p>
+<h2 id="order-4---stars-and-bands-0x4062xx">Order 4 - stars and bands
+(<code>0x4062xx</code>)</h2>
+<p>A starfield (<code>0x4240e7</code>) and a sliding band
+(<code>0x4251f0</code>) over a crossfade between two full pages (archive
+entries 15 and 16) driven by the loop's own counters and the sine table
+<code>0x402439</code>; the fade table is rebuilt from <code>t</code> and
+the noise window advances. Port: <code>web/js/scenes/order04.js</code> +
+40 timeline presents.</p>
+<h2 id="order-5---zoom-blits-warp-metaball-shade-plate-0x406536">Order 5
+- zoom blits, warp, metaball, shade, plate (<code>0x406536</code>)</h2>
+<p>The most layered order: the page is cleared and <strong>six additive
+zoom blits</strong> (<code>0x419a75</code>) of the zoom page are laid
+down at the loop's coordinates and zooms; <code>0x4252d0</code> warps
+the result through the 128,000-byte displacement field at
+<code>0x8764e8</code>; <code>0x4040e8</code> runs a
+<strong>metaball</strong> - a float field on a 40x50 grid whose
+iso-surface is drawn as 2,442 line segments by <code>0x426634</code>
+into 0x30e8 (12,520) byte cells - then <code>0x42580d</code>
+<strong>shades</strong> the field and <code>0x4257be</code> adds a
+<strong>scrolling text plate</strong> (20,000 bytes at
+<code>0x876564</code>) whose scroll is patched into the routine's own
+operand (<code>0x4257ba</code>). Port:
+<code>web/js/scenes/order05.js</code>; the six blits are exact on 96/96
+arguments, the metaball on 411 meshes / 9,768 line arguments, and the
+whole chain on the presents the harness dumped.</p>
+<h2 id="order-6---strip-band-tunnel-adds-0x4068f3">Order 6 - strip,
+band, tunnel, adds (<code>0x4068f3</code>)</h2>
+<p>A composition of reusable screens: the <strong>strip</strong> copy
+<code>0x425776</code>, the left-hand <strong>band</strong>
+<code>0x4250f8</code> (scrolled by the sine table), the
+<strong>tunnel</strong> screen <code>0x425350</code> (the polar warp
+with a 0x100-byte row-offset table), and three <strong>saturated
+adds</strong> (<code>0x41873d</code>) of archive entries 20 and 21 gated
+by the page counter and the glow. Port:
+<code>web/js/scenes/order06.js</code>, 856/856 presents.</p>
+<h2 id="order-7---three-phases-0x406c57">Order 7 - three phases
+(<code>0x406c57</code>)</h2>
+<ul>
+<li><strong>Phase A</strong> (<code>0x406d23</code>): the rotozoom page
+of order 1, then a <strong>lens</strong>: <code>0x4046eb(angle)</code>
+builds
+<code>table[i] = trunc(sin(i/12 - angle/14) * 10 / (angle/100))</code>
+and <code>0x42595c</code> reads
+<code>(table[row]+row)*320 + table[col]+col</code> as a <em>word</em>
+index - a magnifying wobble - with four 0xc8 border lines. At angle 0
+the division makes every entry the x87 integer indefinite and the warp
+draws nothing.</li>
+<li><strong>Phase B</strong> (<code>0x4072c6</code>): a
+<strong>terrain</strong> - a height/shade map pair at
+<code>0x47c338</code>/<code>0x48c338</code> walked by
+<code>0x402fca</code>/<code>0x402dd4</code>, drawn as column runs by
+<code>0x402bc9</code> - then a zoom blit, a plate and two fades.</li>
+<li><strong>Phase C</strong> (<code>0x407539</code>): three music-order
+tunnel loops (<code>0x4075cd</code>, <code>0x407728</code>,
+<code>0x407865</code>) and a 64-row dispatch (<code>0x407a3c</code>)
+whose 32 rows have bodies: band, scratch, four picture variants
+(crossfades of <code>0x752d28</code>/<code>0x723928</code>), mosaic,
+morph (<code>0x713f28</code>, <code>0x6f4528</code>) and the tunnel
+strobe that presents twice above row 0x30 (the 10 Hz black flash).</li>
+</ul>
+<p>Ports: <code>web/js/scenes/order07.js</code> +
+<code>order07c.js</code> + <code>order07order.js</code>; the three
+phases are one sequence of 7,103 passes / 7,089 presents, and 307 of 307
+sampled frames are byte for byte.</p>
+<h2 id="order-8---the-ending-0x407ff9">Order 8 - the ending
+(<code>0x407ff9</code>)</h2>
+<ul>
+<li><strong>The rows loop</strong> (<code>0x40803e</code>): a 26-row
+table picks the body per tracker row. Rows 28-31 and 60-63 <strong>flash
+the display palette white</strong> (<code>0x418706</code> fills it with
+0x3f); every other listed row <strong>walks it five steps</strong>
+towards the target palette (<code>0x417e60</code>, one byte per entry).
+The picture is a crossfade of <code>0x752d28</code> over
+<code>0x723928</code> at <code>trunc(55*sin(t)+200)</code> with a lens
+inset at <code>(0x96,0x32)</code>. Once the music has moved on and the
+row passes 0x22, the body switches to the <strong>credit texts</strong>:
+the other palette is displayed, the two credit pages
+<code>0x733328</code> and <code>0x703f28</code> are blitted into a
+cleared page, and that page is crossfaded over the picture at
+<code>0xff - 8*(row - 0x22)</code>.</li>
+<li><strong>The ending loops</strong> (<code>0x40858b</code>,
+<code>0x408654</code>, <code>0x408720</code>): a 3D
+<strong>mesh</strong> - a 26x41 grid of vertices built by
+<code>0x4032c8</code> from a three-angle rotation matrix
+(<code>0x403061</code>: <code>Rx(-a1)*Rz(-a2)*Ry(-a3)</code>) and a
+truncating projection (<code>t = |6/depth|</code>), drawn by
+<code>0x426024</code> as additive textured segments through two 64 KB
+tables the end-a setup copies - with the two credit pages in front of
+it. end-a holds it still, end-b fades it by <code>row*4</code>, and
+end-c drops the mesh altogether and <strong>slides the two pages
+apart</strong>: <code>x = trunc(t*5 + 160)</code> and
+<code>x = trunc(160 - t*5)</code>, fading by <code>row*8</code>.</li>
+</ul>
+<p>Port: <code>web/js/scenes/order08.js</code> +
+<code>ending08.js</code>; rows 162/162 sampled frames, ending
+2,368/2,368 vertex arrays and 367/367 sampled frames, and the whole
+order is in the player on its measured 5,131-present timeline.</p>
+<h2 id="what-the-ports-do-not-reproduce">What the ports do not
+reproduce</h2>
+<p>The demo's timing on a real machine, the music itself (the module is
+only read for its position), and the parts of orders 4/5 whose dumps
+predate the 16 ms timer fix (their tables carry a frozen
+<code>t</code>). Nothing has been compared against DOSBox or a real PC.
+See the README's "what is exact / what is not".</p>
+</body>
+</html>

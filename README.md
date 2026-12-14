@@ -1,5 +1,8 @@
 # angeldust2 - the heaven's gate (Chrometroidea, Jumper'97) - reverse engineering + web port
 
+Write-ups: [asm](WRITEUP-asm.md) and [effects](WRITEUP-effects.md), also on the site under
+`web/writeups/`.
+
 Live site: <https://kassoulet.github.io/AngelDust_Phase2_by_Astroidea_and_Chrome/>. GitHub Pages
 builds it from `web/` with `.github/workflows/pages.yml` on every push to `main`.
 
@@ -297,7 +300,14 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   `0x419a75` samples past the 64,000 bytes the setup copies. The probe's dump of that buffer
   (`setup_blitsrc.bin` in the same run) confirms the shipped source: the 65,536 bytes equal it
   and archive entry 4, and their first 64,000 bytes are the zoom page. Order 5 is in the player and in the
-  all-orders timeline (`scenes.order5`, 4 presents; the warp map and the plate are shipped too).
+  all-orders timeline, but its mode is **not the whole order**: it replays the four presents
+  `re/o5stages.py` dumped for the chain check (28.5 ms of timeline, `scenes.order5`).
+  `re/o5run.py` (session 36) is the missing run - the demo's own timeline up to order 5, one record
+  per present (row, `t`, the plate's patched scroll, the metaball mode byte, the harness clock) plus
+  every tenth frame - and `web/tools/mkscenes.mjs` prefers it when `/tmp/ad2/o5run/meta.json`
+  exists, with `web/tools/test-order5run.mjs` to replay it all and diff every dumped frame.  That
+  run takes about an hour of harness time; it had not finished when this was written, so order 5's
+  mode still shows the four-present table.  The warp map and the plate are shipped too.
   The next order starts at its setup `0x4068f3` (`web/js/scenes/order06.js`: the setup
   globals, the ten row keys, the 0.02 t step and the cleared rows). Its three drawing
   routines are ported and exact on direct calls of the demo's own code (`re/o6probe.py`,
@@ -609,6 +619,11 @@ Read from the disassembly and, where stated, measured in the harness.
    `node web/tools/test-order5.mjs` finds the timeline dump at `/tmp/ad2/o5stages`
    (`python3 re/o5stages.py /tmp/ad2/o5stages 4`).
 3. The usual loose ends: order 4's and 5's dumps predate the 16 ms timer fix (their tables keep
-   a frozen `t`), music playback through libopenmpt, the write-ups.
+   a frozen `t`), music playback through libopenmpt, and order 5's whole-order run
+   (`re/o5run.py`, about an hour of harness time; the mode still replays the stage check's four
+   presents until it lands).  The write-ups are written: [WRITEUP-asm.md](WRITEUP-asm.md) (the
+   self-patching zoom blit, the band's carry, the crossfade tables, the x87 matrix) and
+   [WRITEUP-effects.md](WRITEUP-effects.md) (every order's effect), published as `web/writeups/`
+   with `tools/mkwriteups.sh`.
 
 Long-form log: `re/NOTES.md`.

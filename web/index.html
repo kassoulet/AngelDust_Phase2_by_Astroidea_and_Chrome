@@ -10,7 +10,7 @@
 <body>
 <header>
   <h1>angeldust2 &mdash; the heaven's gate <small>Chrometroidea &middot; Jumper 1997 &middot; Windows port by nap/dilemma</small></h1>
-  <nav><a href="index.html">Player</a><a href="about.html">The demo</a><a href="porting.html">Porting notes</a></nav>
+  <nav><a href="index.html">Player</a><a href="about.html">The demo</a><a href="porting.html">Porting notes</a><a href="writeups/WRITEUP-asm.html">Write-ups</a></nav>
 </header>
 <main>
   <div class="stage">
@@ -73,7 +73,7 @@
     <tr><th>Frames</th><td>150 frames of the intro (ms 0&ndash;20730, ~133 ms apart) from the buffer the demo presents, <code>[0x864d7c]</code>, in its palette at <code>0x864a68</code></td></tr>
     <tr><th>First scene</th><td><code>web/js/scenes/order00.js</code> (page 10, noise, fade): 50/50 sampled frames byte-identical to the original over the whole first order, 0&ndash;16.3 s, and 120/120 consecutive presents; <code>web/tools/test-scene0.mjs</code>. Wired into this player behind the <b>JS port</b> button.</td></tr>
     <tr><th>Clock</th><td>the tracker position comes from libopenmpt playing <code>AD2.IT</code> (<code>re/itclock.py</code>); the fade level is <code>256 - 4*row</code></td></tr>
-    <tr><th>Not done</th><td>the orders after 7 (each has its own effect; see <a href="porting.html">porting notes</a>), timeline/seek over the real demo, music</td></tr>
+    <tr><th>Not done</th><td>the music (the module is only read for its position), order 5's whole-order timeline (its mode replays the four presents of the stage check while <code>re/o5run.py</code> runs), and the write-ups' open questions (see <a href="porting.html">porting notes</a>)</td></tr>
   </table>
   <p id="status" class="note"></p>
 </main>

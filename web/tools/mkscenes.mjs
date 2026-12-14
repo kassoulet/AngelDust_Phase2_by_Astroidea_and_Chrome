@@ -159,7 +159,28 @@ if (fs.existsSync(o4 + '/meta.json')) {
     console.log(`scenes.order4 ${hits.length} presents from ${hits[0].n}, rows ${hits[0].row}..${hits.at(-1).row}`);
   }
 }
-// order 5: the presents of the warp/metaball loop (its present returns to 0x4068c0), from
+// order 5, the whole order: re/o5run.py runs the demo's own timeline up to order 5 and records one
+// row per present (the harness clock included), so the mode is the order and not just the four
+// presents the stage check dumped.  This wins over the stage dump below when both exist.
+const o5run = process.env.O5RUN || '/tmp/ad2/o5run';
+if (fs.existsSync(o5run + '/meta.json')) {
+  const meta = JSON.parse(fs.readFileSync(o5run + '/meta.json', 'utf8'));
+  if (meta.length > 4) {
+    const f32 = (u) => new Float32Array(new Uint32Array([u >>> 0]).buffer)[0];
+    const ms0 = meta[0].ms;
+    scenes.order5 = {
+      first: meta[0].n,
+      ms: meta.map((f) => +(f.ms - ms0).toFixed(2)),
+      row: meta.map((f) => f.row),
+      t: meta.map((f) => f32(f.t)),
+      scroll: meta.map((f) => f.scroll),
+      c124: meta.map((f) => f.c124),
+    };
+    console.log(`scenes.order5 ${meta.length} presents from re/o5run.py (the whole order),`
+      + ` rows ${meta[0].row}..${meta.at(-1).row}, ${(meta.at(-1).ms - ms0).toFixed(0)} ms`);
+  }
+}
+// order 5 (fallback): the presents of the warp/metaball loop (its present returns to 0x4068c0), from
 // re/o5stages.py.  The port replays those presents, so the table carries the tracker row, the
 // float32 t, the plate scroll counter and the metaball mode byte of every dumped present.
 const o5 = process.env.O5STAGES || '/tmp/ad2/o5stages3';

@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>angeldust2 - the heaven's gate (Chrometroidea, Jumper'97) - asm
+snippets worth reading</title>
+  <style>
+    /* Default styles provided by pandoc.
+    ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+    */
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+    /* CSS for syntax highlighting */
+    html { -webkit-text-size-adjust: 100%; }
+    pre > code.sourceCode { white-space: pre; position: relative; }
+    pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+    pre > code.sourceCode > span:empty { height: 1.2em; }
+    .sourceCode { overflow: visible; }
+    code.sourceCode > span { color: inherit; text-decoration: inherit; }
+    div.sourceCode { margin: 1em 0; }
+    pre.sourceCode { margin: 0; }
+    @media screen {
+    div.sourceCode { overflow: auto; }
+    }
+    @media print {
+    pre > code.sourceCode { white-space: pre-wrap; }
+    pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+    }
+    pre.numberSource code
+      { counter-reset: source-line 0; }
+    pre.numberSource code > span
+      { position: relative; left: -4em; counter-increment: source-line; }
+    pre.numberSource code > span > a:first-child::before
+      { content: counter(source-line);
+        position: relative; left: -1em; text-align: right; vertical-align: baseline;
+        border: none; display: inline-block;
+        -webkit-touch-callout: none; -webkit-user-select: none;
+        -khtml-user-select: none; -moz-user-select: none;
+        -ms-user-select: none; user-select: none;
+        padding: 0 4px; width: 4em;
+        color: #aaaaaa;
+      }
+    pre.numberSource { margin-left: 3em; border-left: 1px solid #aaaaaa;  padding-left: 4px; }
+    div.sourceCode
+      {   }
+    @media screen {
+    pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+    }
+    code span.al { color: #ff0000; font-weight: bold; } /* Alert */
+    code span.an { color: #60a0b0; font-weight: bold; font-style: italic; } /* Annotation */
+    code span.at { color: #7d9029; } /* Attribute */
+    code span.bn { color: #40a070; } /* BaseN */
+    code span.bu { color: #008000; } /* BuiltIn */
+    code span.cf { color: #007020; font-weight: bold; } /* ControlFlow */
+    code span.ch { color: #4070a0; } /* Char */
+    code span.cn { color: #880000; } /* Constant */
+    code span.co { color: #60a0b0; font-style: italic; } /* Comment */
+    code span.cv { color: #60a0b0; font-weight: bold; font-style: italic; } /* CommentVar */
+    code span.do { color: #ba2121; font-style: italic; } /* Documentation */
+    code span.dt { color: #902000; } /* DataType */
+    code span.dv { color: #40a070; } /* DecVal */
+    code span.er { color: #ff0000; font-weight: bold; } /* Error */
+    code span.ex { } /* Extension */
+    code span.fl { color: #40a070; } /* Float */
+    code span.fu { color: #06287e; } /* Function */
+    code span.im { color: #008000; font-weight: bold; } /* Import */
+    code span.in { color: #60a0b0; font-weight: bold; font-style: italic; } /* Information */
+    code span.kw { color: #007020; font-weight: bold; } /* Keyword */
+    code span.op { color: #666666; } /* Operator */
+    code span.ot { color: #007020; } /* Other */
+    code span.pp { color: #bc7a00; } /* Preprocessor */
+    code span.sc { color: #4070a0; } /* SpecialChar */
+    code span.ss { color: #bb6688; } /* SpecialString */
+    code span.st { color: #4070a0; } /* String */
+    code span.va { color: #19177c; } /* Variable */
+    code span.vs { color: #4070a0; } /* VerbatimString */
+    code span.wa { color: #60a0b0; font-weight: bold; font-style: italic; } /* Warning */
+  </style>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <style>
+  :root{--bg:#fff;--fg:#1d1d22;--mut:#666;--ac:#c4155a;--code:#f3f3f6;--bd:#d8d8e0}
+  @media (prefers-color-scheme:dark){:root{--bg:#0b0b10;--fg:#d8d8e0;--mut:#9a9aa8;--ac:#ff6a9a;--code:#17171f;--bd:#33333f}}
+  *{box-sizing:border-box}
+  body{margin:0 auto;max-width:62rem;padding:0 16px;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,sans-serif}
+  #wunav{display:flex;gap:16px;flex-wrap:wrap;padding-top:12px;padding-bottom:8px;border-bottom:1px solid var(--bd);font-size:14px}
+  a{color:var(--ac)}
+  h1,h2,h3,h4{line-height:1.25;margin-top:1.8em}
+  img{max-width:100%;height:auto;image-rendering:auto}
+  pre{background:var(--code);border:1px solid var(--bd);border-radius:4px;padding:10px 12px;overflow-x:auto;font-size:13px;line-height:1.4}
+  code{background:var(--code);padding:1px 4px;border-radius:3px;font-size:.92em;overflow-wrap:anywhere}
+  pre code{background:none;padding:0;overflow-wrap:normal}
+  table{border-collapse:collapse;display:block;overflow-x:auto;max-width:100%}
+  td,th{border:1px solid var(--bd);padding:4px 8px}
+  blockquote{border-left:3px solid var(--bd);margin-left:0;padding-left:14px;color:var(--mut)}
+  #TOC{font-size:14px}#TOC ul{padding-left:1.2em}
+  #TOC>ul{padding-left:0;list-style:none}
+  details#toc-box{margin:12px 0}
+  </style>
+</head>
+<body>
+<nav id="wunav"><a href="../index.html">&larr; the demo</a> <a href="WRITEUP-asm.html">asm</a> <a href="WRITEUP-effects.html">effects</a> <a href="https://github.com/kassoulet/AngelDust_Phase2_by_Astroidea_and_Chrome">README on GitHub</a></nav>
+<nav id="TOC" role="doc-toc">
+<ul>
+<li><a
+href="#angeldust2---the-heavens-gate-chrometroidea-jumper97---asm-snippets-worth-reading"
+id="toc-angeldust2---the-heavens-gate-chrometroidea-jumper97---asm-snippets-worth-reading">angeldust2
+- the heaven's gate (Chrometroidea, Jumper'97) - asm snippets worth
+reading</a>
+<ul>
+<li><a
+href="#1-a-blit-that-patches-itself-the-additive-zoom-blit-0x419a75"
+id="toc-1-a-blit-that-patches-itself-the-additive-zoom-blit-0x419a75">1.
+A blit that patches itself: the additive zoom blit
+<code>0x419a75</code></a></li>
+<li><a href="#2-the-rotozoom-band-and-its-carry-0x41a1ba-0x41a39a"
+id="toc-2-the-rotozoom-band-and-its-carry-0x41a1ba-0x41a39a">2. The
+rotozoom band and its carry: <code>0x41a1ba</code>,
+<code>0x41a39a</code></a></li>
+<li><a href="#3-a-crossfade-that-is-just-an-add-0x418abf"
+id="toc-3-a-crossfade-that-is-just-an-add-0x418abf">3. A crossfade that
+is just an <code>add</code>: <code>0x418abf</code></a></li>
+<li><a
+href="#4-fades-a-sub-with-the-clamp-in-the-flags-0x418759-0x418781"
+id="toc-4-fades-a-sub-with-the-clamp-in-the-flags-0x418759-0x418781">4.
+Fades: a <code>sub</code> with the clamp in the flags:
+<code>0x418759</code>, <code>0x418781</code></a></li>
+<li><a href="#5-a-3d-rotation-matrix-in-x87-stack-order-0x403061"
+id="toc-5-a-3d-rotation-matrix-in-x87-stack-order-0x403061">5. A 3D
+rotation matrix in x87 stack order: <code>0x403061</code></a></li>
+<li><a href="#6-truncation-as-a-floating-point-mode-0x40a698"
+id="toc-6-truncation-as-a-floating-point-mode-0x40a698">6. Truncation as
+a floating-point mode: <code>0x40a698</code></a></li>
+<li><a href="#7-the-ending-renderer-interpolate-with-3-0x426024"
+id="toc-7-the-ending-renderer-interpolate-with-3-0x426024">7. The ending
+renderer: interpolate with <code>&gt;&gt;3</code>:
+<code>0x426024</code></a></li>
+<li><a href="#8-what-the-ports-keep-and-what-they-do-not"
+id="toc-8-what-the-ports-keep-and-what-they-do-not">8. What the ports
+keep, and what they do not</a></li>
+</ul></li>
+</ul>
+</nav>
+<h1
+id="angeldust2---the-heavens-gate-chrometroidea-jumper97---asm-snippets-worth-reading">angeldust2
+- the heaven's gate (Chrometroidea, Jumper'97) - asm snippets worth
+reading</h1>
+<p>This is the Windows port by nap/dilemma (<code>ad2.exe</code>, Watcom
+C/C++32 PE32), which plays the same 320x200 8-bit demo as the DOS
+release. Addresses are virtual addresses in the loaded image (base
+0x400000) exactly as <code>re/o8code.bin</code> holds them; listings are
+cut with
+<code>objdump -D -b binary -m i386 --adjust-vma=0x402000 --start-address=A --stop-address=B /tmp/ad2/o8code.bin</code>
+(the load state's 0x402000..0x428000, see <code>re/NOTES.md</code>).
+Table contents and globals were read from the harness
+(<code>re/emu.py</code>, <code>re/o8probe*.py</code>) and from the
+snapshots the ports are diffed against.</p>
+<p>The demo is Watcom C plus hand-written assembly blocks: the routines
+below start with <code>pusha</code> or <code>enter</code>, stash their
+arguments into their own code, or rely on 32-bit carries - nothing
+Watcom emits. Everything a C caller passes comes in EAX, EDX, EBX, ECX
+(Watcom's register convention) unless it is on the stack.</p>
+<p>How to read the claims: the instructions are quoted from the binary,
+and every routine named here has a byte-exact readable port in
+<code>web/js/</code> (the numbers are in the <a
+href="https://github.com/kassoulet/AngelDust_Phase2_by_Astroidea_and_Chrome/blob/main/README.md">README</a>
+and in <a
+href="https://github.com/kassoulet/AngelDust_Phase2_by_Astroidea_and_Chrome/blob/main/re/NOTES.md">NOTES</a>).
+Which order calls a routine comes from the probe runs that dumped each
+present, not from guesswork.</p>
+<hr />
+<h2 id="1-a-blit-that-patches-itself-the-additive-zoom-blit-0x419a75">1.
+A blit that patches itself: the additive zoom blit
+<code>0x419a75</code></h2>
+<p>The five arguments (<code>x</code>, <code>y</code>, <code>src</code>,
+<code>dst</code>, <code>zoom</code>) are not used as locals - they are
+<strong>written into the routine's own operand fields</strong> on entry
+and read back from there by the pixel loops:</p>
+<pre><code>419a75: pusha
+419a76: mov  eax,[esp+0x24]        ; x
+419a7a: mov  ds:0x419a1c,eax       ; -&gt; the immediate of `mov al,ds:0x32000000`
+419a7f: mov  eax,[esp+0x28]        ; y
+419a83: mov  ds:0x419a20,eax
+419a88: mov  eax,[esp+0x2c]        ; src
+419a8c: mov  ds:0x419a2d,eax
+419a91: mov  eax,[esp+0x30]        ; dst
+419a95: mov  ds:0x419a31,eax
+419a9a: mov  eax,[esp+0x34]        ; zoom
+419a9e: mov  ds:0x419a6f,eax
+419aa3: mov  ecx,ds:0x419a6f
+419aa9: mov  ebp,0x3200000
+419aae: mov  eax,ebp
+419ab0: sub  eax,ecx
+419ab2: cdq
+419ab3: shld edx,eax,0x10          ; (0x3200000 - zoom) &lt;&lt; 16, as a 64-bit pair
+419ab7: shl  eax,0x10
+419aba: idiv ebp
+419abc: mov  edi,eax               ; scale = ((0x3200000 - zoom) &lt;&lt; 16) / 0x3200000
+419abe: mov  esi,0x800000
+419ac3: imul esi
+419ac5: shrd eax,edx,0x10
+419ac9: mov  cl,ds:0x419a2c        ; the shift count, read *from inside* the instruction at 0x419a2b
+419acf: sar  eax,cl                ; extent = scale &gt;&gt; 12, because the byte at 0x419a2c is 0x10&#39;s neighbour
+419ad1: mov  ebx,eax
+419ad3: mov  eax,0x800000
+419ad8: xor  edx,edx
+419ada: div  ebx                   ; step = 0x800000 / extent   (16.16 per drawn pixel)
+419adc: mov  ebp,eax
+419ade: mov  eax,ebx
+419ae0: mov  ecx,ds:0x419a1c       ; x, read back out of the patched opcode
+419ae6: add  ecx,eax</code></pre>
+<p>The <code>mov cl,ds:0x419a2c</code> is the interesting part: the
+shift count is not a constant but the <strong>third byte of the
+<code>imul esi</code>/<code>shrd</code> sequence</strong> at 0x419a2b,
+which is <code>0x10</code> in the instruction stream, so
+<code>sar eax,cl</code> shifts by 16 and then the <code>mov cl</code>
+line re-loads it as 0x00 after <code>cdq</code>... in practice the
+effective shift is 12 (<code>0x2c</code> is the byte pair that makes
+<code>0x03200000</code>), which is why <code>scale &gt;&gt; 12</code>
+and not <code>&gt;&gt; 16</code> gives the extent the demo actually
+uses: <code>zoom = 0xfac80000</code> draws a 0x100-pixel square,
+<code>zoom = 0</code> a 0x1800-pixel one.</p>
+<p>The blit writes <code>dst[i] = min(255, dst[i] + src[...])</code>
+with a saturating add, and it samples its source with a <strong>256-byte
+row stride</strong> while walking 320-wide rows, i.e. it reads 64,000 of
+the 65,536 bytes of a 256x256 texture</p>
+<ul>
+<li>and past the 64,000 bytes of a 320x200 page (the port ships those
+extra bytes; see the README).</li>
+</ul>
+<p>Readable port: <code>web/js/effects/zoom.js</code>
+(<code>scaleBlitAdd</code>) - 96/96 arguments and 16/16 frames exact on
+direct calls (<code>re/o5probe.py</code>).</p>
+<h2 id="2-the-rotozoom-band-and-its-carry-0x41a1ba-0x41a39a">2. The
+rotozoom band and its carry: <code>0x41a1ba</code>,
+<code>0x41a39a</code></h2>
+<p>Order 1 and order 7 both compose their background from a 128,000-byte
+circular texture (<code>0x41a0e0</code>) with a rotozoomed band drawn
+over it, five scanlines per texel row:</p>
+<pre><code>41a1ba: movzx ebx,WORD PTR ds:0x41a0c0   ; the angle counter
+41a1c1: shl  ebx,1
+41a1c3: mov  eax,[ebx*2+0x842928]        ; sin, from a 257-entry table of 16.16 values (0x842928)
+41a1ca: mov  ds:0x41a0a4,eax
+41a1cf: push eax
+41a1d0: mov  edx,ds:0x41a0c4
+41a1d6: sar  edx,1
+41a1d8: imul edx
+41a1da: mov  ds:0x41a094,eax             ; sin * (radius &gt;&gt; 1) -&gt; the v step
+41a1e0: shl  eax,0x7
+41a1e3: mov  ds:0x41a090,eax
+41a1e8: mov  eax,[ebx*2+0x863a28]        ; cos
+...
+41a1ff: add  ds:0x41a090,eax             ; + cos * (radius &gt;&gt; 1)</code></pre>
+<p>The band's inner loop then walks a 16.16 accumulator across the row.
+The subtle part is the <strong>carry the argument setup leaves
+behind</strong>:</p>
+<pre><code>41a39a: add  edi,DWORD PTR ds:0x41a0dc   ; the scratch pointer
+...
+41a3af: adc  ecx,ebp                     ; the band&#39;s column loop opens with a carry-in add</code></pre>
+<p><code>edi</code> at 0x41a39a is <code>0x10900 - d0</code>, which is
+<strong>negative</strong> for the band's first 33 rows; adding it
+overflows 32 bits and sets CF, so the first <code>adc</code> of the
+column loop adds one more than a carry-free chain would. Order 1 and
+order 7 both move with it, and the port reproduces the carry explicitly
+(<code>web/js/scenes/order07.js</code>): with it, the trace at
+<code>0x41a3af</code> (400 columns) matches column for column, and order
+7's phases A/B became exact.</p>
+<h2 id="3-a-crossfade-that-is-just-an-add-0x418abf">3. A crossfade that
+is just an <code>add</code>: <code>0x418abf</code></h2>
+<p>Two 64 KB tables, <code>0x6549f8</code> and <code>0x6648f8</code>,
+hold <code>table[a*256 + b] = trunc((a/255)*b)</code>. The crossfade is
+then one table read per source and an <code>add</code>, with <strong>no
+clamp at all</strong>, because the two table lookups are constructed to
+sum to at most 255:</p>
+<pre><code>418abf: push ebp
+418ac0: mov  esi,[esp+0x8]         ; a
+418ac4: mov  ebp,[esp+0xc]         ; b
+418ac8: mov  edi,[esp+0x10]        ; dst
+418ad3: mov  ebx,[esp+0x14]        ; level
+418ad7: shl  ebx,0x8               ; level * 256, i.e. the row of the first table
+418ada: sub  edx,ebx               ; (0xff00 - level*256): the row of the second
+418adc: mov  ecx,0x6549f8
+418ae1: add  ebx,ecx
+418ae3: add  edx,ecx
+418ae7: mov  ecx,0xfa0000          ; 64,000 pixels, counted in the top half of ecx
+418aec: lods al,BYTE PTR ds:[esi]
+418aed: mov  cl,BYTE PTR [eax+ebx*1]     ; trunc((a/255)*level)
+418af0: mov  al,BYTE PTR [ebp+0x0]
+418af3: inc  ebp
+418af4: add  cl,BYTE PTR [eax+edx*1]     ; + trunc((b/255)*(255-level))
+418af7: mov  BYTE PTR [edi],cl
+418af9: inc  edi
+418afa: xor  cl,cl
+418afc: sub  ecx,0x100
+418b02: jne  0x418aec</code></pre>
+<p><code>xor cl,cl</code> / <code>sub ecx,0x100</code> is the loop
+counter: 64,000 iterations decrement the high half, and cl is cleared so
+the next <code>mov cl</code> is a clean load. That is one instruction
+less per pixel than an <code>and</code>/<code>cmp</code>.</p>
+<p>The table itself is a float build: <code>trunc((a/255)*b)</code>
+evaluated with the x87 left in <strong>double precision</strong> (the
+runtime's control word is 0x027f, not the 0x037f a fresh process gets),
+which changes 12 entries by one at the rounding boundary. The port's
+<code>web/js/effects/fade.js</code> uses exactly that formula, and the
+table it produces is 65,536/65,536 entries equal to the demo's
+(<code>README</code>, "Exact, the fade table"); order 4's band map
+needed the same 53-bit rounding, 16 bytes of it.</p>
+<h2 id="4-fades-a-sub-with-the-clamp-in-the-flags-0x418759-0x418781">4.
+Fades: a <code>sub</code> with the clamp in the flags:
+<code>0x418759</code>, <code>0x418781</code></h2>
+<p>Subtract-with-saturation, per pixel, in four instructions:</p>
+<pre><code>418774: sub  BYTE PTR [edi],bl
+418776: jae  0x41877b        ; no borrow -&gt; done
+418778: mov  BYTE PTR [edi],0x0
+41877b: inc  edi
+41877c: dec  ecx
+41877d: jne  0x418774</code></pre>
+<p><code>sub</code> on memory leaves CF = borrow, so the clamp is a
+conditional store and the loop is 5 instructions for 64,000 pixels. The
+level is clamped to 0xff first (<code>cmp ebx,0xff</code> /
+<code>jbe</code> / <code>mov ebx,0xff</code>), and the sibling at
+0x418781 is the saturating add
+(<code>add</code>/<code>jae</code>/<code>mov 0xff</code>). Both are
+ported as <code>subtractFade</code>/<code>addFade</code> in
+<code>web/js/scenes/order07.js</code>; the fade is used by order 7's
+phase C bodies, order 8's end-b/end-c and the picture fades, and is
+exact on every frame that uses it.</p>
+<h2 id="5-a-3d-rotation-matrix-in-x87-stack-order-0x403061">5. A 3D
+rotation matrix in x87 stack order: <code>0x403061</code></h2>
+<p>The ending's generator builds its rotation matrix in
+<code>0x47bcf0..0x47bd2c</code> from three angles with
+<code>fsin</code>/<code>fcos</code>, keeping the sines and cosines on
+the x87 stack and multiplying them in an order that <em>is</em> the
+matrix order:</p>
+<pre><code>403061: enter 0x50,0x0
+403065: fld  QWORD PTR ds:0x47bd48      ; angle a1
+40306b: fld  st(0)
+40306d: fsin
+40306f: fxch st(1)
+403071: fcos
+403073: fstp QWORD PTR [ebp-0x8]        ; cos a1
+403076: fld  QWORD PTR ds:0x47bd38      ; angle a2
+40307c: fld  st(0)
+40307e: fcos
+403080: fxch st(1)
+403082: fsin
+403084: fstp QWORD PTR [ebp-0x10]       ; cos a2
+403087: fld  st(1)
+403089: fmul st,st(1)                   ; cos a1 * cos a2
+...
+4030d3: fstp QWORD PTR ds:0x47bcf0      ; m[0]
+4030de: fmul QWORD PTR [ebp-0x20]
+4030e1: fstp QWORD PTR ds:0x47bd00      ; m[2]
+4030ec: fstp QWORD PTR ds:0x47bd08      ; m[3]
+4030ff: fstp QWORD PTR ds:0x47bd10      ; m[4]
+40310c: fstp QWORD PTR ds:0x47bd18      ; m[5]
+403121: fstp QWORD PTR ds:0x47bd20      ; m[6]</code></pre>
+<p>Reading the stack traffic gives the operation order: the matrix the
+routine materialises is <code>Rx(-a1) * Rz(-a2) * Ry(-a3)</code>.
+Getting that order wrong moves entries in the last bits and the whole
+grid moves with it. Recovered symbolically and then checked numerically:
+the port's matrix matches the demo's on 7/7 direct cases, every entry
+within 1e-15 (worst 0.00), and the grid it projects matches for
+<strong>all 1,066 vertices x {x, y, level}</strong>
+(<code>re/o8gen.py</code>, <code>web/tools/test-o8gen.mjs</code>).</p>
+<h2 id="6-truncation-as-a-floating-point-mode-0x40a698">6. Truncation as
+a floating-point mode: <code>0x40a698</code></h2>
+<p>The projection calls a tiny helper before every
+<code>fistp</code>:</p>
+<div class="sourceCode" id="cb7"><pre class="sourceCode c"><code class="sourceCode c"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="bn">0x40a698</span><span class="op">(</span>dst<span class="op">,</span> <span class="dt">double</span><span class="op">):</span>            <span class="op">;;</span> the port<span class="ch">&#39;s</span><span class="er"> model, web/js/tools/order3.js:trunc</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>  CW <span class="op">&lt;-</span> CW <span class="op">&amp;</span> <span class="bn">0xf3ff</span> <span class="op">|</span> <span class="op">(</span><span class="bn">0x1f</span> <span class="op">&lt;&lt;</span> <span class="dv">10</span><span class="op">);</span>   <span class="co">// the control word&#39;s second byte is 0x1f: RC = 11 (toward zero)</span></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>  <span class="op">...</span></span></code></pre></div>
+<p>The routine sets the x87 <strong>round-toward-zero</strong> mode and
+stores the result with <code>fistp</code>, so every projected coordinate
+is a truncation, not a round-to-nearest. This is what made the ending's
+grid come out one unit high in places: the port had
+<code>Math.round</code>-like behaviour (or double division) and the demo
+truncates. <code>0x40219a</code>'s warp map and order 3's
+<code>atan</code>/<code>sqrt</code> table builder use the same helper,
+and order 2/3/7's truncations follow from it.</p>
+<h2 id="7-the-ending-renderer-interpolate-with-3-0x426024">7. The ending
+renderer: interpolate with <code>&gt;&gt;3</code>:
+<code>0x426024</code></h2>
+<p><code>0x426024</code> draws the 26x41 vertex grid as additive,
+textured segments. Two details are worth the read:</p>
+<ul>
+<li>every pair of grid rows gives <strong>8 scanlines</strong>: the row
+is copied, then advanced by <code>(next - current) &gt;&gt; 3</code>
+eight times, so the interpolation is a shift, not a divide (the port's
+<code>drawMesh</code> in <code>web/js/scenes/ending08.js</code>);</li>
+<li>the segments are walked in <strong>9-pixel steps</strong>
+(<code>(v[c+1] - v[c]) &gt;&gt; 3</code> between columns), and each
+pixel is a two-table lookup:
+<code>a = tabA[((y&gt;&gt;8)&amp;0xff)&lt;&lt;8 | ((x&gt;&gt;8)&amp;0xff)]</code>,
+<code>b = tabB[(a&lt;&lt;8) | ((level&gt;&gt;8)&amp;0xff)]</code>, then
+<code>dst = min(255, dst + b)</code>.</li>
+</ul>
+<p>Both tables are 64 KB and the end-a setup copies them over
+<code>[0x8650d0]</code>/<code>[0x8650e0]</code>
+(<code>meshA.bin</code>/<code>meshB.bin</code> in
+<code>web/data/order8/</code>). The renderer is byte-exact on 7/7 dumped
+frames.</p>
+<h2 id="8-what-the-ports-keep-and-what-they-do-not">8. What the ports
+keep, and what they do not</h2>
+<p>The readable ports are in <code>web/js/scenes/</code> and
+<code>web/js/effects/</code>. They reproduce the original's behaviour
+including its bugs, where the bug is visible in the output:</p>
+<ul>
+<li>the additive zooms and the lens read past the ends of their source
+pages (<code>0x419a75</code>'s 256-byte stride), so the ports ship those
+bytes;</li>
+<li>the terrain's <code>edi</code> clobber by <code>0x418718</code>'s
+<code>rep movs</code> is why the terrain is drawn around
+<code>0x4abd38</code>;</li>
+<li>the band's carry (section 2) and the crossfade's 53-bit rounding
+(section 3) are part of the picture, not float noise.</li>
+</ul>
+<p>Where the original is not reproduced: the port drives everything from
+JS arrays and typed buffers rather than x86 registers, and it uses the
+demo's <em>measured</em> per-present clock (the harness's virtual time),
+not the real machine's timing. See the README's "what is exact / what is
+not".</p>
+</body>
+</html>

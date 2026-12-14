@@ -2619,3 +2619,26 @@ not playable.
   rows pass 350 (row 28, the white palette). 30 checks pass, 0 console errors.
 - Commands: `node tools/test-o8gen.mjs`; `O8=/tmp/ad2/o8probe3 node tools/test-order8.mjs`;
   `node tools/fftest.mjs`.
+
+## Session 36 (2026-12-14): write-ups, and why order 5's mode is four presents
+
+- **Write-ups** (the brief's deliverable): `WRITEUP-asm.md` (the self-patching additive zoom blit
+  `0x419a75` and its shift count read from inside the instruction, the rotozoom band `0x41a1ba` and
+  the `adc` carry from `0x41a39a`, the table crossfade `0x418abf` with no clamp, the saturated
+  fades `0x418759`/`0x418781`, the x87 matrix `0x403061` in stack order - `Rx(-a1)*Rz(-a2)*Ry(-a3)`
+  - the round-toward-zero helper `0x40a698`, and the ending renderer's `>>3` interpolation) and
+  `WRITEUP-effects.md` (the shared machinery and order 0..8).  Built with
+  `bash tools/mkwriteups.sh dilemma_angeldust2 web` -> `web/writeups/` (2 pages, 48K) and linked
+  from the three site pages' nav.
+- **Order 5's mode is not the order**: `scenes.order5` comes from `re/o5stages.py`, the whole-chain
+  check, which dumps only the presents it replays - 4 of them, `ms` 0..28.5, rows 0..1 (the frame
+  is not blank: mean level 29/255, 37k nonzero pixels - it is simply 28.5 ms long).  Orders 4, 6,
+  7 and 8 have full-order run scripts (`o4run.py`, `o6run.py`, `o7seq.py`, `o8probe.py`); order 5
+  never had one.
+- New `re/o5run.py` (present 0x409d3f, loop 0x406536..0x4068ed, stops at order 6's setup
+  0x4068f3): records every order-5 present's row, `t`, plate scroll `[0x4257ba]`, `[0x87c124]`,
+  `pages`, `cur`, `win` and the harness clock, dumping every 10th frame and the last five.
+  `web/tools/mkscenes.mjs` now prefers `O5RUN`'s meta over the stage dump, and
+  `web/tools/test-order5run.mjs` replays the whole order and diffs every dumped frame.  The run
+  takes about an hour of harness time (the demo reaches order 5 after ~10,700 presents); started
+  here, not finished, so the shipped `scenes.order5` is still the four-present table.
