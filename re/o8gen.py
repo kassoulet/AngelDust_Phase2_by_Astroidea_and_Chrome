@@ -112,6 +112,13 @@ print('tables %#x %#x' % (tn, tn2), flush=True)
 PAT_A = bytes(((i * 37 + 11) & 0xff) for i in range(0x10000))
 PAT_B = bytes(((i * 5 + 3) & 0xff) for i in range(0x10000))
 
+
+# the two tables the end-a setup copies into [0x8650d0] / [0x8650e0]: the sources are part of the
+# load image, so they are the assets a port ships
+open(os.path.join(out, 'tableA_src.bin'), 'wb').write(rd(0x7d2a28, 0x10000))
+open(os.path.join(out, 'tableB_src.bin'), 'wb').write(rd(0x6549f8, 0x10000))
+print('tables dumped', flush=True)
+
 meta = []
 for k, (t, a1, a2, a3) in enumerate(CASES):
     wr(tn, PAT_A)

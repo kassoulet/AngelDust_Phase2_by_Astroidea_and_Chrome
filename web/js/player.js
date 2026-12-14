@@ -29,6 +29,8 @@ import { Order4Scene } from './scenes/order04.js';
 import { Order5Scene } from './scenes/order05.js';
 import { Order6Scene } from './scenes/order06.js';
 import { Order7Order } from './scenes/order07order.js';
+import { Order8Rows } from './scenes/order08.js';
+import { Order8Ending } from './scenes/ending08.js';
 import { sineTable } from './scenes/order04.js';
 
 const canvas = document.getElementById('screen');
@@ -50,11 +52,13 @@ const modeBtns = {
   order5: document.getElementById('m-order5'),
   order6: document.getElementById('m-order6'),
   order7: document.getElementById('m-order7'),
+  order8: document.getElementById('m-order8'),
   seq: document.getElementById('m-seq'),
 };
 
 // the ported orders in the order the demo plays them; 'seq' runs them on one timeline
-const PORT_ORDERS = ['order0', 'order1', 'order2', 'order3', 'order4', 'order5', 'order6', 'order7'];
+const PORT_ORDERS = ['order0', 'order1', 'order2', 'order3', 'order4', 'order5', 'order6', 'order7',
+  'order8'];
 
 const W = 320, H = 200, NPIX = W * H;
 const PORT_PRESENT_MS = 9.5;      // the original's present clock (2 presents per 19 ms tick)
@@ -369,6 +373,89 @@ function order7Port() {
   return p;
 }
 
+// Order 8 (the ending): 5,131 passes, one present each, from re/o8probe.py's continuous run -
+// 1,579 row passes and the three ending loops (end-a and end-b draw the mesh, end-c moves the
+// two credit pages).  web/js/scenes/order08.js and ending08.js replay them.
+function makeOrder8() {
+  const texts = (a, b) => {
+    const o = new Uint8Array(a.length + b.length);
+    o.set(a, 0); o.set(b, a.length);
+    return o;
+  };
+  const tA = texts(assets.o8.textA, assets.o8.textATail);
+  const tB = texts(assets.o8.textB, assets.o8.textBTail);
+  return {
+    rows: new Order8Rows({
+      picA: assets.o7.picA, picB: assets.o7.picB, zoom: assets.zoom,
+      textA: tA, textB: tB, palD8: assets.o8.palD8, palDc: assets.o8.palDc,
+    }),
+    end: new Order8Ending({
+      tableA: assets.o8.meshA, tableB: assets.o8.meshB, textA: tA, textB: tB,
+    }),
+  };
+}
+
+function order8Port() {
+  const seq = assets.o8seq;
+  const total = seq.length;
+  const ms = new Float64Array(total);
+  for (let i = 0; i < total; i++) ms[i] = seq[i].ms - seq[0].ms;
+  let sc = null;
+  let pass = 0;
+  let token = 0;
+  const p = {
+    id: 'order 8', total, pixels: null, k: -1,
+    msAt: (k) => ms[Math.min(k, total - 1)],
+    kAt(t) {
+      if (t <= ms[0]) return 0;
+      let lo = 0, hi = total - 1;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (ms[mid] <= t) lo = mid; else hi = mid - 1;
+      }
+      return lo;
+    },
+    next() {                                    // one pass; it presents exactly one frame
+      const m = seq[pass];
+      let px;
+      if (m.phase === 'rows') {
+        px = sc.rows.pass({ row: m.row, pages: m.pages, cur: m.cur, t: m.t })[0].pixels;
+      } else if (m.phase === 'end-a') {
+        px = sc.end.passA(m.t);
+      } else if (m.phase === 'end-b') {
+        if (pass === 0 || seq[pass - 1].phase !== 'end-b') sc.end.startB();   // 0x40865e
+        px = sc.end.passB(m.row, m.t);
+      } else {
+        px = sc.end.passC(m.row, m.t);
+      }
+      pass++;
+      p.k++;
+      p.pixels = px;
+      p.note = 'order 8, ' + m.phase + ', row ' + m.row + ', pass ' + pass;
+    },
+    seek(k) {
+      token++;
+      if (!sc || k < p.k) { sc = makeOrder8(); p.k = -1; pass = 0; }
+      while (p.k < k) p.next();
+    },
+    async seekSlow(k) {
+      const my = ++token;
+      if (!sc || k < p.k) { sc = makeOrder8(); p.k = -1; pass = 0; }
+      while (p.k < k) {
+        const stop = performance.now() + 8;
+        while (p.k < k && performance.now() < stop) p.next();
+        if (my !== token) return false;
+        if (p.k < k) {
+          p.note = 'order 8, seeking to pass ' + (k + 1) + ' of ' + total + '...';
+          await new Promise((r) => setTimeout(r, 0));
+        }
+      }
+      return my === token;
+    },
+  };
+  return p;
+}
+
 function selectPort(id) {
   if (!assets) return null;
   if (id === 'seq') return sequencePort();
@@ -393,6 +480,9 @@ function selectPort(id) {
   }
   if (id === 'order7' && assets.o7seq && assets.o7seq.length) {
     return order7Port();
+  }
+  if (id === 'order8' && assets.o8seq && assets.o8seq.length) {
+    return order8Port();
   }
   return null;
 }
@@ -576,6 +666,24 @@ async function loadAssets() {
     };
     modeBtns.order7.hidden = false;
   }
+  // order 8's ending: its own continuous run (re/o8probe.py), the two mesh tables, the two
+  // credit pages and their palettes
+  const [o8seq, o8meshA, o8meshB, o8textA, o8textB, o8tailA, o8tailB, o8palD8, o8palDc]
+    = await Promise.all([
+      fetch('data/order8/timeline.json').then((r) => (r.ok ? r.json() : null)),
+      getBin('data/order8/meshA.bin'), getBin('data/order8/meshB.bin'),
+      getBin('data/order8/textA.bin'), getBin('data/order8/textB.bin'),
+      getBin('data/order8/textA_tail.bin'), getBin('data/order8/textB_tail.bin'),
+      getBin('data/order8/pal_d8.bin'), getBin('data/order8/pal_dc.bin'),
+    ]);
+  if (o8seq && o8seq.length && assets.o7) {
+    assets.o8seq = o8seq;
+    assets.o8 = {
+      meshA: o8meshA, meshB: o8meshB, textA: o8textA, textB: o8textB,
+      textATail: o8tailA, textBTail: o8tailB, palD8: o8palD8, palDc: o8palDc,
+    };
+    modeBtns.order8.hidden = false;
+  }
 }
 
 let assetsLoading = null;
@@ -634,6 +742,7 @@ modeBtns.order4.addEventListener('click', () => setMode('order4'));
 modeBtns.order5.addEventListener('click', () => setMode('order5'));
 modeBtns.order6.addEventListener('click', () => setMode('order6'));
 modeBtns.order7.addEventListener('click', () => setMode('order7'));
+modeBtns.order8.addEventListener('click', () => setMode('order8'));
 modeBtns.seq.addEventListener('click', () => setMode('seq'));
 let seekTimer = 0;
 seek.addEventListener('input', () => {

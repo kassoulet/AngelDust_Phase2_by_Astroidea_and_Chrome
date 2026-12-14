@@ -247,8 +247,30 @@ check(/^all orders: order 0,/.test(await note()), `at 0 %: ${await note()}`);
 await seekTo(1000);
 await settled();
 const seqEnd = await note();
-check(/^all orders: order 7,/.test(seqEnd),
-  `at 100 % the timeline is in order 7: ${seqEnd}`);
+// the timeline now runs through order 8 (or ends in order 7 if its data is missing)
+check(/^all orders: order [78],/.test(seqEnd),
+  `at 100 % the timeline is in order 8: ${seqEnd}`);
+
+// order 8's own mode: a pass of its 5,131-present run, with the seek on the measured clock
+if (await waitFor("!document.getElementById('m-order8').hidden", 30)) {
+  await ev("document.getElementById('m-order8').click()");
+  await waitFor("/^order 8,/.test(document.getElementById('modenote').textContent)", 120);
+  const n8 = await note();
+  check(/^order 8, rows, row [0-9]+, pass 1$/.test(n8), `order 8 starts: ${n8}`);
+  await seekTo(500);
+  await settled();
+  const n8b = await note();
+  check(/^order 8, /.test(n8b) && n8b !== n8, `order 8 seek moves the pass: ${n8b}`);
+  const h1 = await px();
+  await seekTo(0);
+  await settled();
+  await seekTo(500);
+  await settled();
+  const h2 = await px();
+  check(h1.s === h2.s && h1.n === h2.n, 'order 8 replay is a pure function of the time');
+} else {
+  console.log('skip order 8: its button is hidden');
+}
 check(await ev('document.getElementById("modenote").textContent') !== '',
   'the timeline labels each moment with its order and pass');
 

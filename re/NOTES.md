@@ -2575,3 +2575,28 @@ prints the generator as `info` until it matches.
 only fades (`0x418759`, 0xff) and blits when row is 0 and the flag is clear; end-c (`0x408720`)
 moves the two zooms with `t` (`0x4156c4`, `0x41571c`) and fades by row*8.  So order 8 is still
 not playable.
+
+## Session 34 (2026-12-14): order 8's ending loops and the order in the player
+
+- **The generator's two wrong bits.** The matrix was recovered symbolically from the x87 stack
+  (operation order `Rx(-a1)·Rz(-a2)·Ry(-a3)`) and `m[6]`'s sign fixed: matrix 7/7, worst entry
+  error 0.00e+00. The grid's y was not a matrix problem at all: `[0x47bd80]` is the projection's
+  y centre and the routine's tail leaves `t*2600` there, so each call centres on the previous
+  call's value. Chained, all 1,066 vertices' x, y and level match on all 7 cases
+  (`web/tools/test-o8gen.mjs` prints `matrix: 7/7`, `grid: 7/7`).
+- **The loops** (`web/js/scenes/ending08.js`: `Order8Ending.passA/passB/passC`). Replayed on
+  `re/o8probe3.py`'s continuous run: mesh dumps 2,368/2,368 byte for byte, sampled frames
+  367/367. Three differences, all in the wiring:
+  1. end-b's setup `0x40865e` raises `0x87c11f`, so its first row-0 pass takes the fade path with
+     `row*4 = 0`; the port had flag 0 and faded 0xff (49,870 bytes of one frame). `startB()`.
+  2. end-c's second page: `0x408798` is `fsubrs 0x41571c`, i.e. `trunc(160 - t*5)`, not
+     `t*5 - 160` (508-byte sliver on rows 0-31; the later rows are black and hid it).
+  3. rows loop untouched, still 162/162.
+- **Player**: `web/data/order8/timeline.json` (from the probe meta, `t` as the float value:
+  5,131 passes, 1 ms each of 222.383-271.118 s), `order8Port()` (one present per pass, so `k` is
+  the pass index; `startB` on the end-b transition), mode button `m-order8`, all-orders timeline
+  now runs 0-8. `node tools/fftest.mjs`: **29/29 checks pass** (the new ones: the mode's first
+  note `order 8, rows, row 0, pass 1`, a 50 % seek lands at `order 8, end-a, row 15, pass 2566`,
+  and the replay is a pure function of the time).
+- Commands: `node tools/test-o8gen.mjs`; `O8=/tmp/ad2/o8probe3 node tools/test-order8.mjs`;
+  `node tools/fftest.mjs`.

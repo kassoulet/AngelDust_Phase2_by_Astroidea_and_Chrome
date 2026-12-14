@@ -10,6 +10,9 @@
 //   buildGrid(...)                             // 0x4032c8: 1,066 vertices, 12 bytes each
 //   drawMesh(grid, frame, tabA, tabB)          // 0x426024
 
+import { scaleBlitAdd } from '../effects/zoom.js';
+import { subtractFade } from './order07.js';
+
 export const GRID_COLS = 41;                   // 0x29
 export const GRID_ROWS = 26;                   // 0x1a
 export const GRID_LEN = GRID_COLS * GRID_ROWS * 12;   // 0x31f8 bytes at [0x8650e4]
@@ -27,16 +30,17 @@ export function endingMatrix(a1, a2, a3) {
   // Rx(-a1) = [[1,0,0],[0,c1,s1],[0,-s1,c1]]
   // Rz(-a2) = [[c2,s2,0],[-s2,c2,0],[0,0,1]]
   // Ry(-a3) = [[c3,0,-s3],[0,1,0],[s3,0,c3]]
+  // the operation order is the demo's (a symbolic run of 0x403061 gives these expressions)
   const m = new Float64Array(9);
-  m[0] = c2 * c3;
+  m[0] = c3 * c2;
   m[1] = s2;
   m[2] = -c2 * s3;
-  m[3] = -c1 * s2 * c3 + s1 * s3;
+  m[3] = s1 * s3 - s2 * (c1 * c3);
   m[4] = c1 * c2;
-  m[5] = c1 * s2 * s3 + s1 * c3;
-  m[6] = -s1 * s2 * c3 - c1 * s3;
+  m[5] = s2 * s3 * c1 + s1 * c3;
+  m[6] = c1 * s3 + s1 * c3 * s2;
   m[7] = -s1 * c2;
-  m[8] = -s1 * s2 * s3 + c1 * c3;
+  m[8] = c1 * c3 + s2 * s3 * -s1;
   return m;
 }
 
@@ -115,6 +119,71 @@ export function advanceState(state, t) {
   ];
   state.centre = tf * CENTRE_SCALE;
   return state;
+}
+
+// The three ending loops.  All of them clear [0x8764f4] and then draw the two credit pages on
+// it; end-a and end-b draw the mesh underneath first.  The mesh's angles and y centre are the
+// state the previous call left (0x4032c8's tail), so they live in `this.state`.
+export class Order8Ending {
+  constructor({ tableA, tableB, textA, textB, palD8 = null, palDc = null }) {
+    this.tableA = tableA;                      // 0x7d2a28, copied to [0x8650d0] by end-a
+    this.tableB = tableB;                      // 0x6549f8, copied to [0x8650e0]
+    this.textA = textA;                        // 0x733328
+    this.textB = textB;                        // 0x703f28
+    this.f4 = new Uint8Array(FRAME_LEN);       // [0x8764f4]
+    this.grid = new Int32Array(GRID_COLS * GRID_ROWS * 3);
+    this.state = { angles: [0, 0, 0], centre: 0 };
+    this.flag = 0;                             // 0x87c11f
+    this.palD8 = palD8;
+    this.palDc = palDc;
+    this.palRaw = palDc;
+    this.palette = new Uint8Array(768);
+  }
+
+  // 0x4032c8 in full: the grid, the renderer, then the next call's angles and centre
+  mesh(t) {
+    gridFromState(this.state, this.grid);
+    drawMesh(this.grid, this.f4, this.tableA, this.tableB);
+    advanceState(this.state, t);
+  }
+
+  // 0x4085de: clear, mesh, the two credit pages at a fixed position, present
+  passA(t) {
+    this.f4.fill(0);                           // 0x41872a
+    this.mesh(t);
+    scaleBlitAdd(this.textA, this.f4, 0xa0, 0x6e, 0);
+    scaleBlitAdd(this.textB, this.f4, 0xa0, 0x64, 0x1400000);
+    return this.f4;
+  }
+
+  // 0x40865e: end-b's setup raises the flag, so its first pass fades by 0 * 4, not 0xff
+  startB() {
+    this.flag = 1;
+  }
+
+  // 0x40866a: the same picture, with the bar fade 0x418759 driven by the row and the flag
+  passB(row, t) {
+    this.f4.fill(0);
+    this.mesh(t);
+    if (row >= 1) this.flag = 0;               // 0x408687
+    const level = row !== 0 || this.flag !== 0 ? row * 4 : 0xff;
+    subtractFade(this.f4, level);
+    scaleBlitAdd(this.textA, this.f4, 0xa0, 0x6e, 0);
+    scaleBlitAdd(this.textB, this.f4, 0xa0, 0x64, 0x1400000);
+    return this.f4;
+  }
+
+  // 0x408743: no mesh; the two pages move with t = [0x8764b0], fade row * 8
+  passC(row, t) {
+    this.f4.fill(0);
+    const tf = Math.fround(t);
+    const x1 = Math.trunc(tf * 5.0 + 160.0);   // 0x4156c4 = 5.0, 0x41571c = 160.0
+    const x2 = Math.trunc(160.0 - tf * 5.0);   // 0x408798 is fsubrs: 160 - t*5
+    scaleBlitAdd(this.textA, this.f4, x1, 0x6e, 0);
+    scaleBlitAdd(this.textB, this.f4, x2, 0x64, 0x1400000);
+    subtractFade(this.f4, row * 8);
+    return this.f4;
+  }
 }
 
 // 0x426024: the renderer.  Every pair of grid rows gives 8 scanlines: the row is held in a copy

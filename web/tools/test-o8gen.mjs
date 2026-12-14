@@ -47,6 +47,9 @@ ok(`the renderer on the demo's grids: ${frameOk}/${frames} frames byte for byte`
   frameOk === frames && frames > 0);
 
 // ---- the generator: matrix, rotated vectors, steps, grid -----------------------------------
+// the y centre [0x47bd80] is left by the *previous* call's tail (t * 2600), so the cases chain:
+// the probe sets the angles before each call but never resets the centre
+let centre = 0;
 let gridOk = 0, matOk = 0, worstMat = 0;
 for (const m of meta) {
   const dir = path.join(PROBE, String(m.k));
@@ -54,7 +57,8 @@ for (const m of meta) {
   // the matrix 0x47bcf0 is at offset 0x70 of vec.bin (which starts at 0x47bc80)
   const vec = new Float64Array(matRaw.buffer, matRaw.byteOffset + 0x70, 9);
   const wantGridRaw = read(path.join(dir, 'grid.bin'));
-  const res = gridFromState({ angles: m.angles, t: m.t });
+  const res = gridFromState({ angles: m.angles, t: m.t, centre });
+  centre = Math.fround(m.t) * 2600.0;
   // the demo sums the matrix in x87 extended precision, the port in double: entries can differ
   // by an ulp or two (the grid does not, the truncation absorbs it)
   let md = 0, worst = 0;
@@ -66,18 +70,25 @@ for (const m of meta) {
   if (md === 0) matOk++;
   else console.log(`  case ${m.k}: ${md} matrix entries differ by more than 1e-15 (worst ${worst.toExponential(2)})`);
   worstMat = Math.max(worstMat, worst);
+  const dv = new DataView(wantGridRaw.buffer, wantGridRaw.byteOffset, wantGridRaw.length);
   let gd = 0, first = -1;
   for (let i = 0; i < 1066; i++) {
-    const v = new DataView(wantGridRaw.buffer).getInt32(i * 12, true);
-    if (res.grid[i * 3] !== v) { gd++; if (first < 0) first = i; }
+    for (let c = 0; c < 3; c++) {
+      if (res.grid[i * 3 + c] !== dv.getInt32(i * 12 + c * 4, true)) {
+        gd++;
+        if (first < 0) first = i * 3 + c;
+      }
+    }
   }
   if (gd === 0) gridOk++;
-  else console.log(`  case ${m.k}: grid x differs at ${gd} of 1066 vertices, first ${first}`);
+  else console.log(`  case ${m.k}: grid differs at ${gd} of 3198 values, first index ${first}`);
 }
 // NOT asserted yet: the generator is still being matched.  The renderer above is exact, so a
 // grid that matches would make the whole picture exact; until then these are diagnostics.
-console.log(`info the matrix: ${matOk}/${meta.length} cases within 1e-15 (worst ${worstMat.toExponential(2)})`);
-console.log(`info the grid x: ${gridOk}/${meta.length} cases`);
+ok(`the matrix from the three angles: ${matOk}/${meta.length} cases within 1e-15 (worst ${worstMat.toExponential(2)})`,
+  matOk === meta.length);
+ok(`the grid, all 1,066 vertices x {x, y, level}: ${gridOk}/${meta.length} cases`,
+  gridOk === meta.length);
 void applyMatrix; void GRID_COLS; void GRID_ROWS; void GRID_LEN;
 console.log(bad ? 'ending checks FAILED' : 'ending checks passed');
 process.exit(bad ? 1 : 0);

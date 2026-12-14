@@ -369,20 +369,23 @@ one timeline (<b>JS port &middot; all orders</b>), with the same seek.</p>
   <code>0x733328</code> / <code>0x703f28</code> over the lens picture at <code>0xff - 8*(row -
   0x22)</code>. Reproducing the original's blit meant shipping the 1,536 bytes after each text
   page, because its 256-byte row stride reads past the pages' 64,000 bytes (at extent 59 two
-  rows of 63 pixels did); with them the phase is exact. The ending loops (end-a/b/c) are
-  measured but not ported. Their picture is a 26x41 grid of vertices built by
+  rows of 63 pixels did); with them the phase is exact. The ending loops (end-a/b/c) are ported too. Their picture is a 26x41 grid of vertices built by
   <code>0x4032c8</code> through a three-angle rotation matrix (<code>0x403061</code>,
   <code>0x403152</code>) and drawn by <code>0x426024</code> as textured additive segments
   through the two 64 KB tables the end-a setup copies, a new subsystem rather than a variation
-  of the row phase. The probe dumps the vertex grid of every present and the scene's three
-  angles' time values. The renderer <code>0x426024</code> is now ported and <b>byte-exact on 7 of
-  7 dumped frames</b> (<code>re/o8gen.py</code>, <code>web/tools/test-o8gen.mjs</code>,
-  <code>web/js/scenes/ending08.js</code>): every pair of grid rows gives 8 interpolated
-  scanlines, walked in 9-pixel steps with a two-table texture lookup. The generator is decoded
-  but not exact yet - <code>0x403061</code> is <code>Rx(-a1)*Rz(-a2)*Ry(-a3)</code>, the
-  projection is <code>t = |6/depth|</code> with truncation, and the grid's x matches 7/7 while
-  one matrix entry and the grid's y still differ - and the three loops themselves, the two credit
-  zooms and the fades are not wired. Order 8 is therefore not in the player yet.</p>
+  of the row phase. The renderer <code>0x426024</code> is <b>byte-exact on 7 of 7 dumped
+  frames</b> and the generator on the same 7 cases for <b>all 1,066 vertices x {x, y,
+  level}</b> (matrix worst error 0.00) (<code>re/o8gen.py</code>,
+  <code>web/tools/test-o8gen.mjs</code>, <code>web/js/scenes/ending08.js</code>): every pair of
+  grid rows gives 8 interpolated scanlines, walked in 9-pixel steps with a two-table texture
+  lookup. <code>0x403061</code> is <code>Rx(-a1)*Rz(-a2)*Ry(-a3)</code> in that order, the
+  projection is <code>t = |6/depth|</code> truncated, and the y centre is chained from the
+  previous call's tail. Replayed on the probe's own timeline the ending loops give <b>2,368 of
+  2,368 vertex arrays and 367 of 367 sampled frames byte for byte</b>; two original details had
+  to be reproduced - end-b's setup raises the <code>0x87c11f</code> flag (so its first row-0
+  pass fades by 0, not 0xff) and end-c's second page moves with <code>fsubrs</code>, i.e.
+  <code>trunc(160 - t*5)</code>. Order 8 is in the player and in the all-orders timeline (5,131
+  passes over 222.383-271.118 s of the demo's clock).</p>
   <p>Orders 1-7 keep rolling buffers, so their seek is a replay from the order's first
   present (order 7 is 7,103 passes, up to ~8 s in node; the others are a few hundred presents,
   well under a second); order 0 is a pure function of the present clock. The tracker row and

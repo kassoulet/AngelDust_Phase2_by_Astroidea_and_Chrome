@@ -514,21 +514,30 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   the page's 64,000 bytes; the port ships the 1,536 bytes that follow each page in flat memory
   (`0x743328` after the first, `0x713928` after the second) and the port became exact - before
   that, 2 frames of the 162 differed by 63 bytes each (`web/data/order8/*_tail.bin`).  The three
-  ending loops are **not ported**, though their picture now is in part: `web/js/scenes/ending08.js`
-  reproduces the renderer `0x426024` byte for byte (7 of 7 frames of `re/o8gen.py`'s direct
-  calls, `web/tools/test-o8gen.mjs`), i.e. the 8-scanline interpolation of the 26x41 grid and its
-  two-table texture lookup, and the generator is decoded - `0x403061` is
-  `Rx(-a1)*Rz(-a2)*Ry(-a3)`, the projection is `t = |6/depth|` with truncation (`0x40a698` is
-  round-toward-zero, not nearest) and the grid's x already matches 7/7 - but one matrix entry
-  and the grid's y still differ, so the generator is not claimed exact yet.  All three ending
-  loops call `0x4032c8`, which fills a 26x41 grid of
-  12-byte vertices with a three-angle rotation matrix (`0x403061`, `0x403152`) and a projection,
-  and `0x426024`, which draws that grid as textured additive segments through the two 64 KB
-  tables the end-a setup copies over `[0x8650d0]` / `[0x8650e0]`.  That is a new subsystem, not
-  a variation of the scenes above (it is decoded in `re/NOTES.md`, session 29); the probe now
-  also dumps each present's 12,792-byte vertex array (`m<pass>.bin`) and the three `t` values so
-  it can be ported stage by stage.  The ending loops' passes are in the probe's meta but the
-  test skips them, and order 8 is **not in the player** yet for that reason.
+  ending loops are ported too (`web/js/scenes/ending08.js`), so the whole order 8 is readable JS.
+  They call `0x4032c8`, which fills a 26x41 grid of 12-byte vertices with a three-angle
+  rotation matrix (`0x403061`, `0x403152`) and a projection, and `0x426024`, which draws that
+  grid as textured additive segments through the two 64 KB tables the end-a setup copies over
+  `[0x8650d0]` / `[0x8650e0]` - a new subsystem, not a variation of the scenes above.  Both
+  match the demo's own code exactly on `re/o8gen.py`'s 7 direct cases: the renderer `0x426024`
+  7/7 frames (the 8-scanline interpolation and its two-table lookup, `web/tools/test-o8gen.mjs`),
+  the matrix 7/7 with every entry within 1e-15 (worst 0.00e+00) and **all 1,066 vertices x
+  {x, y, level}** 7/7.  Three measured details make that exact: `0x403061` is `Rx(-a1)·Rz(-a2)·
+  Ry(-a3)` in that operation order (recovered symbolically from the x87 stack), the projection
+  truncates (`0x40a698` sets round-toward-zero, CW second byte `0x1f`, not nearest), and the
+  y centre `[0x47bd80]` is *chained* - the projection's tail leaves `t*2600` there and the next
+  call centres on it, which is what the generator had wrong, not a matrix entry.  Replayed on
+  the probe's own timeline (`re/o8probe3.py`, one continuous run to the order's `ret`) the
+  ending loops' **2,368 of 2,368 vertex arrays and 367 of 367 sampled frames are byte for
+  byte**, next to the rows loop's 162/162 (`O8=/tmp/ad2/o8probe3 node
+  web/tools/test-order8.mjs`).  Two bugs were found there: end-b's setup (`0x40865e`) raises the
+  `0x87c11f` flag, so its first row-0 pass fades by `0*4` and not `0xff`; and end-c's second
+  page moves with `fsubrs 0x41571c`, i.e. `trunc(160 - t*5)`, a reverse subtract the port had
+  as `t*5 - 160` (a 508-byte sliver per frame until fixed).  Order 8 is in the player and in the
+  all-orders timeline: `web/data/order8/timeline.json` holds one record per pass (`phase`, `row`,
+  `pages`, `cur`, `t`, `ms`, `presents`), **5,131 passes / 5,131 presents over 222.383-271.118 s**
+  of the demo's clock, and each pass shows exactly one frame.  `web/tools/fftest.mjs` checks the
+  mode in headless Firefox (start, a seek to 50 %, replay determinism).
 
 - **The 16 ms timer** (`0x401150`) adds `[0x8764ac]` to `[0x8764b0]` as a float32: 0.05 per
   tick in order 3, 0.01 in order 4, 0.02 in order 6. The harness did not run it until session
@@ -577,9 +586,9 @@ Read from the disassembly and, where stated, measured in the harness.
 
 ## Next steps
 
-1. Finish order 8: the three ending loops (`end-a` `0x40858b`, `end-b` `0x408654`, `end-c`
-   `0x408720`, whose picture `0x4032c8` draws), then wire order 8 into the player and the
-   order-7 sequence's exit.
+1. Order 8 is done (rows, the three ending loops and the player mode). Next: the music through
+   libopenmpt, and a check that playing the all-orders timeline from order 7 into order 8 carries
+   order 7's buffers the way the demo does (the probe's order 8 starts from the load state).
 2. Orders 2-6's tests were re-run in session 26 after regenerating every probe dump and all
    pass: order 2 40/40 blur and 40/40 dither+zoom, order 3 700/700 on each of its stages, order
    4 every check including its 40 timeline presents, order 5 all its direct stages plus its
