@@ -16,6 +16,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import http from 'http';
+import { loadTimeline, kAt as nodeKAt, replayFrames, paletteRGBA, frameRGBA } from './o7frame.mjs';
 
 const ROOT = new URL('../', import.meta.url).pathname;
 const MIME = {
@@ -37,17 +38,11 @@ await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const BASE = `http://127.0.0.1:${server.address().port}/`;
 
 // ---- the timeline the player ships ------------------------------------------------
-const tl = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/order7/timeline.json'), 'utf8'));
-const t0 = tl[0].ms;
-const ms = [], passOf = [];
-tl.forEach((m, i) => { for (let j = 0; j < m.presents; j++) { ms.push(m.ms - t0); passOf.push(i); } });
-const total = ms.length, end = ms[total - 1];
-const kAt = (t) => {
-  if (t <= ms[0]) return 0;
-  let lo = 0, hi = total - 1;
-  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (ms[mid] <= t) lo = mid; else hi = mid - 1; }
-  return lo;
-};
+const { tl, ms, passOf, end } = loadTimeline();
+const total = ms.length;
+const kAt = (t) => nodeKAt(ms, t);
+// the order-7 port replayed here from the shipped data, for the canvas comparison
+const LUT = paletteRGBA();
 
 // ---- Firefox ----------------------------------------------------------------------
 const port = 9900 + Math.floor(Math.random() * 90);
@@ -107,9 +102,16 @@ const PX = `(() => {
   return JSON.stringify({ n: seen.size, s: s });
 })()`;
 const px = async () => JSON.parse(await ev(PX));
+const canvasBytes = async () => Buffer.from(await ev(`(() => {
+  const d = document.getElementById('screen').getContext('2d').getImageData(0, 0, 320, 200).data;
+  let s = ''; for (let i = 0; i < d.length; i += 8192) s += String.fromCharCode(...d.subarray(i, i + 8192));
+  return btoa(s);
+})()`), 'base64');
 const seekTo = (v) => ev(`(() => { const s = document.getElementById('seek'); s.value = '${v}';
   s.dispatchEvent(new Event('input')); })()`);
 const note = () => ev("document.getElementById('modenote').textContent");
+// a long order-7 seek replays in slices and labels itself "seeking": wait for it to finish
+const settled = () => waitFor("!document.getElementById('modenote').textContent.includes('seeking')", 120);
 const clock = () => ev("document.getElementById('tcur').textContent");
 
 // ---- 1. the site pages ------------------------------------------------------------
@@ -158,17 +160,36 @@ check(Math.abs(secs(tend7) - end / 1000) < 1,
 
 // each seek slides to a thousandth of the timeline: the player should then show the present
 // the measured timeline says that millisecond is, i.e. the pass recorded for it
-const hash = new Map();
+const seeks = [];
 for (const frac of [0.25, 0.5, 0.75]) {
   const k = Math.round(frac * (total - 1));
   const v = Math.round((ms[k] / end) * 1000);
   const pos = (v / 1000) * end;
   const kk = kAt(pos), passIdx = passOf[kk], m = tl[passIdx];
+  const t0w = Date.now();
   await seekTo(v);
+  await settled();
+  seeks.push({ frac, v, kk, ms: Date.now() - t0w });
   const got = await note();
   const want = `order 7, ${m.phase}, row ${m.row}, pass ${passIdx + 1}`;
   check(got.startsWith(want), `seek ${(frac * 100).toFixed(0)} %: want "${want}", got "${got}"`);
-  hash.set(frac, await px());
+}
+// the canvas must be the port's own frame for that present: replay the same present in node
+// from web/data and compare the RGBA byte for byte
+const frames = replayFrames(tl, new Set(seeks.map((s) => s.kk)));
+const hash = new Map();
+for (const s of seeks) {
+  await seekTo(s.v);
+  await settled();
+  const got = await canvasBytes();
+  const exp = frameRGBA(frames.get(s.kk), LUT);
+  let d = 0, first = -1;
+  for (let i = 0; i < exp.length; i++) if (got[i] !== exp[i]) { d++; if (first < 0) first = i; }
+  check(got.length === exp.length && d === 0,
+    `seek ${(s.frac * 100).toFixed(0)} % (present ${s.kk}): canvas vs the node frame of that`
+    + ` present - ${d === 0 ? 'identical' : d + ' bytes differ, first ' + first}`
+    + ` (seek took ${s.ms} ms)`);
+  hash.set(s.frac, await px());
 }
 
 // the frame is a pure function of the time: leave the mode, come back, seek to the same point
@@ -177,12 +198,33 @@ await ev("document.getElementById('m-order7').click()");
 await waitFor("/^order 7,/.test(document.getElementById('modenote').textContent)", 90);
 const v75 = Math.round((ms[Math.round(0.75 * (total - 1))] / end) * 1000);
 await seekTo(v75);
+await settled();
 const again = await px();
 check(hash.get(0.75).s === again.s && hash.get(0.75).n === again.n,
   `order 7 frame is a pure function of the time (${again.n} levels, hash ${again.s})`);
 
+// a long seek (back to 50 %, which replays from the order's first pass) must not freeze the
+// page: the replay runs in slices, so timers keep firing while it works
+const resp = JSON.parse(await ev(`(async () => {
+  const s = document.getElementById('seek');
+  const t0 = performance.now();
+  s.value = '500'; s.dispatchEvent(new Event('input'));
+  const marks = [];
+  for (let i = 0; i < 40; i++) {              // ~800 ms of polling while the seek replays
+    const t = performance.now();
+    await new Promise((r) => setTimeout(r, 20));
+    marks.push(Math.round(performance.now() - t));
+  }
+  return JSON.stringify({ marks, elapsed: Math.round(performance.now() - t0) });
+})()`));
+check(Math.max(...resp.marks) < 250,
+  `a long seek keeps the page responsive: over ${resp.elapsed} ms of polling, 20 ms timers took`
+  + ` at most ${Math.max(...resp.marks)} ms`);
+await settled();
+
 // ---- 4. play / pause --------------------------------------------------------------
 await seekTo(400);
+await settled();
 const playStart = await clock();
 await ev("document.getElementById('play').click()");
 await sleep(1500);
@@ -200,8 +242,10 @@ await ev("document.getElementById('m-seq').click()");
 const seqT = await waitFor("/^all orders:/.test(document.getElementById('modenote').textContent)", 120);
 check(seqT, `all-orders timeline starts: ${await note()}`);
 await seekTo(0);
+await settled();
 check(/^all orders: order 0,/.test(await note()), `at 0 %: ${await note()}`);
 await seekTo(1000);
+await settled();
 const seqEnd = await note();
 check(/^all orders: order 7,/.test(seqEnd),
   `at 100 % the timeline is in order 7: ${seqEnd}`);

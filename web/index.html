@@ -51,7 +51,10 @@
   has loaded (a few seconds). Order 7 is one sequence of loop passes - its three phases and the
   fall-throughs between them - with the timeline measured from one continuous harness run of the
   order: its passes present 0, 1 or 2 frames, so the seek bar maps each measured millisecond to
-  the pass the demo was in then, and the timeline label reads that pass's phase, row and number.</p>
+  the pass the demo was in then, and the timeline label reads that pass's phase, row and number.
+  A seek backwards replays the order from its first pass (a few seconds of work); it runs in
+  slices, so the page stays responsive and the label reads <b>seeking...</b> until the target
+  frame is drawn.</p>
 
   <p class="note">The <b>JS port</b> button draws order 0 with <code>web/js/scenes/order00.js</code>,
   the code <code>web/tools/test-scene0.mjs</code> diffs against the harness frames. Its only assets

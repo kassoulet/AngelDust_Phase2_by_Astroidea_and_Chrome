@@ -2491,3 +2491,39 @@ are excluded (rows 0-198, from byte 1).
 
 With this, every order 2-6 check in the README's list has been run against a fresh dump and
 passes.  There is no Chrome on this machine, so nothing here is a browser result.
+
+## Session 32 (2026-12-14): order 7 in the browser - pixel-exact, and a seek that no longer freezes
+
+Ran `web/tools/fftest.mjs` against the order-7 mode with a real pixel comparison this time.
+`web/tools/o7frame.mjs` builds the order from the data `web/` ships (the same asset list as
+`makeOrder7()` in `player.js`) and replays it to a given present; the test dumps the canvas RGBA
+and compares all 256,000 bytes:
+
+* presents 1775 (25 %), 3543 (50 %) and 5319 (75 %) - **identical**, 0 bytes differ, in every
+  channel. So the browser draws exactly the port's frame for the measured millisecond, not just
+  a frame that looks plausible.
+
+What was broken: the seek replays from the order's first pass, at 0.3-1.1 ms per pass.
+Measured in the page, a seek from the first pass to 50 % (3,543 passes) blocked the thread for
+**4,017 ms**, and the slider handler ran on every `input` event, so dragging from 75 % to 25 %
+queued a multi-second freeze per event.
+
+Fixed in `web/js/player.js`:
+
+* `order7Port()` gained `seekSlow(k)`: the replay runs in ~8 ms slices between `setTimeout(0)`
+  yields, a `token` cancels it when a newer seek arrives, and the label reads
+  `order 7, seeking to present N of 7089...` while it runs. `seekAt()` and `sequencePort()`
+  route a backward seek or a forward jump of more than 400 presents through it, so entering
+  order 7 from the all-orders timeline is sliced too; forward steps (playback, arrow keys) stay
+  synchronous.
+* the seek slider is debounced by 80 ms in the order-7 and all-orders modes (capture mode and
+  orders 0-6 keep the live drag, their replay is short), and sets `seeking...` at once so the
+  user (and the test) can see a seek is in flight.
+
+Re-measured: 20 ms timers fired within **32 ms** over 1,049 ms of polling while a seek ran, and
+the frame appears after ~2.5-3.6 s in total (the same work, no longer blocking). The test now
+checks that too. `fftest.mjs` is **25/25**; `test-player.mjs` (Chrome, not run here) got the
+same waits for the deferred seek.
+
+Not done: checkpoints of the scene state would cut the 3.5 s to well under a second, but the
+order's state is two class instances with typed buffers, so that is a separate piece of work.

@@ -168,6 +168,7 @@ if (await page.eval('!document.getElementById("m-order7").hidden')) {
     const idx = passOf[kAt((v / 1000) * end)], m = tl[idx];
     await page.eval(`(() => { const s = document.getElementById('seek'); s.value = '${v}';
       s.dispatchEvent(new Event('input')); })()`);
+    await page.waitFor('!document.getElementById("modenote").textContent.includes("seeking")');
     const got = await page.eval('document.getElementById("modenote").textContent');
     ok(`order 7 seek ${(frac * 100).toFixed(0)} % shows the timeline's pass`,
       got.startsWith(`order 7, ${m.phase}, row ${m.row}, pass ${idx + 1}`), got);
@@ -177,6 +178,7 @@ if (await page.eval('!document.getElementById("m-order7").hidden')) {
   const v50 = Math.round((ms[Math.round(0.5 * (ms.length - 1))] / end) * 1000);
   await page.eval(`(() => { const s = document.getElementById('seek'); s.value = '${v50}';
     s.dispatchEvent(new Event('input')); })()`);
+  await page.waitFor('!document.getElementById("modenote").textContent.includes("seeking")');
   ok('order 7 frame is a pure function of the time', sum(hashes[1]) === sum(await page.pixels()));
 }
 
@@ -198,6 +200,7 @@ ok('sequence seek moves to a later order', seqNoteMid !== seqNote, seqNoteMid);
 ok('sequence seek changes the frame', sum(seq0) !== sum(seq1));
 await page.eval(`(() => { const s = document.getElementById('seek'); s.value = '1000';
   s.dispatchEvent(new Event('input')); })()`);
+await page.waitFor('!document.getElementById("modenote").textContent.includes("seeking")');
 const seqNoteEnd = await page.eval('document.getElementById("modenote").textContent');
 const lastOrder = await page.eval('!document.getElementById("m-order7").hidden') ? 'order 7'
   : portIds.includes('order6') ? 'order 6'

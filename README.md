@@ -317,17 +317,25 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   the order's first present, each with a scene seek, plus the all-orders timeline). That Chrome run
   predates the order-7 block added to it, and **it has not been run with it** (this machine has no
   Chrome). The same checks were run in headless Firefox over WebDriver BiDi
-  (`node web/tools/fftest.mjs`, which serves `web/` itself): **21 of 21 checks pass**, including
-  order 7. Order 7's presents are not evenly spaced (a loop pass presents 0, 1 or 2 frames), so
+  (`node web/tools/fftest.mjs`, which serves `web/` itself): **25 of 25 checks pass**, including
+  order 7. The canvas is compared with the port itself replayed in node from the shipped data
+  (`web/tools/o7frame.mjs`, the same asset list as the player): at present 1775, 3543 and 5319
+  the 256,000 RGBA bytes are **identical**, so the browser is drawing exactly the port's frame
+  for that measured millisecond. Order 7's presents are not evenly spaced (a loop pass presents 0, 1 or 2 frames), so
   the seek bar no longer maps a time to `round(ms / 9.5)`: `order7Port().kAt(ms)` takes the last
   present whose measured millisecond is at or before the time, and the test confirms that seeks
   to 25 %, 50 % and 75 % of the timeline show exactly the phase, row and pass
   `web/data/order7/timeline.json` records for those milliseconds (passes 1776, 3544, 5320 of
   7,103), that the frame is a pure function of the time, that play advances and pause freezes it,
   that the end-of-timeline label is order 7's own 1:07.5 (it used to show the capture's 20.7 s in
-  every port mode), and that the all-orders timeline ends in order 7. The same mapping was added
+  every port mode), and that   the all-orders timeline ends in order 7. The same mapping was added
   for the orders that ship a per-present `ms` table, and the port buttons now appear as soon as
-  their data loads instead of after another port button is pressed.
+  their data loads instead of after another port button is pressed. Replaying the order is not
+  free - 0.3 to 1.1 ms per pass, so a seek from the first pass to 50 % costs about 3.5 s - so a
+  backward or long forward seek now runs in ~8 ms slices: the page keeps painting and responding
+  (20 ms timers fired within 32 ms over a second of polling while a seek ran) and the label reads
+  `seeking...` until the target present is drawn; the slider is debounced by 80 ms in the order-7
+  and all-orders modes so a drag starts one replay, not one per pixel.
   The order after order 6 (setup `0x406c57`) has **three phases**, each with its own present
   call (`0x40727a` into `[0x8764f0]`, `0x40751c` into that buffer + 0xfa00, `0x407fdc` into
   `[0x8764f4]`); the earlier "order 7 starts at `0x407cb5`" was wrong, that address is a

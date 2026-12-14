@@ -301,7 +301,14 @@ one timeline (<b>JS port &middot; all orders</b>), with the same seek.</p>
   headless Chrome (<code>web/tools/test-player.mjs</code>): it loads, plays, pauses, seeks, keeps
   the 4:3 aspect and runs the port modes without console errors. This machine has no Chrome, so
   that script's new order-7 block has not been run; the checks were run instead in headless
-  Firefox over WebDriver BiDi (<code>web/tools/fftest.mjs</code>: 21/21, including order 7).
+  Firefox over WebDriver BiDi (<code>web/tools/fftest.mjs</code>: 25/25, including order 7).
+  That run also compares the canvas with the port replayed in node from the shipped data
+  (<code>web/tools/o7frame.mjs</code>): at presents 1775, 3543 and 5319 all 256,000 RGBA bytes
+  are identical. Replaying order 7 costs 0.3-1.1 ms per pass, so a seek from its first pass to
+  50 % is about 3.5 s of work; it now runs in ~8 ms slices (the page answered 20 ms timers
+  within 32 ms over a second of polling during a seek, and the label reads
+  <code>seeking...</code> until the frame is drawn), and the slider is debounced by 80 ms in
+  the order-7 and all-orders modes so a drag starts one replay.
   Order 7's passes present 0, 1 or 2 frames, so the seek bar maps a measured millisecond to the
   last present at or before it (<code>kAt</code>) rather than <code>round(ms / 9.5)</code>: seeks
   to 25, 50 and 75 % show the phase, row and pass the measured timeline records there, and the

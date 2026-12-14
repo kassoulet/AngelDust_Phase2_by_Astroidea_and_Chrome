@@ -216,9 +216,17 @@ function sequencePort() {
       const local = Math.max(0, Math.min(part.dur, ms - part.start));
       const k = Math.min(part.port.total - 1,
         part.port.kAt ? part.port.kAt(local) : Math.round(local / PORT_PRESENT_MS));
+      const done = () => {
+        this.pixels = part.port.pixels;
+        this.note = 'all orders: ' + part.port.note;
+      };
+      // order 7 replays seconds' worth of passes: defer instead of blocking the page
+      if (part.port.seekSlow && part.port.k >= 0 && (k < part.port.k || k - part.port.k > 400)) {
+        return part.port.seekSlow(k).then((ok) => { if (ok) done(); return ok; });
+      }
       part.port.seek(k);
-      this.pixels = part.port.pixels;
-      this.note = 'all orders: ' + part.port.note;
+      done();
+      return null;
     },
   };
 }
@@ -293,6 +301,34 @@ function order7Port() {
   }
   let scene = null;
   let pass = 0, frames = null, f = 0;
+  let token = 0;                                 // a newer seek invalidates a sliced one
+  // replay while this.k < k; with a deadline it stops early and returns false
+  const advance = (to, until) => {
+    while (p.k < to) {
+      if (!frames) {
+        const m = seq[pass++];
+        frames = scene.pass({ row: m.row, pages: m.pages, t: m.t });
+        f = 0;
+        if (!frames.length) { frames = null; continue; }
+      }
+      p.pixels = frames[f++];
+      p.k++;
+      if (f >= frames.length) frames = null;
+      if (until && performance.now() > until) return false;
+    }
+    return true;
+  };
+  const restart = () => {
+    scene = makeOrder7();
+    p.k = -1;
+    pass = 0;
+    frames = null;
+    f = 0;
+  };
+  const label = () => {
+    const m = seq[pass - 1];
+    p.note = 'order 7, ' + m.phase + ', row ' + m.row + ', pass ' + pass + ' (t ' + m.t + ')';
+  };
   const p = {
     id: 'order 7', total, pixels: null, k: -1,
     msAt: (k) => ms[Math.min(k, total - 1)],
@@ -307,28 +343,27 @@ function order7Port() {
       }
       return lo;
     },
-    seek(k) {
-      if (!scene || k < this.k) {                 // replay from the order's first pass
-        scene = makeOrder7();
-        this.k = -1;
-        pass = 0;
-        frames = null;
-        f = 0;
-      }
-      while (this.k < k) {
-        if (!frames) {
-          const m = seq[pass++];
-          frames = scene.pass({ row: m.row, pages: m.pages, t: m.t });
-          f = 0;
-          if (!frames.length) { frames = null; continue; }
+    seek(k) {                                     // synchronous: forward steps are cheap
+      token++;
+      if (!scene || k < p.k) restart();           // replay from the order's first pass
+      advance(k, 0);
+      label();
+    },
+    // a long replay costs 0.3-1.1 ms per pass (up to ~8 s for the whole order), so it runs in
+    // ~8 ms slices: the page keeps painting the frame it has and a newer seek cancels this one
+    async seekSlow(k) {
+      const my = ++token;
+      if (!scene || k < p.k) restart();
+      while (p.k < k) {
+        advance(k, performance.now() + 8);
+        if (my !== token) return false;
+        if (p.k < k) {
+          p.note = 'order 7, seeking to present ' + (k + 1) + ' of ' + total + '...';
+          await new Promise((r) => setTimeout(r, 0));
         }
-        this.pixels = frames[f++];
-        this.k++;
-        if (f >= frames.length) frames = null;
       }
-      const m = seq[pass - 1];
-      this.note = 'order 7, ' + m.phase + ', row ' + m.row + ', pass ' + pass
-        + ' (t ' + m.t + ')';
+      label();
+      return my === token;
     },
   };
   return p;
@@ -362,22 +397,40 @@ function selectPort(id) {
   return null;
 }
 
+let drawToken = 0;
+
+// a seek that would replay hundreds of passes is deferred: returns a promise, else null
+function seekAt(p, t) {
+  const k = Math.min(p.total - 1, Math.max(0,
+    p.kAt ? p.kAt(t) : Math.round(t / PORT_PRESENT_MS)));
+  // backwards always replays from the order's first pass, and a long forward jump costs the
+  // same: both go through the sliced path
+  if (p.seekSlow && p.k >= 0 && (k < p.k || k - p.k > 400)) return p.seekSlow(k);
+  p.seek(k);
+  return null;
+}
+
 function drawPort() {
   if (!port) {                                  // still loading
     modenote.textContent = 'loading the port...';
     return;
   }
-  if (port.seekTime) {
-    port.seekTime(pos);
-  } else {
-    const k = Math.min(port.total - 1, Math.max(0,
-      port.kAt ? port.kAt(pos) : Math.round(pos / PORT_PRESENT_MS)));
-    port.seek(k);
+  const p = port, my = ++drawToken;
+  const paint = () => {
+    const lut = assets.lut, px = p.pixels, rgba = assets.rgba;
+    for (let i = 0; i < NPIX; i++) rgba[i] = lut[px[i]];
+    ctx.putImageData(assets.img, 0, 0);
+    modenote.textContent = p.note;
+  };
+  const pending = p.seekTime ? p.seekTime(pos) : seekAt(p, pos);
+  if (pending) {
+    modenote.textContent = p.note || 'seeking...';
+    pending.then((ok) => {
+      if (ok !== false && my === drawToken && port === p && mode !== 'capture') paint();
+    });
+    return;
   }
-  const lut = assets.lut, px = port.pixels, rgba = assets.rgba;
-  for (let i = 0; i < NPIX; i++) rgba[i] = lut[px[i]];
-  ctx.putImageData(assets.img, 0, 0);
-  modenote.textContent = port.note;
+  paint();
 }
 
 function draw() {
@@ -582,10 +635,17 @@ modeBtns.order5.addEventListener('click', () => setMode('order5'));
 modeBtns.order6.addEventListener('click', () => setMode('order6'));
 modeBtns.order7.addEventListener('click', () => setMode('order7'));
 modeBtns.seq.addEventListener('click', () => setMode('seq'));
+let seekTimer = 0;
 seek.addEventListener('input', () => {
   const a = rangeStart(), b = rangeEnd();
   pos = a + (Number(seek.value) / 1000) * (b - a);
-  draw();
+  clearTimeout(seekTimer);
+  if (mode === 'capture' || !port || !(port.seekSlow || port.id === 'all orders')) {
+    draw();                                     // cheap: keep the drag live
+  } else {
+    modenote.textContent = 'seeking...';        // visible at once: the draw below is deferred
+    seekTimer = setTimeout(draw, 80);           // order 7 replays: one seek per drag, not 60
+  }
 });
 addEventListener('keydown', (e) => {
   if (e.code === 'Space') { e.preventDefault(); setPlaying(!playing); }
