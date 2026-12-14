@@ -92,9 +92,9 @@ for (const m of rest) {
   if (m.phase === 'end-b' && prevPhase !== 'end-b') end.startB();   // 0x40865e
   prevPhase = m.phase;
   const t = f32(m.t);
-  const out = m.phase === 'end-a' ? end.passA(t)
+  const out = (m.phase === 'end-a' ? end.passA(t)
     : m.phase === 'end-b' ? end.passB(m.row, t)
-      : end.passC(m.row, t);
+      : end.passC(m.row, t)).pixels;
   const meshFile = path.join(PROBE, `m${String(m.n).padStart(5, '0')}.bin`);
   if (m.phase !== 'end-c' && fs.existsSync(meshFile)) {
     const want = new Int32Array(read(meshFile).buffer.slice(0));

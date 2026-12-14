@@ -2600,3 +2600,22 @@ not playable.
   and the replay is a pure function of the time).
 - Commands: `node tools/test-o8gen.mjs`; `O8=/tmp/ad2/o8probe3 node tools/test-order8.mjs`;
   `node tools/fftest.mjs`.
+
+## Session 35 (2026-12-14): the player draws each frame with the demo's own palette
+
+- Found while wiring order 8: `drawPort` used one fixed LUT (order 0's colour table) for every
+  mode, though the ports already returned `palette`/`palRaw`. The demo's present expands whatever
+  is in `[0x8764d8]`/`[0x8764dc]` (`0x409d04`), and order 8 changes it (rows 28-31/60-63 fill it
+  with 0x3f, every listed row walks it, the ending's end-a setup expands `[0x8764d8]`), so order 8
+  was displayed in the wrong colours.
+- Fix: `web/js/player.js`'s `drawPort` builds a 256-entry LUT from `p.palette` when the frame has
+  one; `ending08.js` now takes `palD8`/`palDc`, expands `palD8` in the constructor (the `0x409d04`
+  formula, `<< 2` stored B,G,R) and returns `{ pixels, palette }` from `passA/passB/passC`. Rows
+  frames already carried theirs.
+- Checked: order 0's archive-derived palette equals `data/order0/palette.bin` (0/768 bytes), so
+  only order 8's colours move. A new node reference `web/tools/o8frame.mjs` (same assets as
+  `makeOrder8()`, replays passes 0..k, RGBA through the frame's palette) is compared with the
+  browser canvas in `web/tools/fftest.mjs`: **identical** at end-a pass 2,566 (50 % seek) and at
+  rows pass 350 (row 28, the white palette). 30 checks pass, 0 console errors.
+- Commands: `node tools/test-o8gen.mjs`; `O8=/tmp/ad2/o8probe3 node tools/test-order8.mjs`;
+  `node tools/fftest.mjs`.

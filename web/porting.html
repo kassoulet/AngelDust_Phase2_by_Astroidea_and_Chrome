@@ -385,7 +385,10 @@ one timeline (<b>JS port &middot; all orders</b>), with the same seek.</p>
   to be reproduced - end-b's setup raises the <code>0x87c11f</code> flag (so its first row-0
   pass fades by 0, not 0xff) and end-c's second page moves with <code>fsubrs</code>, i.e.
   <code>trunc(160 - t*5)</code>. Order 8 is in the player and in the all-orders timeline (5,131
-  passes over 222.383-271.118 s of the demo's clock).</p>
+  passes over 222.383-271.118 s of the demo's clock). The player also draws every frame with the
+  demo's own palette now: a port frame carries its expanded display table (order 8's rows flash
+  and palette walk, and the ending's <code>[0x8764d8]</code>), and the canvas is byte-identical
+  to the same pass replayed in node (end-a pass 2,566 and rows pass 350, the white palette).</p>
   <p>Orders 1-7 keep rolling buffers, so their seek is a replay from the order's first
   present (order 7 is 7,103 passes, up to ~8 s in node; the others are a few hundred presents,
   well under a second); order 0 is a pure function of the present clock. The tracker row and

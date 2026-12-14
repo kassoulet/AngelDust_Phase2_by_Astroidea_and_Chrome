@@ -391,6 +391,7 @@ function makeOrder8() {
     }),
     end: new Order8Ending({
       tableA: assets.o8.meshA, tableB: assets.o8.meshB, textA: tA, textB: tB,
+      palD8: assets.o8.palD8, palDc: assets.o8.palDc,
     }),
   };
 }
@@ -417,20 +418,21 @@ function order8Port() {
     },
     next() {                                    // one pass; it presents exactly one frame
       const m = seq[pass];
-      let px;
+      let frame;
       if (m.phase === 'rows') {
-        px = sc.rows.pass({ row: m.row, pages: m.pages, cur: m.cur, t: m.t })[0].pixels;
+        frame = sc.rows.pass({ row: m.row, pages: m.pages, cur: m.cur, t: m.t })[0];
       } else if (m.phase === 'end-a') {
-        px = sc.end.passA(m.t);
+        frame = sc.end.passA(m.t);
       } else if (m.phase === 'end-b') {
         if (pass === 0 || seq[pass - 1].phase !== 'end-b') sc.end.startB();   // 0x40865e
-        px = sc.end.passB(m.row, m.t);
+        frame = sc.end.passB(m.row, m.t);
       } else {
-        px = sc.end.passC(m.row, m.t);
+        frame = sc.end.passC(m.row, m.t);
       }
       pass++;
       p.k++;
-      p.pixels = px;
+      p.pixels = frame.pixels;
+      p.palette = frame.palette;
       p.note = 'order 8, ' + m.phase + ', row ' + m.row + ', pass ' + pass;
     },
     seek(k) {
@@ -507,7 +509,16 @@ function drawPort() {
   }
   const p = port, my = ++drawToken;
   const paint = () => {
-    const lut = assets.lut, px = p.pixels, rgba = assets.rgba;
+    // a frame carries its own expanded display palette when the demo's is not order 0's
+    const pal = p.palette;
+    let lut = assets.lut;
+    if (pal) {
+      lut = new Uint32Array(256);
+      for (let i = 0; i < 256; i++) {
+        lut[i] = (0xff000000 | (pal[3 * i + 2] << 16) | (pal[3 * i + 1] << 8) | pal[3 * i]) >>> 0;
+      }
+    }
+    const px = p.pixels, rgba = assets.rgba;
     for (let i = 0; i < NPIX; i++) rgba[i] = lut[px[i]];
     ctx.putImageData(assets.img, 0, 0);
     modenote.textContent = p.note;

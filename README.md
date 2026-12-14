@@ -539,6 +539,18 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   of the demo's clock, and each pass shows exactly one frame.  `web/tools/fftest.mjs` checks the
   mode in headless Firefox (start, a seek to 50 %, replay determinism).
 
+- **The player draws each frame with the demo's own palette** (session 35). The demo's present
+  expands whatever palette `[0x8764d8]`/`[0x8764dc]` hold (`0x409d04`) and the orders keep
+  different tables there; the player used one fixed LUT (order 0's colour table) for every mode,
+  so order 8's frames - its rows 28-31/60-63 white flash, its palette walk, and the ending,
+  which expands `[0x8764d8]` in end-a's setup - were shown in the wrong colours. `drawPort` now
+  builds the LUT from a frame's own `palette` when the port supplies one (`web/js/scenes/order08.js`
+  and `ending08.js` do; the ending's constructor expands `pal_d8.bin` like `0x409d04`).  Measured:
+  the canvas is **identical** to the same pass replayed in node from `web/data`
+  (`web/tools/o8frame.mjs`, 256,000 RGBA bytes) at end-a pass 2,566 and at rows pass 350
+  (row 28, the white palette), and order 0's archive-derived palette equals
+  `web/data/order0/palette.bin` (0 of 768 bytes differ), so the other modes' colours do not move.
+
 - **The 16 ms timer** (`0x401150`) adds `[0x8764ac]` to `[0x8764b0]` as a float32: 0.05 per
   tick in order 3, 0.01 in order 4, 0.02 in order 6. The harness did not run it until session
   22, so the dumps before that carry a frozen `t`. Order 3's warp scroll follows it, so the

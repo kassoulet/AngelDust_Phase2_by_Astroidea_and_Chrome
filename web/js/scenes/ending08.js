@@ -137,7 +137,23 @@ export class Order8Ending {
     this.palD8 = palD8;
     this.palDc = palDc;
     this.palRaw = palDc;
+    // end-a's setup expands [0x8764d8] (0x409d04), and nothing in the ending walks it
     this.palette = new Uint8Array(768);
+    if (palD8) this.expand(palD8);
+  }
+
+  // 0x409d04: palette -> the display table, each byte shifted left 2, stored B,G,R
+  expand(pal) {
+    const p = this.palette;
+    for (let i = 0; i < 256; i++) {
+      p[3 * i] = pal[3 * i + 2] << 2;
+      p[3 * i + 1] = pal[3 * i + 1] << 2;
+      p[3 * i + 2] = pal[3 * i] << 2;
+    }
+  }
+
+  frame() {
+    return { pixels: this.f4, palette: this.palette };
   }
 
   // 0x4032c8 in full: the grid, the renderer, then the next call's angles and centre
@@ -153,7 +169,7 @@ export class Order8Ending {
     this.mesh(t);
     scaleBlitAdd(this.textA, this.f4, 0xa0, 0x6e, 0);
     scaleBlitAdd(this.textB, this.f4, 0xa0, 0x64, 0x1400000);
-    return this.f4;
+    return this.frame();
   }
 
   // 0x40865e: end-b's setup raises the flag, so its first pass fades by 0 * 4, not 0xff
@@ -170,7 +186,7 @@ export class Order8Ending {
     subtractFade(this.f4, level);
     scaleBlitAdd(this.textA, this.f4, 0xa0, 0x6e, 0);
     scaleBlitAdd(this.textB, this.f4, 0xa0, 0x64, 0x1400000);
-    return this.f4;
+    return this.frame();
   }
 
   // 0x408743: no mesh; the two pages move with t = [0x8764b0], fade row * 8
@@ -182,7 +198,7 @@ export class Order8Ending {
     scaleBlitAdd(this.textA, this.f4, x1, 0x6e, 0);
     scaleBlitAdd(this.textB, this.f4, x2, 0x64, 0x1400000);
     subtractFade(this.f4, row * 8);
-    return this.f4;
+    return this.frame();
   }
 }
 

@@ -17,6 +17,7 @@ import os from 'os';
 import path from 'path';
 import http from 'http';
 import { loadTimeline, kAt as nodeKAt, replayFrames, paletteRGBA, frameRGBA } from './o7frame.mjs';
+import { loadOrder8, kAt as o8kAt, replayOrder8, frameRGBA as o8frameRGBA } from './o8frame.mjs';
 
 const ROOT = new URL('../', import.meta.url).pathname;
 const MIME = {
@@ -261,6 +262,34 @@ if (await waitFor("!document.getElementById('m-order8').hidden", 30)) {
   await settled();
   const n8b = await note();
   check(/^order 8, /.test(n8b) && n8b !== n8, `order 8 seek moves the pass: ${n8b}`);
+  // the canvas must be the port's own frame, drawn with the frame's own palette (end-a expands
+  // [0x8764d8], which is not order 0's table)
+  const o8 = loadOrder8();
+  const kk = o8kAt(o8.ms, 0.5 * o8.end);
+  const diffRGBA = (got, exp) => {
+    if (got.length !== exp.length) return `length ${got.length} vs ${exp.length}`;
+    let d = 0, first = -1;
+    for (let i = 0; i < exp.length; i++) if (got[i] !== exp[i]) { d++; if (first < 0) first = i; }
+    return d === 0 ? 'identical' : d + ' bytes differ, first ' + first;
+  };
+  let w8 = replayOrder8(kk);
+  check(diffRGBA(await canvasBytes(), o8frameRGBA(w8.pixels, w8.palette)) === 'identical',
+    `order 8 at 50 % (pass ${kk + 1}): canvas vs the node frame of that pass - `
+    + diffRGBA(await canvasBytes(), o8frameRGBA(w8.pixels, w8.palette)));
+  // a pass whose row flashes the display palette white (rows 28-31): the palette path itself
+  const wf = o8.tl.findIndex((m) => m.phase === 'rows' && m.row >= 28 && m.row <= 31);
+  if (wf >= 0) {
+    const v = Math.ceil((o8.ms[wf] / o8.end) * 1000);   // round up so kAt lands on wf itself
+    await seekTo(v);
+    await settled();
+    const k2 = o8kAt(o8.ms, (v / 1000) * o8.end);
+    w8 = replayOrder8(k2);
+    const res = diffRGBA(await canvasBytes(), o8frameRGBA(w8.pixels, w8.palette));
+    check(res === 'identical',
+      `order 8 pass ${k2 + 1} (row ${o8.tl[k2].row}, white palette): canvas vs the node frame - ` + res);
+  }
+  await seekTo(500);
+  await settled();
   const h1 = await px();
   await seekTo(0);
   await settled();
