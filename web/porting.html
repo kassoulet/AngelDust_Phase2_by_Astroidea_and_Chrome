@@ -310,8 +310,8 @@ one timeline (<b>JS port &middot; all orders</b>), with the same seek.</p>
   ported now (<code>re/o7probe2.py</code> dumps 15 first-phase and 12 second-phase presents from
   the demo's own code): the first phase is <b>14 of 15 presents byte for byte</b> (present 8
   differs in 560 bytes inside the rotozoom band, first at x 76, y 11) and the second phase's
-  terrain is <b>1 of 12</b>, its horizon 1-3 rows below the demo's, so no order-7 frame is
-  claimed yet. The third phase (<code>0x407fdc</code>) is not ported. Orders 1-6 keep rolling
+  terrain is <b>1 of 12</b>, its horizon 1-3 rows below the demo's (20,724-22,732 differing
+  bytes of 64,000 per present), so no order-7 frame is claimed yet. The third phase (<code>0x407fdc</code>) is not ported. Orders 1-6 keep rolling
   buffers, so their seek is a replay from the order's first present (a few hundred presents,
   well under a second); order 0 is a pure function of the present clock. The tracker row and
   noise window of every present of orders 1-3 are measured tables

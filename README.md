@@ -343,8 +343,12 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   Phase B (`renderB`, loop `0x4072c6`, present `0x40751c`) is ported - the terrain's
   `0x402fca`/`0x402dd4` walk and its `0x402bc9` column runs, the zoom blit, the plate, the two
   fades - and reproduces the demo's `off` (26) and the argument registers of `0x402bc9`, but is
-  **1 of 12 presents exact**: the terrain's tops are 1-3 rows below the emulator's, so 21,753 to
-  33,643 of each frame's 64,000 bytes differ from the top of the terrain down. The measured
+  **1 of 12 presents exact**: the terrain's tops are 1-3 rows below the emulator's, so 20,724 to
+  22,732 of each frame's 64,000 bytes differ from the top of the terrain down. The rings are a
+  fixed diamond, not a rotating one: the angle at `0x402eba` is `[ebp+0x18] +- 0x415fb4` and
+  `[ebp+0x18]` is a constant 0 (measured on three presents, it never follows `t`), so the
+  terrain slides with `f0` and does not turn - the port had `t +- pi/4` there, and correcting it
+  cut each present's differing bytes by about a third. The measured
   cause of the `off` agreement is a bug in the original that the port has to keep: `0x402dd4`
   keeps its first argument in `edi`, and `0x402f62`'s page copy goes through `0x418718`'s `rep
   movs`, which leaves `edi = 0x4abd38`, so the terrain is drawn around that leftover address

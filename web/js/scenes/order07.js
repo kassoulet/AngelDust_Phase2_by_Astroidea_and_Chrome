@@ -451,9 +451,11 @@ export function terrainDraw(sc, ec, f0, t) {
   for (;;) {
     const scale = Math.trunc(B_SCALE / (step + 1));
     const S = Math.imul(step, 0x10000);
-    // 0x402eba: sin goes with f0 ([ebp-0x8], the column coordinate), cos with edi (the row one)
-    const A1 = t + B_PI4;
-    const B1 = t - B_PI4;
+    // 0x402eba: the angle is `[ebp+0x18] +- 0x415fb4`, and [ebp+0x18] is a *constant* 0 (measured
+    // on three presents: it never changes with t), so the ring is a fixed diamond - the terrain
+    // slides with f0, it does not rotate.  cos goes with f0, sin with... see below.
+    const A1 = B_PI4;
+    const B1 = -B_PI4;
     const p1 = Math.trunc(edi + Math.cos(A1) * S);     // ebx, the row side
     const q1 = Math.trunc(f0 + Math.sin(A1) * S);      // ecx, the column side
     const p2 = Math.trunc(edi + Math.cos(B1) * S);     // eax

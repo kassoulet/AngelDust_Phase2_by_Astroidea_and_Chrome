@@ -2032,9 +2032,22 @@ input of the walk against the demo, so that the next session does not have to:
   `g104 = f32(sin(t) * [0x415474] * [0x41547c])` (two doubles, = sin(t)*40,960).
 
 So off, scale, both ring endpoints, the sample indices, the bilinear, the y formula and the run
-all agree with the emulator, and the frames still differ - which means the difference is
-somewhere that has not been printed yet (most likely the per-column accumulation of
-`stepP`/`stepQ`, whose `idiv` truncation the port does model, or the vertical run's shade
-interpolation `idiv (shade - shadeTop[col]) / (top - y)`). That is where the next session
-should hook `0x402d14`/`0x402d4e` (print `edi`, `[ebp-0x3c]`, `ebx`, `[ebp-0x4]` for the first
-drawn column of each ring) and diff against `terrainColumn`'s first drawn column.
+all agree with the emulator, and B0's frames still differ.
+
+**The rings do not turn.** `0x402eba` is `fld [ebp+0x18]; fadd 0x415fb4(pi/4); fsin/fcos`, and
+`[ebp+0x18]` is 0 in every present (hooked on three presents: it never follows `t`), so the ring
+is a fixed diamond `p = edi + cos(pi/4)*S`, `q = f0 + sin(pi/4)*S` and the terrain only slides,
+through `f0`. The port had `t +- pi/4`; correcting it to a constant is right by the listing and
+cuts the differing bytes: B1 33,643 -> 21,844, B2 32,041 -> 21,247, B3 32,171 -> 20,732,
+B7 30,385 -> 20,724, B9 33,007 -> 22,732 (B0 and B11 unchanged, 21,753 and 21,781). Still 1/12.
+
+**What is left.** Ring 17 of B0 draws with `scale 1422` (`S = 17<<16 = 1,114,112`) and the
+demo's arguments are `eax = ebx = 5,685,900` (`= edi + 787,796`) and
+`ecx = 3,379,744` (`= f0 + 787,796`) - while `cos(pi/4) * 1,114,112 = 787,700.6`, i.e. the
+demo's product is 95 higher than the correctly rounded one. Both sides use the *same* product,
+so this is not a sin/cos argument problem: it looks like the x87 stack still holds an operand
+from an earlier ring when `0x402ed9`/`0x402f19` do their `fmul st,st(2)`/`st(4)`, which no
+hand-written stack model of the routine gets right. The next probe should read the FPU stack
+(`FP0..FP7` at `0x402ed9` and `0x402f19`) instead of guessing, and the port should then use the
+measured operands. `0x402d14` (col, y, h) and `0x402d4e` (the run's shade `idiv`) are
+otherwise the only unprinted points of the column loop.
