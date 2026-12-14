@@ -252,9 +252,9 @@ export function tunnelFill(state) {
   }
 }
 
-export function tunnelDraw(frame, page, state) {
+export function tunnelDraw(frame, page, state, dst = TUNNEL_DST) {
   const { tunnel, tableA, tableB } = state;
-  let p = TUNNEL_DST + 0x20;
+  let p = dst + 0x20;
   for (let row = 0; row < 200; row++) {
     const s = row * FRAME_W;
     for (let col = 0; col < 255; col++) {
@@ -280,11 +280,11 @@ export function tunnelRotate(state) {
   r[0] = last;
 }
 
-export function tunnelBorder(frame) {
-  for (let r = 0; r < 200; r++) frame[TUNNEL_DST + 0x20 + r * FRAME_W] = TUNNEL_BORDER;
-  for (let r = 0; r < 200; r++) frame[TUNNEL_DST + 0x11f + r * FRAME_W] = TUNNEL_BORDER;
-  frame.fill(TUNNEL_BORDER, TUNNEL_DST + 0x20, TUNNEL_DST + 0x120);
-  frame.fill(TUNNEL_BORDER, TUNNEL_DST + 0xf8e0, TUNNEL_DST + 0xf9e0);
+export function tunnelBorder(frame, dst = TUNNEL_DST) {
+  for (let r = 0; r < 200; r++) frame[dst + 0x20 + r * FRAME_W] = TUNNEL_BORDER;
+  for (let r = 0; r < 200; r++) frame[dst + 0x11f + r * FRAME_W] = TUNNEL_BORDER;
+  frame.fill(TUNNEL_BORDER, dst + 0x20, dst + 0x120);
+  frame.fill(TUNNEL_BORDER, dst + 0xf8e0, dst + 0xf9e0);
 }
 
 // ---- 0x41873d, the saturated page add ---------------------------------------
@@ -377,11 +377,13 @@ export class Order6Scene {
 }
 
 // one call of 0x425350: the five routines in the order the wrapper runs them
-export function tunnelScreen(frame, page, state) {
+// `dst` is the frame's offset the routine writes at: order 6's loop passes [0x8764ec] + 0x14,
+// order 7's phase C passes [0x8764ec] itself (0x4076c7, 0x407831, 0x40795a)
+export function tunnelScreen(frame, page, state, dst = TUNNEL_DST) {
   tunnelTables(state);                       // 0x425464
   if (state.flag === 1) tunnelFill(state);   // 0x425414
-  tunnelDraw(frame, page, state);            // 0x425389
+  tunnelDraw(frame, page, state, dst);       // 0x425389
   tunnelRotate(state);                       // 0x425442
-  tunnelBorder(frame);                       // 0x42571d
+  tunnelBorder(frame, dst);                  // 0x42571d
   return frame;
 }

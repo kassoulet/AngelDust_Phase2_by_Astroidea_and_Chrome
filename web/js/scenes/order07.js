@@ -401,13 +401,7 @@ export class Order7Scene {
     this.mem.fill(((0x40 - row) * 4) & 0xff, TERRAIN_FRAME,
       TERRAIN_FRAME + FRAME_LEN);
     // 0x402fca(t)
-    const fc9 = Math.fround(16384.0) * 9;           // [0x8650fc] * 0x415458 (9.0f)
-    this.ec = Math.trunc(this.ec + fc9);
-    const ang = Math.cos(tf * 0.25) / 5 + Math.sin(tf / 10);
-    this.f0 = Math.trunc(this.f0 - ang * fc9);
-    this.g104 = Math.fround(Math.sin(tf) * 4096 * 10);
-    this.f8 = tf;
-    terrainDraw(this, this.ec, this.f0, tf);
+    const ang = terrainAdvance(this, tf);
     // 0x4027e6: the flat row table from the scroll [0x86510c] = trunc((cos(t/4)/5 + sin(t/10))*60)
     const scroll = Math.fround(ang * 60);
     const rows = rowTable(scroll);
@@ -427,6 +421,20 @@ export class Order7Scene {
     if (!same && this.c120 === 1 && row === 0) subtractFade(this.frameB, 0xff);
     return this.frameB;
   }
+}
+
+// 0x402fca(t): advance the two 16.16 camera values from the frame time, then draw the terrain.
+// Both phases and phase C call it; it returns the combined angle the flat row table uses.
+export function terrainAdvance(sc, t) {
+  const tf = Math.fround(t);
+  const fc9 = Math.fround(16384.0) * 9;           // [0x8650fc] * 0x415458 (9.0f)
+  sc.ec = Math.trunc(sc.ec + fc9);
+  const ang = Math.cos(tf * 0.25) / 5 + Math.sin(tf / 10);
+  sc.f0 = Math.trunc(sc.f0 - ang * fc9);
+  sc.g104 = Math.fround(Math.sin(tf) * 4096 * 10);
+  sc.f8 = tf;
+  terrainDraw(sc, sc.ec, sc.f0, tf);
+  return ang;
 }
 
 // 0x402dd4(eax = ec, edx = f0, [0x865100] = 0): copy the page over the terrain frame when

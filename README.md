@@ -377,7 +377,58 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   cause of the `off` agreement is a bug in the original that the port has to keep: `0x402dd4`
   keeps its first argument in `edi`, and `0x402f62`'s page copy goes through `0x418718`'s `rep
   movs`, which leaves `edi = 0x4abd38`, so the terrain is drawn around that leftover address
-  rather than around `ec`. Phase C (`0x407fdc`) is not ported.
+  rather than around `ec`.
+- **Order 7's phase C** (session 27): the order's own setup (`0x407539`), its three
+  music-order tunnel loops (`0x4075cd`, `0x407728`, `0x407865`) and the row dispatch loop whose
+  present is `0x407fdc`, ported in `web/js/scenes/order07c.js`. `re/o7probe3.py` drives the
+  demo's own phase-C setup and then 30 loop heads and dispatch presents, dumping the presented
+  buffer for each; the port replays them from the dumped entry state and is **29 of 29 presents
+  byte for byte** (`PROBE=/tmp/ad2/o7probe3 node web/tools/test-order7c.mjs`). What the phase
+  turned out to be, none of it in the code the port already had:
+
+  1. The tunnel screen `0x425350` is called with `[0x8764ec]` itself here, not `+ 0x14` as in
+     order 6, so its border columns are 0x20/0x11f and every pixel of its output moves. The
+     routine now takes the frame offset as an argument (default = order 6's 0x14).
+  2. The dispatch (`0x407a3c`) is `eax = row - 4; if (eax > 0x3b) default; ecx = 0x21; edi =
+     0x40476f; repnz scasb; jmp [ecx*4 + 0x40478f]`. The 32 value bytes are scanned forward and
+     the scan leaves `ecx = 32 - index`, so the **33**-pointer table is read from its end (the
+     first value maps to the last pointer); a row that is not in the table falls through with
+     `ecx = 0` onto `pointers[0] = 0x4083a0`, the same default the range check jumps to. Both
+     tables sit in the EXE's AUTO section and `web/tools/test-order7c.mjs` rebuilds the whole
+     64-row map from them (32 rows have a body of their own: 9 band, 2 scratch, 4+2+2+2 picture
+     variants, 8 mosaic, 5 morph, 4 `0x713f28`, 3 `0x6f4528`).
+  3. The row table `0x4027e6` **ignores the `sin(t)*3000` argument** the rot bodies push (that
+     sine variant is `0x402811`, another order's call): it fills all 256 entries with
+     `trunc([0x86510c])`, the scroll global. The rot bodies build it *before* presenting and
+     recompute `[0x86510c] = sin(t/10)*50 + cos(t/3)*40 + sin(t/7)*30` *after* (summed in the
+     x87, stored as one float32 - the port had the three terms rounded separately, which
+     differs in the last bits), so the table they use is one body old (measured: the values
+     -22.5566, -25.2004, -74.9178, -32.0122, -14.6648 in the presents' own dumps).
+  4. The picture body's crossfade is `0x418abf(dst, a, b, level)` and its `a` is the picture it
+     has just copied in, so `out = trunc(a*level/255) + trunc(b*(255-level)/255)` weights
+     `0x752d28` by `level = trunc(sin(t)*55 + 200)` and `0x723928` by the complement. The port
+     had the two the other way round; every picture present of rows 0x0c..0x3e moved with it.
+  5. The three loops: fill the terrain frame with `(0x40-row)*0x04040404` (loop 2: `row`, or
+     `0x01010101` when that is zero), advance the terrain (`0x402fca`, skipped in loop 3 above
+     row 0x20), copy it over the tunnel page (`0x418718`; byte for byte the same bytes, so the
+     port points the tunnel at the terrain frame instead of copying 64,000 bytes a present),
+     run the tunnel screen and set `[0x86510c] = (cos(t/4)/5 + sin(t/10))*60`. Loop 1 fades by
+     `(8 - row) << 5` while `pages == cur` and `row < 8`; loop 3 presents twice above row 0x30
+     (the tunnel frame when `fprem(t, 0.1) > 0.05`, the cleared `[0x8764e8]` below it - the
+     10 Hz black strobe at the 0.02 step) and nothing at all at row 0x30.
+  6. The mosaic body is order 3's warp `0x41996c` with order 3's parameter block, into
+     `[0x8764e4]`, plus the 9,600-byte plate `0x6efa28` at `+0x6a88`; `0x5885f8`/`0x6055f8` are
+     word tables and reading them as bytes was the port's bug. The four palette bodies
+     (`0x407ea4`, `0x407ed3`, `0x40819f`, `0x4083a0`) differ only in palette bookkeeping
+     (`0x8764d8`/`0x8764dc` walked by `0x417e60`, expanded by `0x409d04`) and draw the same
+     frame; the port keeps the `[0x87c11f]` flag and does not model the palette walks, which no
+     frame byte depends on.
+
+  The entry state (camera `ec`/`f0`/`g104`, the rotozoom's scan knobs 110/120, the metaball's
+  0/20, the tunnel ramp, the bytes of `[0x8764f4]` outside the setup's copy) is what phases A/B
+  and orders 0-6 leave; the probe starts from the *load*, so the port's dumps carry that state
+  rather than a real order 7's. Order 3's, 4's and 5's phase-C-scale loops and the following
+  orders are not ported.
 
 - **The 16 ms timer** (`0x401150`) adds `[0x8764ac]` to `[0x8764b0]` as a float32: 0.05 per
   tick in order 3, 0.01 in order 4, 0.02 in order 6. The harness did not run it until session
@@ -426,10 +477,14 @@ Read from the disassembly and, where stated, measured in the harness.
 
 ## Next steps
 
-1. Order 7's third phase (`0x407fdc`) and its setup, then the orders after it.
-2. Re-check order 1 now that its band shares session 25's carry fix
-   (`python3 re/o1probe.py /tmp/ad2/o1probe 2151 2160`, then
-   `PROBE=/tmp/ad2/o1probe node web/tools/test-scene1.mjs`).
+1. Join order 7's three phases into one order (they run setup A, loop A, setup B, loop B,
+   setup C, the three music-order loops and then the dispatch loop) and then the orders after
+   order 7.
+2. Orders 2-6's tests were re-run in session 27 after regenerating their probe dumps (order 2
+   40/40 blur and 40/40 dither+zoom, orders 5 and 6 all their stage checks); order 3's dump and
+   orders 4's/6's timeline runs take tens of minutes of emulator time and were still running
+   when the session ended - re-run `PROBE=/tmp/ad2/o3probe6 node web/tools/test-order3.mjs` and
+   `PROBE=/tmp/ad2/o4probe node web/tools/test-order4.mjs` once they finish.
 3. The usual loose ends: order 4's and 5's dumps predate the 16 ms timer fix (their tables keep
    a frozen `t`), music playback through libopenmpt, the write-ups.
 

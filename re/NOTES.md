@@ -2106,3 +2106,81 @@ Probe additions (all env-gated, no effect on the dumped frames unless asked for)
 `band.bin` (the `0x41a3af` trace) for one phase-A present; `b*/tail.bin` (the yTop overrun) is
 dumped with every phase-B present. Scratch diagnostics (`tools/diag-a.mjs`, `diag-a8.mjs`,
 `diag-b.mjs`) were deleted after use.
+
+## Session 26 (2026-12-14): order 1 re-verified, order 7's third phase ported, orders 2-6 re-dumped
+
+### Order 1 after the rotozoom band's carry fix (session 25)
+
+`python3 re/o1probe.py /tmp/ad2/o1probe 2151 2160` (about 10 minutes) and
+`PROBE=/tmp/ad2/o1probe node web/tools/test-scene1.mjs`: **all 9 checks exact** (polar map,
+warp table, sin/cos tables, row table, c0/c2, scratch frame copy + band, warp -> tunnel,
+crossfade, noise). Two test bugs were in the way, not the port:
+
+- the row table, c0 and c2 checks read `state.json` from the *present*, i.e. after `0x41a0e0`
+  had already advanced the scan knobs (`-8`/`+4`), so `frame()`'s own advance has to be undone
+  in the replay (`scan[0] + 8`, `scan[1] - 4`), and the row table must come from that present's
+  own `p02151/state.json` (its `t` is 423.90747, not the stale `T_FROZEN`);
+- the warp check has to use each present's own `rowtab.bin` (the probe now writes it per
+  present), not one fixed table.
+
+The carry fix itself is **neutral for order 1**: the pre-fix module
+(`git show f3cf55c^:web/js/scenes/order01.js`) and the current one both reproduce
+`p02155/scratch.bin` exactly (0 differing rows) once the replay uses the corrected offsets.
+So order 1's numbers stand.
+
+### Order 7's third phase
+
+`re/o7probe3.py` (new) loads to `0x404dac`, runs the phase-C setup `0x407539` and then scripts
+30 loop heads (`0x4075cd`, `0x407728`, `0x407865`) and dispatch presents (`0x407a3c`,
+present `0x407fdc` / `0x407b22`), writing `nNNN/{frame,terrain,ec,f4,scratch,f0}.bin` and
+`c_*` setup dumps. `web/js/scenes/order07c.js` ports it; `web/tools/test-order7c.mjs` replays the
+29 presents: **29/29 byte for byte**. Findings, all measured:
+
+1. The tunnel screen `0x425350` gets `[0x8764ec]` here, not `+0x14` (order 6 pushes the `+0x14`
+   itself), so the border columns are 0x20/0x11f; `tunnelScreen`/`tunnelDraw`/`tunnelBorder`
+   now take the offset.
+2. The dispatch table, read straight out of the AUTO section of `ad2.exe` (`0x40476f` 32 values,
+   `0x40478f` 33 pointers) instead of decoded by hand: `eax = row - 4`, `if eax > 0x3b` ->
+   `0x4083a0`; `ecx = 0x21`, `repnz scasb`, `jmp [ecx*4 + 0x40478f]` leaves `ecx = 32 - index`,
+   so the pointer table is read from its end (first value -> last pointer) and an unmatched row
+   lands on `pointers[0] = 0x4083a0`. 32 of the 64 rows have a body of their own. Every row the
+   probe visited agrees with the map (0x3f scratch, 0x3d `0x6f4528`, 0x3b/0x13 mosaic,
+   0x37 morph, 0x33 `0x713f28`, 0x2d/0x05 band, 0x09/0x08 scratch, 0x3e/0x29/0x28/0x0d/0x0c/0x00
+   the picture paths). An earlier hand-built map in this session was wrong for rows 0x00, 0x05
+   and 0x09 - the tables, not the frames, settle it.
+3. `0x4027e6` ignores the `sin(t)*3000` argument and fills the row table with `trunc([0x86510c])`
+   (the sine variant is `0x402811`). The rot bodies build it *before* the present and store
+   `[0x86510c] = sin(t/10)*50 + cos(t/3)*40 + sin(t/7)*30` *after* (`0x407b27`), summed in the
+   x87 and rounded to float32 once; measured presents' scrolls -22.5566082, -25.2004147,
+   -74.9177856, -32.0122261, -14.6647806 all reproduce bit for bit with that one rounding.
+4. The picture body's crossfade `0x418abf(dst, a, b, level)` weights its *first source* by
+   `level`: with the freshly copied `0x752d28` as `a` and `0x723928` as `b`,
+   `out = trunc(a*level/255) + trunc(b*(255-level)/255)`, `level = trunc(sin(t)*55 + 200)`,
+   `zoom = trunc((sin(t/3)*35 + 650)*65535)`. Brute-forcing the level over 0..255 against the
+   dumped frames gives exactly the formula's value for all five picture presents.
+5. `0x5885f8`/`0x6055f8` are word tables; reading the shipped bytes as bytes was the mosaic
+   body's whole difference. `0x41a0c0`/`0x41a0c2` are the rotozoom's `c0`/`c2` and match
+   `trunc(750 - |sin(t/20)*300|)` / `trunc(sin(t/10)*350 + 650)` on every rot present; they
+   stay put while other bodies run (the dumped `c0`/`c2` prove it).
+6. The three loops fill the terrain frame with `(0x40-row)*0x04040404` (loop 2 `row`, or
+   `0x01010101` when zero), copy it to the tunnel page and set
+   `[0x86510c] = (cos(t/4)/5 + sin(t/10))*60`; loop 3 skips the terrain above row 0x20 and
+   presents twice above 0x30 (`fprem(t, 0.1)` against 0.05 picks the black `[0x8764e8]`),
+   nothing at 0x30. The terrain->tunnel copy is byte for byte the terrain, so the port points
+   the tunnel at it instead of copying 64,000 bytes per present.
+
+The four palette bodies (`0x407ea4`, `0x407ed3`, `0x40819f`, `0x4083a0`) draw the same frame and
+differ in palette bookkeeping only (`0x417e60` walks `0x8764d8`/`0x8764dc`, `0x409d04` expands);
+the port keeps `[0x87c11f]` and does not model the palette walks (no frame byte depends on them,
+measured on the five picture presents). The entry state is the load-time one (the probe stops at
+`0x404dac`), which the module documents.
+
+### Orders 2-6 re-dumped
+
+`re/o2probe.py` finished (5,698 presents, 40 dumped) and `PROBE=/tmp/ad2/o2probe node
+web/tools/test-order2.mjs` is exact: 40/40 blur, 40/40 dither + zoom. `re/o5probe.py`,
+`re/o5probe2.py`, `re/wireprobe.py` and `re/o6probe.py` were re-run: `test-order5.mjs` (9
+checks) and `test-order6.mjs` (16 checks, whole-frame part skipped until `re/o6run.py` has
+presents) pass. `re/o3probe.py /tmp/ad2/o3probe6 700`, `re/o4run.py /tmp/ad2/o4run 40 20` and
+`re/o6run.py /tmp/ad2/o6run` were still running when this entry was written (order 3 needs 700
+presents, orders 4/6 reach their orders at over 10,700 presents); their tests were not re-run.

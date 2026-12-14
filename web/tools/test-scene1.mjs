@@ -58,10 +58,14 @@ if (haveProbe) {
   }
   ok('sin/cos tables 0x863a28 / 0x842928', fs_ < 0 && fc < 0, `first diff ${fs_} / ${fc}`);
 
-  const p = frameParams(T_FROZEN);
+  // the row table and c0/c2 come from the first dumped present's own time (the probe writes
+  // rowtable.bin at 0x404ffc of present 2151, so T_FROZEN is not the right time any more)
+  const s1 = JSON.parse(fs.readFileSync(PROBE + '/p02151/state.json', 'utf8'));
+  const p = frameParams(Math.fround(s1.t));
   const rt = rowTable(p.scroll), r0 = st('rowtable.bin');
   ok('row table 0x5177b8', diff(rt, r0) < 0, `trunc(${p.scroll}) = ${Math.trunc(p.scroll)}`);
-  ok('c0 / c2 from the frozen frame time', p.c0 === 509 && p.c2 === 314, `${p.c0} / ${p.c2}`);
+  ok('c0 / c2 at present 2151', p.c0 === s1.c0 && p.c2 === s1.c2,
+    `${p.c0} / ${p.c2} want ${s1.c0} / ${s1.c2}`);
 
   // ---- stage by stage on a dumped present (p02155 is present 2155, order-1 frame 50)
   const dir = PROBE + '/p02155';
@@ -70,7 +74,10 @@ if (haveProbe) {
     const rot = new Order1Scene({
       page: block(10), page7: block(7), tex: block(6), texmap: block(5),
     }).rot;
-    rot.ax78 = s.scan[0]; rot.ax7c = s.scan[1];
+    rot.ax78 = s.scan[0] + 8; rot.ax7c = s.scan[1] - 4;
+    // state.json is read at the present call, i.e. *after* 0x41a0e0 has already advanced the two
+    // scan offsets (-8 / +4 at 0x41a428) for this frame; frame() advances them again, so the
+    // pre-frame values are the dumped ones undone by that step
     rot.row0 = s.scan[2]; rot.row1 = s.scan[3];
     // the scratch frame carries over between presents: seed it with the previous present's
     // frame (the copy leaves the tail untouched), which is also what the band's out-of-frame
@@ -83,7 +90,9 @@ if (haveProbe) {
     const want = new Uint8Array(fs.readFileSync(dir + '/scratch.bin'));
     ok('0x41a0e0 scratch frame (copy + band)', diff(got, want) < 0, `first diff ${diff(got, want)}`);
 
-    const tun = warp(buf, SCRATCH, buildPolarMap(), buildWarpTable(), rt);
+    // the row table is per present (0x4027e6 at 0x404ff7): the probe dumped this one as rowtab.bin
+    const rows = new Uint8Array(fs.readFileSync(dir + '/rowtab.bin'));
+    const tun = warp(buf, SCRATCH, buildPolarMap(), buildWarpTable(), rows);
     const wantT = new Uint8Array(fs.readFileSync(dir + '/tunnel.bin'));
     ok('0x41b4a0 warp -> tunnel', diff(tun, wantT) < 0, `first diff ${diff(tun, wantT)}`);
 
