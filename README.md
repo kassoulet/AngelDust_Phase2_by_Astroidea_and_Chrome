@@ -460,6 +460,40 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   real order 6 leaves; playing the joined port after order 6 does not carry order 6's buffers
   into order 7.
 
+- **Order 8, the ending: the row/credits phase** (session 28): order 8 is one piece of code
+  from its setup `0x407ff9` to the `ret` at `0x4087f9`, and it has four loops:
+
+  | loop | address | present | ends when |
+  |---|---|---|---|
+  | rows | `0x40803e`..`0x40858a` | `0x40856e` | `cur + 2 == pages` |
+  | end-a | `0x40858b`..`0x408653` | `0x40863b` | `cur + 2 == pages` |
+  | end-b | `0x408654`..`0x40871f` | `0x408704` | `cur + 1 == pages` |
+  | end-c | `0x408720`..`0x4087fc` | `0x4087e2` | the row reaches 0x24 (a fixed 36-row fade) |
+
+  `re/o8probe.py` measures the whole order in one run from the load state (the seeded scratch,
+  the music at order 26's first row, the load's own 16 ms timer) and `web/js/scenes/order08.js`
+  ports the **rows loop**: all **1,579 passes** replay with the probe's flag `0x87c11f` and row
+  history `0x876524` (1,579/1,579), and the **162 sampled frames and 162 sampled palettes are
+  byte for byte** (`O8=/tmp/ad2/o8probe node web/tools/test-order8.mjs`).  The pass picks its
+  body from the row: the value table at `0x404813` (rows 63,62,61,60,56,54,48,46,44,40,38,32,
+  31,30,29,28,24,22,16,14,12,8,6,0) and its jump table `0x40482b` route rows 28-31 and 60-63 to
+  the body that flashes the palette `[0x8764dc]` white (`0x418706`, 768 bytes of 0x3f) and every
+  listed row - but not an unlisted one - walks that palette one byte per entry towards
+  `[0x8764d8]` five times (`0x417e60`); the present shows `0x409d04`'s expansion of it (each byte
+  `<< 2`, stored B,G,R) over the crossfaded picture (`0x752d28` over `0x723928`, level
+  `trunc(55*sin(t)+200)`) with the lens inset `0x812a28` at (0x96,0x32).  Once the music has
+  moved on and the row passed 0x22 the pass takes the text path `0x408061` instead: it displays
+  the *other* palette, draws the two credit pages (`0x733328` at (0xa0,0x6e) and `0x703f28` at
+  (0xa0,0x64) once row > 0x26) into a cleared page and crossfades it over the picture at
+  `0xff - 8*(row - 0x22)`.  One original quirk showed up and is reproduced: the blit samples
+  its source with a 256-byte row stride, so at extent 59 (row 39) its last two rows read past
+  the page's 64,000 bytes; the port ships the 1,536 bytes that follow each page in flat memory
+  (`0x743328` after the first, `0x713928` after the second) and the port became exact - before
+  that, 2 frames of the 162 differed by 63 bytes each (`web/data/order8/*_tail.bin`).  The three
+  ending loops are **not ported**: end-a/b draw `0x4032c8` (a procedural scene writer) plus the
+  two zoom blits, and end-c adds the 5.35-band fade; their passes are in the probe's meta but
+  the test skips them.  Order 8 is **not in the player** yet for that reason.
+
 - **The 16 ms timer** (`0x401150`) adds `[0x8764ac]` to `[0x8764b0]` as a float32: 0.05 per
   tick in order 3, 0.01 in order 4, 0.02 in order 6. The harness did not run it until session
   22, so the dumps before that carry a frozen `t`. Order 3's warp scroll follows it, so the
@@ -507,7 +541,9 @@ Read from the disassembly and, where stated, measured in the harness.
 
 ## Next steps
 
-1. The orders after order 7 (order 8's setup is `0x407ff9`).
+1. Finish order 8: the three ending loops (`end-a` `0x40858b`, `end-b` `0x408654`, `end-c`
+   `0x408720`, whose picture `0x4032c8` draws), then wire order 8 into the player and the
+   order-7 sequence's exit.
 2. Orders 2-6's tests were re-run in session 26 after regenerating every probe dump and all
    pass: order 2 40/40 blur and 40/40 dither+zoom, order 3 700/700 on each of its stages, order
    4 every check including its 40 timeline presents, order 5 all its direct stages, order 6 all

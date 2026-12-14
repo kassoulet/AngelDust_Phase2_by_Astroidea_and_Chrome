@@ -2296,3 +2296,89 @@ browser (no Chrome on this machine and no Firefox BiDi harness for this repo): t
 path was checked in node by replaying the shipped timeline (`7,089` presents, first frame 0
 bytes different from the probe's), not by a page test. A backward seek replays the order from
 its first pass and can take seconds.
+
+## Session 28 (2026-12-14): order 8, the ending - the row/credits phase ported
+
+Order 7 ends at order 8's setup `0x407ff9`; the demo's own order 8 runs from there to the `ret`
+at `0x4087f9`. Reading it whole (`/tmp/ad2/full.dis`) shows four loops, each with its own
+present:
+
+    rows   0x40803e .. 0x40858a   present 0x40856e
+           row clock, then: cur == pages            -> the row dispatcher 0x4083ed
+                            else row <= 0x22        -> the row dispatcher 0x4083ed
+                            else                    -> the text path 0x408061
+           exits when cur + 2 == pages (0x408585)
+    end-a  0x40858b .. 0x408653   present 0x40863b
+           setup copies 0x7d2a28 over [0x8650d0] and the fade table 0x6549f8 over [0x8650e0];
+           each pass clears [0x8764f4], calls 0x4032c8, zooms 0x733328 (0xa0,0x6e) and
+           0x703f28 (0xa0,0x64); exits when cur + 2 == pages
+    end-b  0x408654 .. 0x40871f   present 0x408704
+           the same, with the fade 0x418759 of row*4 (0xff on row 0); exits at cur + 1 == pages
+    end-c  0x408720 .. 0x4087fc   present 0x4087e2
+           a fixed 36-row fade of the same picture, the two zooms driven by t
+           (0x4156c4 / 0x41571c), the fade row*8; ends with the ret
+
+The setup is `t = 0`, `[0x8764ac] = 0.1f`, `cur = pages`, `[0x865110] = 0x7d2a28`,
+`[0x865114] = [0x8764e4]`, and archive call 17 (0x68b810) over `[0x8764ec]`.
+
+`re/o8probe.py` measures the whole order in one continuous run from the load state
+(`0x404dac`), the seeded scratch, EAX = 26 (the order order 7 leaves), the music at order 26's
+first row and the load's own 16 ms timer. Per pass it records row, pages, cur, t, the flag
+`0x87c11f`, the row history `0x876524` and the present's frame, both palettes and both palette
+pointers; frames and palettes are copied at present time (the buffers are reused). The run
+records 1,579 `rows` passes and then the ending loops (`end-a` onwards); this session only
+replayed and ported the row phase, the loop structure above is from the disassembly.
+
+### The row dispatcher and the palette
+
+`0x4083ed` looks the row up in the value table `0x404813` (rows 63,62,61,60,56,54,48,46,44,40,
+38,32,31,30,29,28,24,22,16,14,12,8,6,0) and jumps through `0x40482b`; a row not in the table
+(or > 0x3f) takes the default `0x4087fd`, which only sets the flag. Rows 28-31 and 60-63 take
+`0x40840e` (if `[0x876524] != row`, fill the palette `[0x8764dc]` with 0x3f and store the row);
+then every listed row runs the shared block `0x40843d` (if the flag is set, fill and clear it)
+and walks `[0x8764dc]` one step towards `[0x8764d8]` five times (`0x417e60`: byte-wise +-1
+over 0x300 bytes). The present expands `[0x8764dc]` with `0x409d04` (each byte `<< 2`, stored
+B,G,R at 0x864a68), copies 0x752d28 over `[0x8764f4]`, crossfades 0x723928
+(`level = trunc(55*sin(t)+200)`), blits 0x812a28 at (0x96,0x32) with
+`zoom = trunc((35*sin(t/3)+650)*65535)` and presents.
+
+The text path (music moved on, row > 0x22) displays the *other* palette `[0x8764d8]`, copies
+the picture and runs the lens inset (no 0x723928 crossfade), clears `[0x8764ec]`, zooms
+0x733328 at (0xa0,0x6e) with `zoom = (0x8c - (0x40 - min(row,0x32))*10) << 16` and, when
+`pages != cur && row > 0x26`, 0x703f28 at (0xa0,0x64) with
+`zoom = (0x1f4 - min(row-0x20,0x12)*10) << 16`, then crossfades the text page over the picture
+at `0xff - 8*(row-0x22)`.
+
+`0x418abf`'s own convention, read from the code: `out = trunc(a*level/255) + trunc(b*(255-level)/255)`
+with a the second push and b the third (the tables 0x6549f8 / 0x6648f8 index `level*256 + a`).
+
+### Result
+
+`web/js/scenes/order08.js` ports the rows loop (both paths); the ending loops are not ported.
+`web/tools/test-order8.mjs` replays every `rows` pass:
+
+    ~/venv/bin/python3 re/o8probe.py /tmp/ad2/o8probe
+    cd web && O8=/tmp/ad2/o8probe node tools/test-order8.mjs
+
+    passes 1579 (rows; the probe has 122 ending-loop passes, not ported)
+    frames 162/162, palettes 162/162, state 1579/1579
+    order 8 rows checks passed
+
+Two things had to be measured rather than guessed:
+
+1. **The probe's records are at the loop head**, i.e. the flag/row history in a record is the
+   state *before* that pass's dispatcher. The first test compared them after the pass and every
+   flip looked off by one; comparing the pre-pass state made 1,579/1,579 exact.
+2. **The text blit reads past its source page.** `0x419a75` samples with a 256-byte row stride,
+   so at extent 59 (row 39) its last two rows read 64,256..64,767 - past the 64,000-byte page.
+   In the original those bytes are the next bytes of flat memory (the pages are 0xfa00 apart
+   but laid out contiguously). The port now ships the 1,536 bytes after each text page
+   (`0x743328` after 0x733328, `0x713928` after 0x703f28, `web/data/order8/*_tail.bin`) and
+   feeds them to the blit; before that 2 of 162 frames differed by 63 bytes (rows 157-158).
+
+**What is not claimed.** The three ending loops (end-a/b/c, whose picture 0x4032c8 writes) are
+measured by the probe but not ported; the test skips their passes. Order 8 is not in the player
+yet, so no browser check. The frames between the 162 sampled presents are not compared (their
+pass's flag/row history and palette pointers are). The run starts from the load state, not what
+a real order 7 leaves; the setup only reads `[0x8764e4]` and overwrites `[0x8764ec]`, so the
+port is exact for the probe's entry state.
