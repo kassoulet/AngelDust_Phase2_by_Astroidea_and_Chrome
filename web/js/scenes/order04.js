@@ -21,9 +21,10 @@
 //   0x40648e  pages == cur and row <= 0x10: add (0x10 - row) << 4 (0x418781)
 //   0x4064c1  present [0x8764ec] (0x409d3f)
 //
-// [0x8764b0] (t) is set to 0 at 0x4060b3 and is not advanced anywhere in this loop (the
-// `fadd -0.2` at 0x4068ce belongs to the *next* order's loop), so u = 0, index = 100 and
-// phase = 0.025 for this order unless something outside the loop changes t.
+// [0x8764b0] (t) is set to 0 at 0x4060b3; the loop itself does not advance it, but the demo's
+// 16 ms timer (0x401150) adds [0x8764ac] = 0.01 on every tick, so t rises by about 0.006 per
+// present and the sine table is rebuilt with a slightly different (index, phase) each time.
+// The dump carries t per present and render() takes it.
 //
 // The two drawn layers are now ported and checked against direct calls in re/o4probe.py:
 //
@@ -262,8 +263,10 @@ export class Order4Scene {
     this.table = new Int8Array(0x101);
   }
 
-  // one present; `pages` and `cur` are [0x876550] and [0x8764cc]
-  render(row, pages, cur) {
+  // one present; `pages` and `cur` are [0x876550] and [0x8764cc] and `t` is the float32
+  // [0x8764b0] for this present (the 16 ms timer adds [0x8764ac] = 0.01 between presents)
+  render(row, pages, cur, t = this.t) {
+    this.t = t;
     stepCounters(row, pages, cur, this.state);
     return this.draw(row, pages, cur);
   }

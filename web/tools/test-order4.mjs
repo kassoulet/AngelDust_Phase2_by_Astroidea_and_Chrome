@@ -163,9 +163,10 @@ if (fs.existsSync(RUN + '/meta.json')) {
   const live = new Order4Scene({
     source15: src15, source16: src16, zoom, bandSrc: source, star, bandmap, noise: noiseProbe,
   });
+  const f32 = (u) => new Float32Array(new Uint32Array([u >>> 0]).buffer)[0];
   let liveOk = 0, liveDumped = 0, liveFirst = -1;
   for (const st of run) {
-    live.render(st.row, st.pages, st.cur);
+    live.render(st.row, st.pages, st.cur, f32(st.t));
     const file = `${RUN}/p${String(st.n).padStart(5, '0')}/frame.bin`;
     if (!fs.existsSync(file)) continue;
     liveDumped++;
@@ -176,7 +177,10 @@ if (fs.existsSync(RUN + '/meta.json')) {
   }
   check(`the order's ${liveDumped} dumped presents, replayed from its first`,
     liveOk === liveDumped, `${liveOk}/${liveDumped} exact, first miss ${liveFirst}`);
-  check('the order keeps t at 0', run.every((f) => f.t === 0));
+  // the 16 ms timer moves t (0.01 per tick); the band's table follows it
+  check('t rises with the timer', f32(run[0].t) === 0 && f32(run.at(-1).t) > 1
+    && f32(run.at(-1).t) < 10,
+  `t ${f32(run[0].t)} -> ${f32(run.at(-1).t)}, ${new Set(run.map((f) => f.t)).size} values`);
   console.log(`  the whole loop is ${run.length} presents, rows ${run[0].row}..${run.at(-1).row}`);
 } else {
   console.log(`skip the timeline presents (no ${RUN}/meta.json)`);

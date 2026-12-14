@@ -1780,3 +1780,140 @@ tables and the band delay.  The player test covers it (`node web/tools/test-play
 **Not done.**  Orders 7+ (the next one starts at `0x407cb5`).  Order 4's and 5's dumps predate
 the timer fix, so their tables keep the frozen `t`; re-running `re/o4run.py` and
 `re/o5stages.py` would update them and exercise order 4's band with a moving table.
+
+## Session 23 (2026-12-14): order 7's first stage - lens table, warp, fade, sprites
+
+Goal: start the order after order 6, which session 22 had left as "orders 7+ (the next one starts
+at 0x407cb5)".
+
+### Where order 7 is
+
+`re/o7run.py` (written at the end of session 22 but never run) already had the layout right:
+the setup is `0x406c57`, the order ends at `0x407ff9`, and its loop's own present call is at
+`0x407fdc` (returning to `0x407fe1`).  `0x407cb5` is **not** a setup - it is a landing pad of the
+jump chain the delayed strip/band calls return to, inside the order's loop.
+
+Reading the whole order from `0x406c57` to `0x407ff9` shows **three phases**, each with its own
+present call and frame buffer:
+
+    phase A  0x406d23..0x4072c0   present 0x40727a  frame [0x8764f0]
+    phase B  0x4072c6..0x407533   present 0x40751c  frame [0x8764f0] + 0xfa00
+    phase C  0x407539..0x407ff1   present 0x407fdc  frame [0x8764f4]
+
+Phase A is order 1's rotozoom page (`0x41a0e0`, ported in session 10) followed by a lens warp.
+Per present it sets the glow (rows 3, 0xa, 0xe, 0x13, 0x19, 0x1d, 0x23, 0x2b, 0x33, 0x3c ->
+200 when `pages == cur`; `0x407cec` / `0x407cfe` subtract 25 / 50 when it is above 0), computes
+
+    angle = trunc((400 - 2*glow) * sin(t/10))        float32, 0x407275..0x4072ab
+
+calls `0x41872a` (clear), `0x41a0e0([0x8764f4] + 0x1f400)`, `0x42595c`, then the window/sprite
+steps and the two `0x41873d` adds, `0x418759`, the present and `0x409095` (the 16 ms palette
+step, not part of the frame).
+
+### 0x4046eb, the lens table
+
+`enter 4`; four constants: `0x415598` = 14.0f, `0x41559c` = 100.0f, the double at `0x4155a4` =
+10.0, and `0x4155ac` = 12.0f.  The loop computes, for i = 0..319,
+
+    tA = f32(t / 14)                     (`fstp dword [ebp-4]`)
+    tB = t / 100                         (kept in the x87)
+    table[i] = trunc(sin(i / 12 - tA) * 10 / tB)
+
+with the control word at the demo's 0x027f, i.e. every step rounded to 53 bits (double).  At
+**t = 0** the last division is by zero: every entry becomes the x87 integer indefinite
+(0x80000000) after `fistp`, and the warp then computes huge unsigned indices and draws nothing.
+The table is 320 dwords at `0x842428` - one entry per row and one per column.
+
+### 0x42595c, the warp, and 0x4259c3, its border
+
+    for row = 10..0xbd:
+      for col = 10..0x135 step 2:
+        idx = (table[row] + row) * 320 + table[col] + col      (32-bit, wraps)
+        if idx <= 0xfa00 unsigned: word[dst + row*320 + col] = word[src + idx]
+    0x4259c3:
+      180 bytes of 0xc8 at dst+0xc8a and dst+0xdb6, stride 320 (columns 10 and 310, rows 10..189)
+      300 bytes of 0xc8 at dst+0xc8a and at dst+0xec4a (rows 10 and 189, columns 10..309)
+
+The comparison is unsigned and the read is a **word**, so the last legal index 0xfa00 reads two
+bytes past a 64,000-byte page.  The probe records the highest index it saw: 0xf9fa over the
+tested angles, so nothing beyond 0xfa00 is read in those cases (the port still needs 0xfa02
+bytes of source).
+
+### 0x418759, the subtract fade
+
+`pusha`, so the arguments are at `[esp+0x24]`/`[esp+0x28]`: (dst, level).  The level is clamped
+to 0xff (`cmp ebx,0xff; jbe`), then 0xfa00 bytes: `sub [edi],bl; jae; mov [edi],0`, i.e.
+`dst[i] = max(0, dst[i] - level)`.
+
+### 0x425a34 / 0x425aa5 and the two sprite-script walkers
+
+`0x425a34(ptr)` stores ptr at both `0x425a24` (start) and `0x425a28` (current); `0x425aa5(ptr)`
+does the same for the second script at `0x425a2c` / `0x425a30`.  `0x425a45` (script A) and
+`0x425ab6` (B) are the same code over the two pointers:
+
+    record = (x, y << 1)        two words, little-endian
+    peek the *next* record's x
+      0xffff  -> restart at the script's start (this loops for ever if it is ever peeked - a
+                 demo bug; no case uses it)
+      0xfffe  -> esi += 6 and return; the record that peeked it is **not** drawn
+      else    -> 0x425f4e(x, y), esi += 4, and continue
+    so one call walks the script to its terminator, drawing every record except the one before it.
+
+The two "next record" values it saves at `0x425b31` / `0x425b35` are never read (checked over the
+whole DGROUP): dead stores.
+
+`0x425f4e` blits the **32x32 sheet at 0x425b39** (2-bit values, 1,024 bytes - it ends exactly at
+0x425f39, where the routine's other entry starts) at (x - 16, y - 16):
+
+    if (y - 16) > 200 unsigned: return
+    edi = (y-16)*320 + (x-16) + frame
+    edx = 320 - (x-16)
+    if edx >= 32:                       x-16 in [-16, 288]
+        if x-16 >= -16 (unsigned 0xfffffff0):   x-16 in [-16,-1]
+            nx = -(x-16); src += nx; edi = (y-16)*320 + frame
+            edx = 32 - nx; ebp = nx; ebx = 288 + nx
+        else: edx = 32; ebp = 0; ebx = 288
+    else:                               x-16 > 288
+        ebp = 32 - edx; ebx = 320 - edx
+    32 rows: edx bytes, dst[i] = min(255, dst[i] + 4*sheet[si]); then src += ebp, dst += ebx
+
+The walker stores x as an **unsigned** word, so with the walkers only x = 0..15 reaches the
+left-clip branch and x > 304 the right one; the `x - 16 <= -17` branch (which lays the row at a
+negative column and then advances 288 per row, so from the second row on it does write inside
+the frame) is reachable only by calling the blit directly, and the probe does.  A y of 194..200
+writes below the frame; the demo writes into its own heap there, so the port bounds-checks each
+byte and the probe compares the frame only.
+
+### Result
+
+`re/o7probe.py` loads the exe image (control word 0x027f), writes a source pattern and a frame
+pattern, and calls the routines directly; `web/tools/test-order7.mjs` replays them through
+`web/js/scenes/order07.js`:
+
+    python3 re/o7probe.py /tmp/ad2/o7probe
+    PROBE=/tmp/ad2/o7probe node web/tools/test-order7.mjs
+
+    ok   src.bin is the probe source
+    ok   init.bin is the 64,000-byte frame pattern
+    ok   lens table 0x4046eb, 4 angles
+    ok   the warp never reads past 0xfa00 of the source
+    ok   lens warp 0x42595c + border 0x4259c3, 4 cases
+    ok   subtract fade 0x418759, 4 levels
+    ok   order7/sprite.bin is the 1,024-byte sheet at 0x425b39
+    ok   order7/sprite.bin is the probe's sheet
+    ok   sprite blit 0x425f4e, 9 positions
+    ok   sprite walkers 0x425a45 / 0x425ab6, 2 runs
+    all order-7 checks passed
+
+Eleven checks in all, every one exact on the first run of the routines that were read correctly
+(the walker needed one fix: one call walks the whole script, not one record, and its pointer is
+an absolute address, not a word index).  Angles 0 / 12.5 / -40.25 / 400; blit positions
+(100,100), (0,100), (5,100), (300,100), (319,100), (-20,100), (160,0), (160,210), (160,250);
+fade levels 0 / 37 / 255 / 300.  The scripts used are synthetic (the demo's own are archive
+data), the sheet is the exe's own, shipped as `web/data/order7/sprite.bin`.
+
+**Not done.**  The loop and its gates, the two `0x41873d` sources the adds read (`0x69b210`,
+`0x743328` - archive pages), the sprite scripts' archive data, phases B and C, and therefore no
+whole frame of order 7.  `re/o7run.py` hooks only the third phase's present; it needs hooks for
+`0x40727a` and `0x40751c` to give phase A/B presents, and every phase needs its setup buffers
+dumped (the `0x41a0xx` rotozoom state in particular).

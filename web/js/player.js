@@ -214,7 +214,7 @@ function makeOrder4() {
     bandSrc: assets.o3source, star: assets.o4tables, bandmap: assets.o4bandmap,
     noise: assets.noise4,
   });
-  return { render(row, win, k) { return { pixels: sc.render(row, t.pages[k], t.cur[k]) }; } };
+  return { render(row, win, k) { return { pixels: sc.render(row, t.pages[k], t.cur[k], t.t[k]) }; } };
 }
 
 function makeOrder5() {

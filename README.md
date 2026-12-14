@@ -307,6 +307,27 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   headless Chrome through `web/tools/cdp.mjs` (`node web/tools/test-player.mjs`), which passes
   for the captured-frame player and the port modes (order 0 by clock, orders 1-6 by replay from
   the order's first present, each with a scene seek, plus the all-orders timeline).
+  The order after order 6 (setup `0x406c57`) has **three phases**, each with its own present
+  call (`0x40727a` into `[0x8764f0]`, `0x40751c` into that buffer + 0xfa00, `0x407fdc` into
+  `[0x8764f4]`); the earlier "order 7 starts at `0x407cb5`" was wrong, that address is a
+  jump-chain landing pad inside the order's loop. Its first phase runs order 1's rotozoom page
+  (`0x41a0e0`, already ported) and then warps it through a **lens**: `0x4046eb(angle)` builds
+  320 int32 offsets `table[i] = trunc(sin(i/12 - angle/14) * 10 / (angle/100))`, and `0x42595c`
+  reads `(table[row] + row) * 320 + table[col] + col` as a *word* index into the page for rows
+  10..0xbd and columns 10..0x135 step 2, then draws `0x4259c3`'s four 0xc8 border lines. The
+  three primitives of that stage are ported in `web/js/scenes/order07.js` and measured against
+  the demo's own code (`python3 re/o7probe.py /tmp/ad2/o7probe`, then
+  `PROBE=/tmp/ad2/o7probe node web/tools/test-order7.mjs`, 11 checks, all exact): the lens
+  table (4 angles - at angle 0 the division by `angle/100` makes every entry the x87 integer
+  indefinite, and the warp then draws nothing), the warp with its border (4/4 frames; the last
+  word it may read is at index 0xfa00, two bytes past a 64,000-byte page), the subtract fade
+  `0x418759` (4/4 levels; 300 clamps to 255), and the sprite machinery: the 32x32 additive
+  blit `0x425f4e` (9 direct positions covering every clip branch) and the two script walkers
+  `0x425a45`/`0x425ab6` (2 synthetic runs, frames and pointers). `web/data/order7/sprite.bin`
+  is the 1,024-byte sheet at `0x425b39` (program data, copied by `mkscenes.mjs`). **Not
+  ported:** the order's loop and gates, the two `0x41873d` add sources it reads (`0x69b210`,
+  `0x743328`), the archive data of its two sprite scripts, and the order's other two phases -
+  so no frame of order 7 is claimed yet.
 
 - **The 16 ms timer** (`0x401150`) adds `[0x8764ac]` to `[0x8764b0]` as a float32: 0.05 per
   tick in order 3, 0.01 in order 4, 0.02 in order 6. The harness did not run it until session
@@ -355,10 +376,11 @@ Read from the disassembly and, where stated, measured in the harness.
 
 ## Next steps
 
-1. Generate order 1's tables in JS (`0x402477`'s polar map and 256x256 offset table, the
-   `0x86510c` row table) and port `0x41a0e0`/`0x41a1ba`'s scratch composition, then diff the
-  45 captured order-1 frames the same way as order 0.
-2. Then the usual: timeline + seek from the libopenmpt position, music playback through
-   libopenmpt, the write-ups.
+1. Order 7's first phase: dump its presents from the demo's own timeline (`re/o7run.py`
+   currently hooks only the third phase's present at `0x407fdc`), ship the two archive pages
+   the adds read and the two sprite scripts, then assemble the loop and check whole frames.
+2. Order 7's second and third phases; then the orders after it.
+3. The usual loose ends: order 4's and 5's dumps predate the 16 ms timer fix (their tables keep
+   a frozen `t`), music playback through libopenmpt, the write-ups.
 
 Long-form log: `re/NOTES.md`.

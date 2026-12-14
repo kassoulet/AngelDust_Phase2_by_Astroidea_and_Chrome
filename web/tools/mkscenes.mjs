@@ -11,6 +11,7 @@
 //   data/order5/mcube.bin    the metaball's tables: 0x415fb8 edge (512 bytes) + 0x4161b8
 //                            triangle (256 x 16 bytes)
 //   data/order6/page.bin     [0x8764f4] at order 6's first present, the tunnel's page (re/o6run.py)
+//   data/order7/sprite.bin   the 32x32 sprite sheet at 0x425b39 (1,024 bytes of program data)
 //   data/scenes.json         per-present tracker row and noise window, measured from the harness
 //
 // Order 3's other three assets (strip.bin, warp1.bin, warp2.bin) come from the Python side:
@@ -59,6 +60,9 @@ put('order6/ramp.bin', Buffer.from(dgroup(0x42585b, 0x100)));
 // (loader call 22)
 put('order6/glowA.bin', Buffer.from(o6[21]));
 put('order6/glowB.bin', Buffer.from(o6[22]));
+// order 7's sprite blit 0x425f4e copies the 32x32 sheet at 0x425b39 (up to 0x425f39, where
+// the routine's other entry starts), which is program data
+put('order7/sprite.bin', Buffer.from(dgroup(0x425b39, 0x400)));
 
 // ---- per-present scene tables
 const scenes = {};
@@ -129,6 +133,7 @@ if (fs.existsSync(o4 + '/meta.json')) {
   const meta = JSON.parse(fs.readFileSync(o4 + '/meta.json', 'utf8'));
   const hits = meta.filter((f) => f && f.loop === '4');
   if (hits.length) {
+    const f32 = (u) => new Float32Array(new Uint32Array([u >>> 0]).buffer)[0];
     scenes.order4 = {
       first: hits[0].n,
       ms: hits.map((f, i) => +(i * 9.5).toFixed(1)),
@@ -136,6 +141,8 @@ if (fs.existsSync(o4 + '/meta.json')) {
       pages: hits.map((f) => f.pages),
       cur: hits.map((f) => f.cur),
       win: hits.map((f) => f.win),
+      // the 16 ms timer adds [0x8764ac] (0.01 here) to [0x8764b0] between presents
+      t: hits.map((f) => f32(f.t)),
     };
     console.log(`scenes.order4 ${hits.length} presents from ${hits[0].n}, rows ${hits[0].row}..${hits.at(-1).row}`);
   }
