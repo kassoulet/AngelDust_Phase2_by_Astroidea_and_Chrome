@@ -20,8 +20,10 @@ present names the module order it starts on:
     order 8   26             pages = 26 at the first pass of re/o8probe.py
 
 `re/itclock.py` walks the module (libopenmpt) and gives the position of the first row of each
-order; that is the offset the player adds to the scene's own clock.  The two orders with a
-measured continuous run agree to 2 ms (`re/o7seq.py`: 154,919 ms, `re/o8probe.py`: 222,383 ms).
+order, the fallback offset.  Orders whose table carries `start_ms` use the harness clock of
+the scene's first presented frame instead (recorded by `re/clockrun.py` for orders 1-6, by
+`re/o7seq.py`/`re/o8probe.py` for 7 and 8): the scene starts partway into the module order, so
+that measured time is the offset the player adds to the scene's own clock.
 The peak is measured by rendering the whole module through libopenmpt; the player's gain is
 `min(1, 0.9 / peak)`, so the mix never clips.
 

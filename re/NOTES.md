@@ -2714,3 +2714,46 @@ not playable.
   "Fetching artifact metadata failed" (`gh run 49332696370`), so a fresh `gh workflow run Pages`
   was started (`49334832590`) and succeeded. The live site then served `/assets/ad2.it`
   (974,093 B) and `/vendor/libopenmpt.worklet.js` (1,539,353 B), both HTTP 200.
+
+## Session 39 (2026-12-14): the harness clock of every present, so orders 2-4 and 6 stop faking it
+
+- The order probes recorded row, window, `t` and the music order, but not the harness clock, so
+  `scenes.order2/3/4/6` had `ms = present * 9.5` in `scenes.json`.  Instead of re-running four
+  probes (each replays the demo from the start), new `re/clockrun.py` hooks the present call
+  once and records, for every present from the demo's start to the end of order 6, `{n, ret, row,
+  pages, cur, win, t, ms}` (the last is `E.CLK['ms']`).  The run finished in ~35 minutes:
+  **13,326 presents, 154,948 ms**, ending after order 6's 856th present.
+- Block sizes by present return address: order 0's loops 2,106 + 2,104 + 1,446, order 2 789
+  (`0x40533d`), order 3 1,578 (`0x406081`), order 4 448 (`0x4064cb`), order 5 448 (`0x4068c0`),
+  order 6 856 (`0x406c3f`).
+- `web/tools/mkscenes.mjs` now takes the clocks from `CLOCKRUN=/tmp/ad2/clockrun`: it aligns a
+  table with its return-address block, checks every row against the table (0 mismatches for
+  orders 1, 2, 3, 4 and 6), and writes `start_ms` (the first present's harness time) plus
+  `ms[i] = ms[i] - start_ms`.  Measured spans: order 1 20,006..24,625; order 2 53,733..61,219;
+  order 3 94,963..101,611 (its first **700** presents, the ones `re/o3probe6` dumped - the loop
+  actually runs 1,578 presents, and the other 878 are not ported); order 4 109,954..124,960
+  (**15.0 s**, not the 4.2 s the synthetic clock gave it); order 5 124,962..139,968; order 6
+  139,970..154,948 (**15.0 s**, not 8.1 s).
+- Two traps the merge exposed.  `re/o2probe.py`'s `/tmp` dump now holds only its first 42
+  presents (the shipped table's 789 rows came from an earlier run), so order 2 is rebuilt from
+  the clock run: its 789 rows match the shipped table **789/789**, and its window follows
+  `0x367` from 0 as before.  And the first clock merge dropped order 1 (its
+  `re/frame_oracle.py` dump is gone); the table was restored from the shipped `scenes.json`
+  (its 488 rows match the clock run at global presents 2105..2592, **0 mismatches**) and its
+  measured clock attached.  `mkscenes.mjs` now starts from the shipped file, so a missing dump
+  can no longer erase a ported order, and its order-3 default path was fixed to
+  `/tmp/ad2/o3probe6`.
+- `re/mkmusicmap.py` now prefers `start_ms`; `web/data/music.json` offsets became 20,006.0,
+  53,733.0, 94,963.0, 109,954.0, 124,962.0 and 139,970.0 for orders 1-6 (order 7 154,919.0 and
+  order 8 222,383.0 unchanged).
+- `re/musicclock.py` uses a 1 us guard for the measured tables (the player's time and the
+  harness's are the same measured value); the 0.2 ms guard stays for order 0's `itpos.json`
+  and orders 7/8's derived clocks, where it compensates their rounding.  Result: **13 of
+  15,805 presents differ**, every one by a single row at a boundary - order 0 64/64, order 1
+  487/488, orders 2-6 **all presents exact** (789, 700, 448, 448, 856), order 7 7,095/7,103,
+  order 8 5,127/5,131; module order matches every present.  Before this session 1,532 presents
+  differed.
+- Re-ran every affected test: order 2 40/40 blur, 40/40 dither+zoom; order 3 700/700 adds and
+  plate, 700/700 whole frames; order 4 448 presents, `t` rises; order 5 50/50 dumped frames and
+  the 5-present chain whole frames; order 6 856/856 whole frames.  Browser suite
+  `web/tools/fftest.mjs`: 39/39, 0 console errors.

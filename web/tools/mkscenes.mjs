@@ -77,7 +77,45 @@ put('order7/plateA.bin', Buffer.from(o6[27]));
 put('order7/plateB.bin', Buffer.from(o6[28]));
 
 // ---- per-present scene tables
-const scenes = {};
+// One pass of the demo's own timeline (re/clockrun.py) records the harness clock of every
+// present.  Orders 2, 3, 4 and 6's probes predate that record, so their tables used a
+// synthetic 9.5 ms/present clock; measuredClock() replaces it, aligned by the present call's
+// return address and checked against the row the probe recorded.
+const clkDir = process.env.CLOCKRUN || '/tmp/ad2/clockrun';
+const clock = (() => {
+  const p = clkDir + '/meta.json';
+  if (!fs.existsSync(p)) {
+    console.log('no clock run (CLOCKRUN), orders 2/3/4/6 keep the synthetic clock');
+    return null;
+  }
+  const meta = JSON.parse(fs.readFileSync(p, 'utf8'));
+  const byRet = {};
+  for (const f of meta) (byRet[f.ret] ||= []).push(f);
+  console.log(`clock run ${meta.length} presents, ${meta.at(-1).ms.toFixed(0)} ms`);
+  return byRet;
+})();
+
+function measuredClock(ret, rows, label) {
+  const h = clock && clock[ret];
+  if (!h || h.length < rows.length) {
+    console.log(`  ${label}: no measured clock (${h ? h.length : 0} of ${rows.length} presents)`);
+    return null;
+  }
+  const pick = h.slice(0, rows.length);
+  let bad = 0;
+  for (let i = 0; i < rows.length; i++) if (pick[i].row !== rows[i]) bad++;
+  const ms0 = pick[0].ms;
+  console.log(`  ${label}: measured clock ${ms0.toFixed(1)}..${pick.at(-1).ms.toFixed(1)} ms,`
+    + ` ${bad} row mismatches`);
+  if (bad) return null;
+  return { start_ms: ms0, ms: pick.map((f) => +(f.ms - ms0).toFixed(2)) };
+}
+
+// Tables whose dump is not on this machine are kept from the shipped scenes.json: the merge
+// starts from it, so a missing /tmp directory can never erase a ported order.
+const shipped = fs.existsSync(ROOT + 'web/data/scenes.json')
+  ? JSON.parse(fs.readFileSync(ROOT + 'web/data/scenes.json', 'utf8')) : {};
+const scenes = { ...shipped };
 const o1 = process.env.O1DIR || '/tmp/ad2/frames-o1seq';
 if (fs.existsSync(o1 + '/frames.json')) {
   const meta = JSON.parse(fs.readFileSync(o1 + '/frames.json', 'utf8'));
@@ -89,6 +127,35 @@ if (fs.existsSync(o1 + '/frames.json')) {
     win: meta.map((f) => (f.used === undefined ? 0 : f.used)),
   };
   console.log(`scenes.order1 ${meta.length} presents, ${scenes.order1.ms.at(-1)} ms`);
+} else if (shipped.order1) {
+  // re/frame_oracle.py's frames.json is gone; its rows are in the shipped table.  The clock run
+  // hooks every present, so the same presents sit at global index first..first+n-1.
+  const o = shipped.order1;
+  const ms = o.ms.slice();
+  let start_ms = o.start_ms;
+  if (clock) {
+    const all = [];
+    for (const f of Object.values(clock)) all.push(...f);
+    const byN = new Map(all.map((f) => [f.n, f]));
+    if (byN.has(o.first) && byN.has(o.first + o.row.length - 1)) {
+      let bad = 0;
+      for (let i = 0; i < o.row.length; i++) {
+        const f = byN.get(o.first + i);
+        if (!f || f.row !== o.row[i]) bad++;
+      }
+      if (!bad) {
+        const t0 = byN.get(o.first).ms;
+        start_ms = t0;
+        for (let i = 0; i < o.row.length; i++) ms[i] = +(byN.get(o.first + i).ms - t0).toFixed(2);
+        console.log(`scenes.order1 measured clock ${t0.toFixed(1)}..`
+          + `${byN.get(o.first + o.row.length - 1).ms.toFixed(1)} ms, 0 row mismatches`);
+      } else {
+        console.log(`scenes.order1 ${bad} row mismatches with the clock run, keeping its old ms`);
+      }
+    }
+  }
+  scenes.order1 = { ...o, start_ms, ms };
+  console.log(`scenes.order1 ${o.row.length} presents kept from the shipped table`);
 }
 const o2 = process.env.O2PROBE || '/tmp/ad2/o2probe';
 const LOOP2_RET = '0x40533d';
@@ -99,18 +166,38 @@ if (fs.existsSync(o2 + '/meta.json')) {
   // wrapping to 0 at 0xfa00; the dumped presents start at the order's first loop pass.
   let w = 0;
   const win = hits.map(() => { const v = w; w += 0x367; if (w >= 0xfa00) w = 0; return v; });
-  scenes.order2 = {
-    first: hits[0].n,
-    ms: hits.map((f, i) => +(i * 9.5).toFixed(1)),
-    row: hits.map((f) => f.row),
-    win,
-  };
-  console.log(`scenes.order2 ${hits.length} presents from ${hits[0].n}`);
+  // The probe dump only holds its first DUMPN presents; the clock run has the whole order, and
+  // its rows equal the shipped table's 789 for every present (checked 789/789).
+  const b2 = clock && clock['0x40533d'];
+  if (b2 && b2.length > hits.length) {
+    let w2 = 0;
+    const win2 = b2.map(() => { const v = w2; w2 += 0x367; if (w2 >= 0xfa00) w2 = 0; return v; });
+    scenes.order2 = {
+      first: b2[0].n,
+      start_ms: b2[0].ms,
+      ms: b2.map((f) => +(f.ms - b2[0].ms).toFixed(2)),
+      row: b2.map((f) => f.row),
+      win: win2,
+    };
+    console.log(`scenes.order2 ${b2.length} presents from the clock run, measured clock`);
+  } else if (shipped.order2 && shipped.order2.row.length > hits.length) {
+    scenes.order2 = { ...shipped.order2 };
+    console.log(`scenes.order2 ${shipped.order2.row.length} presents kept from the shipped table`);
+  } else {
+    scenes.order2 = {
+      first: hits[0].n,
+      ...(measuredClock('0x40533d', hits.map((f) => f.row), 'order2')
+        || { ms: hits.map((f, i) => +(i * 9.5).toFixed(1)) }),
+      row: hits.map((f) => f.row),
+      win,
+    };
+  }
+  console.log(`scenes.order2 ${scenes.order2.row.length} presents from ${hits[0].n}`);
 }
 // order 3: the presents of the sprite/mosaic loop (its present returns to 0x406081).  The
 // tracker row comes from the probe; the noise window follows 0x401187 from 0 at the order's
 // start; the brightness level is the add the demo applied on that present (0x405fef..0x406057).
-const o3 = process.env.O3PROBE || '/tmp/ad2/o3probe4';
+const o3 = process.env.O3PROBE || '/tmp/ad2/o3probe6';
 if (fs.existsSync(o3 + '/meta.json')) {
   const meta = JSON.parse(fs.readFileSync(o3 + '/meta.json', 'utf8'));
   const hits = meta.filter((f) => f && f.ret === '0x406081' && fs.existsSync(`${o3}/p${String(f.n).padStart(5, '0')}/frame.bin`));
@@ -126,7 +213,8 @@ if (fs.existsSync(o3 + '/meta.json')) {
     const f32 = (u) => new Float32Array(new Uint32Array([u >>> 0]).buffer)[0];
     scenes.order3 = {
       first: hits[0].n,
-      ms: hits.map((f, i) => +(i * 9.5).toFixed(1)),
+      ...(measuredClock('0x406081', hits.map((f) => f.row), 'order3')
+        || { ms: hits.map((f, i) => +(i * 9.5).toFixed(1)) }),
       row: hits.map((f) => f.row),
       win,
       glow,
@@ -146,10 +234,11 @@ if (fs.existsSync(o4 + '/meta.json')) {
   const hits = meta.filter((f) => f && f.loop === '4');
   if (hits.length) {
     const f32 = (u) => new Float32Array(new Uint32Array([u >>> 0]).buffer)[0];
-    scenes.order4 = {
-      first: hits[0].n,
-      ms: hits.map((f, i) => +(i * 9.5).toFixed(1)),
-      row: hits.map((f) => f.row),
+          scenes.order4 = {
+        first: hits[0].n,
+        ...(measuredClock('0x4064cb', hits.map((f) => f.row), 'order4')
+          || { ms: hits.map((f, i) => +(i * 9.5).toFixed(1)) }),
+        row: hits.map((f) => f.row),
       pages: hits.map((f) => f.pages),
       cur: hits.map((f) => f.cur),
       win: hits.map((f) => f.win),
@@ -220,7 +309,8 @@ if (fs.existsSync(o6run + '/meta.json')) {
     const f32 = (u) => new Float32Array(new Uint32Array([u >>> 0]).buffer)[0];
     scenes.order6 = {
       first: hits[0].n,
-      ms: hits.map((f, i) => +(i * 9.5).toFixed(1)),
+      ...(measuredClock('0x406c3f', hits.map((f) => f.row), 'order6')
+        || { ms: hits.map((f, i) => +(i * 9.5).toFixed(1)) }),
       row: hits.map((f) => f.row),
       pages: hits.map((f) => f.pages),
       cur: hits.map((f) => f.cur),

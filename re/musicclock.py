@@ -13,9 +13,10 @@ table's.
 Sources:
   * order 0: `web/data/order0/itpos.json` was itself written from libopenmpt at the harness
     clock (0..20.7 s), so every row must match by construction.
-  * orders 1-6: `web/data/scenes.json`, one row per present; local time is the harness's
-    present clock (9.5 ms a present, or the measured `ms` table), so module time is
-    `offset + local`.
+  * orders 1-6: `web/data/scenes.json`, one row per present; local time is the measured
+    harness clock of that present (`ms` minus the table's first `ms`), so module time is
+    `offset + local` and the comparison uses a 1 us guard: the two times are the same measured
+    value, and only a table whose clock was reconstructed needs the 0.2 ms guard below.
   * orders 7-8: `web/data/order7/timeline.json` and `order8/timeline.json`, whose `ms` is the
     virtual clock of the continuous runs (absolute module time already).
 
@@ -95,7 +96,7 @@ def main():
         local = ms if ms else [i * 9.5 for i in range(len(t['row']))]
         got, orders = [], []
         for lm in local:
-            o, r, _t = module_ms(at, off + lm + 0.2)
+            o, r, _t = module_ms(at, off + lm + 0.001)
             got.append(r)
             orders.append(o)
         # the module order must stay the one the scene starts on until the demo leaves it

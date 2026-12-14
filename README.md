@@ -630,32 +630,33 @@ is not reproduced.
   | mode | module order | offset (ms) |
   |---|---|---|
   | order 0 | 0 | 0 |
-  | order 1 | 1 | 19,989.4 |
-  | order 2 | 3 | 53,721.4 |
-  | order 3 | 9 | 94,949.4 |
-  | order 4 | 11 | 109,941.4 |
-  | order 5 | 13 | 124,933.4 |
-  | order 6 | 15 | 139,925.4 |
+  | order 1 | 1 | 20,006.0 |
+  | order 2 | 3 | 53,733.0 |
+  | order 3 | 9 | 94,963.0 |
+  | order 4 | 11 | 109,954.0 |
+  | order 5 | 13 | 124,962.0 |
+  | order 6 | 15 | 139,970.0 |
   | order 7 | 17 | 154,919.0 |
   | order 8 | 26 | 222,383.0 |
 
-  Orders 7 and 8 use their continuous runs' own first-present time (154,919 and 222,383 ms,
-  the probe's virtual clock); the others use the first row of the order the scene starts on,
-  rounded up to 0.1 ms so the player never lands a fraction of a millisecond before the row.
-  The all-orders sequence takes each part's offset, so the music jumps where the picture cuts.
+  Orders 1-6 use the harness clock of the scene's **first present** (`start_ms` in
+  `scenes.json`, recorded by `re/clockrun.py`), and orders 7 and 8 use their continuous runs'
+  own first-present time (154,919 and 222,383 ms); the offset is that time, rounded up to
+  0.1 ms. The all-orders sequence takes each part's offset, so the music jumps where the
+  picture cuts.
 - **Level**: a mute button and a volume slider (`M`) scale the module's gain; the measured
   peak is 0.8334 at unity, so the default is full scale and does not clip.
 - **Checked, the position**: `re/musicclock.py` asks libopenmpt for the row at the player's
   module time for every present of every ported order and compares it with the harness's row.
-  Order 0 matches **64/64**; order 5 **446/448**; order 7 **7,095/7,103** and order 8
-  **5,127/5,131** (each miss is one row at a row boundary), and the module order matches every
-  present. Order 1 matches 463/488. Orders 2, 3, 4 and 6 ship a scene table with **no
-  measured clock** (`ms = present x
-  9.5` in `scenes.json`), so their rows cannot match the harness: 686/789, 600/700, 9/448 and
-  5/856 match under the player's synthetic clock. Order 4 is the worst because the harness
-  presented it about every 16.7 ms (its rows advance ~117 ms per 7 presents), so that scene's
-  picture runs 1.76x fast - a pre-existing limit of that table, not the music offset. Fixing
-  it needs those probes to record the harness clock.
+  **13 of 15,805 presents differ**, each by one row at a row boundary: order 0 **64/64**,
+  order 1 **487/488**, orders 2-6 **exact** (789/789, 700/700, 448/448, 448/448, 856/856),
+  order 7 **7,095/7,103** and order 8 **5,127/5,131**; the module order matches every present.
+  Orders 2-6 used to fake their clock with `present x 9.5 ms`; session 39's one-pass
+  `re/clockrun.py` recorded the harness clock of every present (13,326 of them to the end of
+  order 6), and `web/tools/mkscenes.mjs` now takes each table's `ms`/`start_ms` from it after
+  checking the rows present by present (0 mismatches). Order 4's real span is **15.0 s**, not
+  the 4.2 s the synthetic clock gave it (it presented every ~33.5 ms, not 9.5), and order 6's
+  is 15.0 s rather than 8.1 s.
 - **Not exact / not checked**: fmod's mixer, its row timing and its playback quirks are not
   reproduced or compared; the positions are libopenmpt's. The audio was not heard in this
   environment (no speakers): `web/tools/fftest.mjs` checks that the module loads, its
@@ -674,9 +675,8 @@ is not reproduced.
    checks and 856/856 whole frames. Every order 2-6 check now runs and passes:
    `node web/tools/test-order5.mjs` finds the timeline dump at `/tmp/ad2/o5stages`
    (`python3 re/o5stages.py /tmp/ad2/o5stages 4`).
-3. The usual loose ends: order 4's dump predates the 16 ms timer fix (its table keeps a frozen
-   `t`), and orders 2, 3, 4 and 6's scene tables still use a synthetic 9.5 ms/present clock
-   (their probes do not record the harness clock; see the music check above).  The write-ups are written: [WRITEUP-asm.md](WRITEUP-asm.md) (the
+3. The usual loose ends: the demo's own gaps and the orders between the ported scenes are not
+   modelled, and the orders after 8 are not ported.  The write-ups are written: [WRITEUP-asm.md](WRITEUP-asm.md) (the
    self-patching zoom blit, the band's carry, the crossfade tables, the x87 matrix) and
    [WRITEUP-effects.md](WRITEUP-effects.md) (every order's effect), published as `web/writeups/`
    with `tools/mkwriteups.sh`.
