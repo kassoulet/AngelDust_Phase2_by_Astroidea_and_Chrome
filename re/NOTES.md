@@ -2527,3 +2527,51 @@ same waits for the deferred seek.
 
 Not done: checkpoints of the scene state would cut the 3.5 s to well under a second, but the
 order's state is two class instances with typed buffers, so that is a separate piece of work.
+
+## Session 33 (2026-12-14): order 8's ending picture - the renderer is exact, the generator is not yet
+
+Added `re/o8gen.py`: it boots the demo to its load state, then calls `0x4032c8` directly with
+controlled inputs (three angles, the timer, two texture tables filled with a known pattern, the
+grid and frame cleared) and dumps every stage - the nine matrix doubles, the base/rotated
+vectors, the column and row steps, the 26x41 grid and the frame the renderer painted.
+`web/tools/test-o8gen.mjs` replays those 7 cases.  `web/js/scenes/ending08.js` is the port.
+
+**Exact: the renderer `0x426024`, 7 of 7 frames byte for byte.** It holds a copy of one grid row
+(41 vertices x {x, y, level}), and for every pair of rows draws 8 scanlines: the copy advances by
+`(next - current) >> 3` after each scanline, and each of its 40 segments is walked in 9 steps of
+`(v[c+1] - v[c]) >> 3`, sampling
+
+    a = tabA[((y >> 8) & 0xff) << 8 | ((x >> 8) & 0xff)]
+    b = tabB[(a << 8) | ((level >> 8) & 0xff)]
+
+and storing `b` every pixel (the 9th step of a column is the 1st of the next, which overwrites
+it).  The 9-pixel stride is why 40 columns x 8 pixels make the 320-wide scanline, and why 26 rows
+x 8 scanlines run 8 lines past the 200-line frame, as the demo's do.
+
+Decoded on the way, and checked against the dumps:
+
+* `0x40a698` is not a rounding helper: it writes `0x1f` into the second byte of the control
+  word, i.e. RC = 11, **round toward zero**, then `frndint`.  Every projection "round" is a
+  truncation (this was worth 1 unit on the first vertex alone).
+* the base vectors `0x4031b5` leaves are `(-sin a, sin b, 1)`, `(+sin a, sin b, 1)` and
+  `(-sin a, -sin b, 1)`, with `a = 0.785382413395` and `b = 0.5235882755966667`; the second one
+  is the low dword of `+sin(a)`, which the disassembly makes easy to read as `-sin(b)`.
+* the projection is `t = |6.0 / depth|` (`0x4154c4`), the far branch at `|t| > 65.4` writes only
+  the level `0xff`, and the three stored integers are `trunc(t*x*1024)`, `trunc(t*y*1024 +
+  centre)` and `trunc(-t*1000)`, where the point is `(x, depth, y)` - the screen y is the third
+  rotated component and the depth is the second.
+* the matrix `0x403061` is `Rx(-a1) * Rz(-a2) * Ry(-a3)`; a search over all 6 orders and 8 sign
+  combinations fits 5 dumped matrices to 1.1e-16.
+
+**Not exact yet: the generator.** The grid's x comes out equal on all 7 cases and 7/7, but one
+matrix entry still differs in 5 cases (by up to 0.69 - not rounding) and the grid's y differs on
+about 900 of the 1,066 vertices, so one of the nine formulas or the y projection is still wrong;
+the level column has not been compared yet.  `test-o8gen.mjs` asserts the renderer only and
+prints the generator as `info` until it matches.
+
+**Not ported: the three loops.** end-a (`0x40858b`) copies the two tables, then each pass clears
+`[0x8764f4]`, calls `0x4032c8`, zooms `0x733328` at (0xa0,0x6e) with zoom 0 and `0x703f28` at
+(0xa0,0x64) with zoom 0x1400000 and presents; end-b (`0x408654`) sets the flag `0x87c11f` and
+only fades (`0x418759`, 0xff) and blits when row is 0 and the flag is clear; end-c (`0x408720`)
+moves the two zooms with `t` (`0x4156c4`, `0x41571c`) and fades by row*8.  So order 8 is still
+not playable.

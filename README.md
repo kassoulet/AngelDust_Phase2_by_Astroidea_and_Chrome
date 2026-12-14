@@ -514,7 +514,14 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   the page's 64,000 bytes; the port ships the 1,536 bytes that follow each page in flat memory
   (`0x743328` after the first, `0x713928` after the second) and the port became exact - before
   that, 2 frames of the 162 differed by 63 bytes each (`web/data/order8/*_tail.bin`).  The three
-  ending loops are **not ported**: all three call `0x4032c8`, which fills a 26x41 grid of
+  ending loops are **not ported**, though their picture now is in part: `web/js/scenes/ending08.js`
+  reproduces the renderer `0x426024` byte for byte (7 of 7 frames of `re/o8gen.py`'s direct
+  calls, `web/tools/test-o8gen.mjs`), i.e. the 8-scanline interpolation of the 26x41 grid and its
+  two-table texture lookup, and the generator is decoded - `0x403061` is
+  `Rx(-a1)*Rz(-a2)*Ry(-a3)`, the projection is `t = |6/depth|` with truncation (`0x40a698` is
+  round-toward-zero, not nearest) and the grid's x already matches 7/7 - but one matrix entry
+  and the grid's y still differ, so the generator is not claimed exact yet.  All three ending
+  loops call `0x4032c8`, which fills a 26x41 grid of
   12-byte vertices with a three-angle rotation matrix (`0x403061`, `0x403152`) and a projection,
   and `0x426024`, which draws that grid as textured additive segments through the two 64 KB
   tables the end-a setup copies over `[0x8650d0]` / `[0x8650e0]`.  That is a new subsystem, not
