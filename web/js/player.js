@@ -127,6 +127,19 @@ function replayPort(id, makeScene, table) {
   const p = {
     id, scene: null, k: -1, total: table.row.length, pixels: null,
     msAt: (k) => (table.ms ? table.ms[k] : k * PORT_PRESENT_MS),
+    // the present on screen at a measured time: the orders whose presents are not evenly
+    // spaced ship a per-present ms table, so seek to the last present at or before t
+    kAt(t) {
+      if (!table.ms) return Math.round(t / PORT_PRESENT_MS);
+      const ms = table.ms;
+      let lo = 0, hi = ms.length - 1;
+      if (t <= ms[0]) return 0;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (ms[mid] <= t) lo = mid; else hi = mid - 1;
+      }
+      return lo;
+    },
     seek(k) {
       if (!scene || k < this.k) {                    // replay from the order's first present
         scene = makeScene();
@@ -201,7 +214,8 @@ function sequencePort() {
       let part = parts[0];
       for (const p of parts) if (ms >= p.start) part = p;
       const local = Math.max(0, Math.min(part.dur, ms - part.start));
-      const k = Math.min(part.port.total - 1, Math.round(local / PORT_PRESENT_MS));
+      const k = Math.min(part.port.total - 1,
+        part.port.kAt ? part.port.kAt(local) : Math.round(local / PORT_PRESENT_MS));
       part.port.seek(k);
       this.pixels = part.port.pixels;
       this.note = 'all orders: ' + part.port.note;
@@ -282,6 +296,17 @@ function order7Port() {
   const p = {
     id: 'order 7', total, pixels: null, k: -1,
     msAt: (k) => ms[Math.min(k, total - 1)],
+    // the passes are not evenly spaced (a pass presents 0, 1 or 2 frames), so the timeline
+    // maps a measured millisecond to the present the demo is showing then
+    kAt(t) {
+      if (t <= ms[0]) return 0;
+      let lo = 0, hi = total - 1;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (ms[mid] <= t) lo = mid; else hi = mid - 1;
+      }
+      return lo;
+    },
     seek(k) {
       if (!scene || k < this.k) {                 // replay from the order's first pass
         scene = makeOrder7();
@@ -345,7 +370,8 @@ function drawPort() {
   if (port.seekTime) {
     port.seekTime(pos);
   } else {
-    const k = Math.min(port.total - 1, Math.max(0, Math.round(pos / PORT_PRESENT_MS)));
+    const k = Math.min(port.total - 1, Math.max(0,
+      port.kAt ? port.kAt(pos) : Math.round(pos / PORT_PRESENT_MS)));
     port.seek(k);
   }
   const lut = assets.lut, px = port.pixels, rgba = assets.rgba;
@@ -363,6 +389,7 @@ function draw() {
     drawPort();
     const end = portEnd();
     tcur.textContent = fmt(pos);
+    tend.textContent = fmt(end);            // the port's own length, not the capture's
     seek.value = String(end > 0 ? Math.round((pos / end) * 1000) : 0);
   }
 }
@@ -498,6 +525,11 @@ async function loadAssets() {
   }
 }
 
+let assetsLoading = null;
+function loadAssetsOnce() {
+  return (assetsLoading ||= loadAssets());
+}
+
 function setMode(next) {
   modeBtns.capture.classList.toggle('on', next === 'capture');
   for (const id of [...PORT_ORDERS, 'seq']) {
@@ -508,7 +540,7 @@ function setMode(next) {
   if (next === 'capture') { pos = t0; }
   if (!assets) {
     modenote.textContent = 'loading the port...';
-    loadAssets()
+    loadAssetsOnce()
       .then(() => { port = selectPort(next); modenote.textContent = ''; draw(); })
       .catch((e) => {
         modenote.textContent = '';
@@ -563,6 +595,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'End') { pos = rangeEnd(); draw(); }
 });
 
+loadAssetsOnce().catch(() => {});   // so the port buttons appear without pressing another one first
 load()
   .then(() => { tend.textContent = fmt(t1 - t0); })
   .catch((e) => { status.textContent = 'could not load the capture: ' + e.message; });

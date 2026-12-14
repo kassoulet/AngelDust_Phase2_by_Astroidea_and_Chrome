@@ -296,7 +296,13 @@ one timeline (<b>JS port &middot; all orders</b>), with the same seek.</p>
   </table>
   <p>Nothing here has been compared against DOSBox or a real machine. The player was checked in
   headless Chrome (<code>web/tools/test-player.mjs</code>): it loads, plays, pauses, seeks, keeps
-  the 4:3 aspect and runs the port modes without console errors. Order 7 (setup
+  the 4:3 aspect and runs the port modes without console errors. This machine has no Chrome, so
+  that script's new order-7 block has not been run; the checks were run instead in headless
+  Firefox over WebDriver BiDi (<code>web/tools/fftest.mjs</code>: 21/21, including order 7).
+  Order 7's passes present 0, 1 or 2 frames, so the seek bar maps a measured millisecond to the
+  last present at or before it (<code>kAt</code>) rather than <code>round(ms / 9.5)</code>: seeks
+  to 25, 50 and 75 % show the phase, row and pass the measured timeline records there, and the
+  end-of-timeline label is the order's own 1:07.5.</p> Order 7 (setup
   <code>0x406c57</code>, three phases presenting at <code>0x40727a</code>,
   <code>0x40751c</code> and <code>0x407fdc</code>) has its first stage ported and measured
   against the demo's own code (<code>re/o7probe.py</code>,

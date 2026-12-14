@@ -1,0 +1,218 @@
+// node tools/fftest.mjs : the player in headless Firefox over WebDriver BiDi (this machine has
+// no Chrome; tools/test-player.mjs needs it).  Serves web/ itself, then checks
+//
+//   * the pages load and their local links and images resolve,
+//   * the capture mode: black at the fade-in, a picture at 90 %, 4:3 canvas,
+//   * order 7 (the order with the measured per-present timeline): a time on the seek bar
+//     shows the pass and row the timeline says that millisecond is, frame hashes are a pure
+//     function of the time, play moves it and pause freezes it,
+//   * the all-orders timeline ends in order 7,
+//   * no console errors.
+//
+// The expected pass for a time is computed from web/data/order7/timeline.json (re/o7seq.py),
+// the same table the player reads.
+import { spawn } from 'child_process';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import http from 'http';
+
+const ROOT = new URL('../', import.meta.url).pathname;
+const MIME = {
+  '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript',
+  '.css': 'text/css', '.json': 'application/json', '.bin': 'application/octet-stream',
+  '.png': 'image/png',
+};
+const server = http.createServer((req, res) => {
+  let p = decodeURIComponent(req.url.split('?')[0]);
+  if (p.endsWith('/')) p += 'index.html';
+  const f = path.join(ROOT, p);
+  if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) {
+    res.writeHead(404); res.end('not found'); return;
+  }
+  res.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream' });
+  fs.createReadStream(f).pipe(res);
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const BASE = `http://127.0.0.1:${server.address().port}/`;
+
+// ---- the timeline the player ships ------------------------------------------------
+const tl = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/order7/timeline.json'), 'utf8'));
+const t0 = tl[0].ms;
+const ms = [], passOf = [];
+tl.forEach((m, i) => { for (let j = 0; j < m.presents; j++) { ms.push(m.ms - t0); passOf.push(i); } });
+const total = ms.length, end = ms[total - 1];
+const kAt = (t) => {
+  if (t <= ms[0]) return 0;
+  let lo = 0, hi = total - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (ms[mid] <= t) lo = mid; else hi = mid - 1; }
+  return lo;
+};
+
+// ---- Firefox ----------------------------------------------------------------------
+const port = 9900 + Math.floor(Math.random() * 90);
+const snapDir = path.join(os.homedir(), 'snap/firefox/common');   // snap Firefox cannot see the host /tmp
+const prof = fs.mkdtempSync(path.join(fs.existsSync(snapDir) ? snapDir : os.tmpdir(), 'ffprof-'));
+fs.writeFileSync(path.join(prof, 'user.js'),
+  'user_pref("browser.shell.checkDefaultBrowser", false);\nuser_pref("network.dns.disableIPv6", false);\n');
+const ff = spawn('firefox', ['--headless', '--no-remote', '--profile', prof,
+  `--remote-debugging-port=${port}`, '--width=1100', '--height=900'], { stdio: 'ignore' });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let ws;
+for (let i = 0; i < 100 && !ws; i++) {
+  await sleep(300);
+  try {
+    const w = new WebSocket(`ws://127.0.0.1:${port}/session`);
+    await new Promise((ok, ko) => { w.onopen = ok; w.onerror = ko; });
+    ws = w;
+  } catch {}
+}
+if (!ws) { console.log('could not connect to firefox'); ff.kill(); server.close(); process.exit(1); }
+let id = 0; const pend = new Map(), logs = [];
+ws.onmessage = (m) => {
+  const d = JSON.parse(m.data);
+  if (d.id && pend.has(d.id)) { pend.get(d.id)(d); pend.delete(d.id); }
+  else if (d.method === 'log.entryAdded') logs.push(d.params.level + ': ' + d.params.text);
+};
+const send = (method, params = {}) => new Promise((r) => {
+  const i = ++id; pend.set(i, r); ws.send(JSON.stringify({ id: i, method, params }));
+});
+await send('session.new', { capabilities: {} });
+await send('session.subscribe', { events: ['log.entryAdded'] });
+const ctx = (await send('browsingContext.getTree', {})).result.contexts[0].context;
+const ev = async (expr) => {
+  const r = await send('script.evaluate', {
+    expression: expr, target: { context: ctx }, awaitPromise: true, resultOwnership: 'none',
+  });
+  if (r.error || r.result?.type === 'exception') {
+    return { err: r.message || r.result?.exceptionDetails?.text };
+  }
+  const v = r.result.result;
+  return v.type === 'undefined' || v.type === 'null' ? null : v.value;
+};
+const nav = (u) => send('browsingContext.navigate', { context: ctx, url: u, wait: 'complete' });
+let fails = 0;
+const check = (ok, msg) => { console.log((ok ? 'ok   ' : 'FAIL ') + msg); if (!ok) fails++; };
+const waitFor = async (expr, secs = 90) => {
+  for (let i = 0; i < secs * 4; i++) { if (await ev(expr)) return true; await sleep(250); }
+  return false;
+};
+const PX = `(() => {
+  const d = document.getElementById('screen').getContext('2d').getImageData(0, 0, 320, 200).data;
+  let s = 2166136261; const seen = new Set();
+  for (let i = 0; i < 64000; i++) {
+    seen.add(d[i*4]);
+    s = (Math.imul(s ^ d[i*4], 16777619) ^ Math.imul(d[i*4+1], 31) ^ Math.imul(d[i*4+2], 7)) >>> 0;
+  }
+  return JSON.stringify({ n: seen.size, s: s });
+})()`;
+const px = async () => JSON.parse(await ev(PX));
+const seekTo = (v) => ev(`(() => { const s = document.getElementById('seek'); s.value = '${v}';
+  s.dispatchEvent(new Event('input')); })()`);
+const note = () => ev("document.getElementById('modenote').textContent");
+const clock = () => ev("document.getElementById('tcur').textContent");
+
+// ---- 1. the site pages ------------------------------------------------------------
+for (const p of ['about.html', 'porting.html']) {
+  await nav(BASE + p);
+  const o = JSON.parse(await ev(`JSON.stringify({
+    t: document.title, imgs: [...document.images].length,
+    broken: [...document.images].filter((i) => !i.complete || !i.naturalWidth).map((i) => i.src),
+    links: [...document.querySelectorAll('a[href]')].map((a) => a.getAttribute('href'))
+      .filter((h) => !/^(https?:|#|\\?)/.test(h)) })`));
+  const bad = [];
+  for (const h of o.links) {
+    const s = await fetch(new URL(h, BASE + p)).then((x) => x.status).catch(() => 0);
+    if (s !== 200) bad.push(h + ':' + s);
+  }
+  check(o.broken.length === 0 && bad.length === 0,
+    `${p}: "${o.t}", ${o.imgs} images, ${o.links.length} local links`
+    + (o.broken.length ? ' broken images ' + o.broken.join(' ') : '')
+    + (bad.length ? ' broken links ' + bad.join(' ') : ''));
+}
+
+// ---- 2. the player, capture mode --------------------------------------------------
+await nav(BASE + 'index.html?t=' + Date.now());
+const ready = await waitFor("/frames captured/.test(document.getElementById('status').textContent)", 60);
+check(ready, 'player ready (the captured frames loaded)');
+const box = JSON.parse(await ev(`JSON.stringify(document.getElementById('screen').getBoundingClientRect())`));
+check(Math.abs(box.width / box.height - 4 / 3) < 0.02,
+  `canvas ${box.width.toFixed(0)}x${box.height.toFixed(0)}, aspect ${(box.width / box.height).toFixed(3)}`);
+await seekTo(900);
+const capEnd = await px();
+check(capEnd.n > 3, `capture at 90 %: ${capEnd.n} distinct levels`);
+await seekTo(0);
+const capStart = await px();
+check(capStart.n === 1, `capture at 0: ${capStart.n} distinct level (the fade-in)`);
+
+// ---- 3. order 7 on the measured timeline ------------------------------------------
+check(await waitFor("!document.getElementById('m-order7').hidden", 30), 'order 7 button is shown');
+await ev("document.getElementById('m-order7').click()");
+const t7 = await waitFor("/^order 7,/.test(document.getElementById('modenote').textContent)", 90);
+check(t7, `order 7 port reports its state: ${await note()}`);
+// the end-of-timeline label must be order 7's own length, not the capture's 20.7 s
+const secs = (s) => { const [m, r] = s.split(':'); return Number(m) * 60 + Number(r); };
+const tend7 = await ev('document.getElementById("tend").textContent');
+check(Math.abs(secs(tend7) - end / 1000) < 1,
+  `order 7 timeline ends at ${tend7} (the order is ${(end / 1000).toFixed(1)} s)`);
+
+// each seek slides to a thousandth of the timeline: the player should then show the present
+// the measured timeline says that millisecond is, i.e. the pass recorded for it
+const hash = new Map();
+for (const frac of [0.25, 0.5, 0.75]) {
+  const k = Math.round(frac * (total - 1));
+  const v = Math.round((ms[k] / end) * 1000);
+  const pos = (v / 1000) * end;
+  const kk = kAt(pos), passIdx = passOf[kk], m = tl[passIdx];
+  await seekTo(v);
+  const got = await note();
+  const want = `order 7, ${m.phase}, row ${m.row}, pass ${passIdx + 1}`;
+  check(got.startsWith(want), `seek ${(frac * 100).toFixed(0)} %: want "${want}", got "${got}"`);
+  hash.set(frac, await px());
+}
+
+// the frame is a pure function of the time: leave the mode, come back, seek to the same point
+await ev("document.getElementById('m-capture').click()");
+await ev("document.getElementById('m-order7').click()");
+await waitFor("/^order 7,/.test(document.getElementById('modenote').textContent)", 90);
+const v75 = Math.round((ms[Math.round(0.75 * (total - 1))] / end) * 1000);
+await seekTo(v75);
+const again = await px();
+check(hash.get(0.75).s === again.s && hash.get(0.75).n === again.n,
+  `order 7 frame is a pure function of the time (${again.n} levels, hash ${again.s})`);
+
+// ---- 4. play / pause --------------------------------------------------------------
+await seekTo(400);
+const playStart = await clock();
+await ev("document.getElementById('play').click()");
+await sleep(1500);
+await ev("document.getElementById('play').click()");
+const playEnd = await clock(), playPx = await px();
+check(playStart !== playEnd, `play advances the clock: ${playStart} -> ${playEnd}`);
+check(playPx.s !== hash.get(0.5).s || playEnd !== '0:00.0', 'play shows a frame');
+await sleep(1000);
+const pausePx = await px(), pauseClock = await clock();
+check(pausePx.s === playPx.s && pauseClock === playEnd,
+  `pause freezes clock ${pauseClock} and frame (hash ${pausePx.s})`);
+
+// ---- 5. the all-orders timeline ----------------------------------------------------
+await ev("document.getElementById('m-seq').click()");
+const seqT = await waitFor("/^all orders:/.test(document.getElementById('modenote').textContent)", 120);
+check(seqT, `all-orders timeline starts: ${await note()}`);
+await seekTo(0);
+check(/^all orders: order 0,/.test(await note()), `at 0 %: ${await note()}`);
+await seekTo(1000);
+const seqEnd = await note();
+check(/^all orders: order 7,/.test(seqEnd),
+  `at 100 % the timeline is in order 7: ${seqEnd}`);
+check(await ev('document.getElementById("modenote").textContent') !== '',
+  'the timeline labels each moment with its order and pass');
+
+const errs = logs.filter((l) => /^error/.test(l));
+check(errs.length === 0, `console errors: ${errs.length}`
+  + (errs.length ? '\n  ' + errs.slice(0, 8).join('\n  ') : ''));
+console.log(fails ? `${fails} check(s) failed` : 'all checks passed');
+await send('session.end');
+ws.close(); ff.kill(); server.close();
+fs.rmSync(prof, { recursive: true, force: true });
+process.exit(fails ? 1 : 0);

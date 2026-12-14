@@ -140,6 +140,46 @@ for (const id of portIds) {
   ok(`${id} replay is deterministic`, sum(f1) === sum(g1) && sum(f0) === sum(g0));
 }
 
+// -- the JS port, order 7: the measured per-present timeline ------------------
+// order 7 is one sequence of loop passes whose presents are not evenly spaced, so the seek
+// bar maps a measured millisecond to the pass the demo was in then (timeline.json, re/o7seq.py)
+if (await page.eval('!document.getElementById("m-order7").hidden')) {
+  const tl = JSON.parse(fs.readFileSync(new URL('../data/order7/timeline.json', import.meta.url), 'utf8'));
+  const ms = [], passOf = [];
+  const base = tl[0].ms;
+  tl.forEach((m, i) => { for (let j = 0; j < m.presents; j++) { ms.push(m.ms - base); passOf.push(i); } });
+  const end = ms[ms.length - 1];
+  const kAt = (t) => {
+    if (t <= ms[0]) return 0;
+    let lo = 0, hi = ms.length - 1;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (ms[mid] <= t) lo = mid; else hi = mid - 1; }
+    return lo;
+  };
+  await page.click('#m-order7');
+  await page.waitFor('/^order 7,/.test(document.getElementById("modenote").textContent)');
+  ok('order 7 reports its state', /^order 7, /.test(await page.eval('document.getElementById("modenote").textContent')),
+    await page.eval('document.getElementById("modenote").textContent'));
+  const tend7 = await page.eval('document.getElementById("tend").textContent');
+  ok('order 7 timeline shows its own length', tend7 === '1:07.5', tend7);
+  const hashes = [];
+  for (const frac of [0.25, 0.5, 0.75]) {
+    const k = Math.round(frac * (ms.length - 1));
+    const v = Math.round((ms[k] / end) * 1000);
+    const idx = passOf[kAt((v / 1000) * end)], m = tl[idx];
+    await page.eval(`(() => { const s = document.getElementById('seek'); s.value = '${v}';
+      s.dispatchEvent(new Event('input')); })()`);
+    const got = await page.eval('document.getElementById("modenote").textContent');
+    ok(`order 7 seek ${(frac * 100).toFixed(0)} % shows the timeline's pass`,
+      got.startsWith(`order 7, ${m.phase}, row ${m.row}, pass ${idx + 1}`), got);
+    hashes.push(await page.pixels());
+  }
+  await page.shot(SHOTS + '/order7.png');
+  const v50 = Math.round((ms[Math.round(0.5 * (ms.length - 1))] / end) * 1000);
+  await page.eval(`(() => { const s = document.getElementById('seek'); s.value = '${v50}';
+    s.dispatchEvent(new Event('input')); })()`);
+  ok('order 7 frame is a pure function of the time', sum(hashes[1]) === sum(await page.pixels()));
+}
+
 // -- all ported orders on one timeline ---------------------------------------
 await page.click('#m-seq');
 await page.waitFor(`/present \\d+/.test(document.getElementById("modenote").textContent)`);
@@ -159,11 +199,13 @@ ok('sequence seek changes the frame', sum(seq0) !== sum(seq1));
 await page.eval(`(() => { const s = document.getElementById('seek'); s.value = '1000';
   s.dispatchEvent(new Event('input')); })()`);
 const seqNoteEnd = await page.eval('document.getElementById("modenote").textContent');
-const lastOrder = portIds.includes('order6') ? 'order 6'
+const lastOrder = await page.eval('!document.getElementById("m-order7").hidden') ? 'order 7'
+  : portIds.includes('order6') ? 'order 6'
   : portIds.includes('order5') ? 'order 5'
   : portIds.includes('order4') ? 'order 4' : 'order 3';
-ok(`sequence ends with ${lastOrder}`, new RegExp(`${lastOrder}, present \\d+`).test(seqNoteEnd),
-  seqNoteEnd);
+// order 7 labels passes, the others presents
+const endRe = lastOrder === 'order 7' ? /order 7, / : new RegExp(`${lastOrder}, present \\d+`);
+ok(`sequence ends with ${lastOrder}`, endRe.test(seqNoteEnd), seqNoteEnd);
 await page.eval(`(() => { const s = document.getElementById('seek'); s.value = '0';
   s.dispatchEvent(new Event('input')); })()`);
 const seqBack = await page.pixels();

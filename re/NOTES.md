@@ -2423,3 +2423,46 @@ present; end-b: the same with the row-4 fade `0x418759` and the `0x87c11f` flag;
 36-row version with the two zooms moved by `t` and the row*8 fade). The x87 is in double
 precision here (doubles through `fldl`/`fmull`/`fstpl`), so `Math.sin`/`Math.cos` will need
 checking against the emulator's glibc values before the grid can be exact.
+
+## Session 30 (2026-12-14): order 7 on the player's timeline, checked in Firefox
+
+Three things were wrong in the player once order 7 was in it, all visible only with the port in
+a browser:
+
+* `drawPort()` computed the present as `round(pos / 9.5)` for every port.  Order 7 is one
+  sequence of 7,103 loop passes presenting 7,089 frames, unevenly (0, 1 or 2 per pass), so the
+  seek bar could not show a given millisecond's pass.  It now uses `kAt(ms)`: the last present
+  whose measured millisecond (from `web/data/order7/timeline.json`, `re/o7seq.py`) is at or
+  before the time.  `replayPort()` got the same for the orders that ship a per-present `ms`
+  table (`web/data/scenes.json`), and `sequencePort()` uses `kAt` too.
+* `draw()` never set `#tend` in a port mode: the end-of-timeline label kept the capture's
+  20.7 s.  It is now `fmt(portEnd())`, i.e. order 7's own 67.469 s = 1:07.5.
+* orders 4-7's buttons stayed hidden until another port button was pressed, because
+  `loadAssets()` was only called from `setMode()` when `assets` was empty.  The assets are now
+  fetched once at startup behind a shared promise (`loadAssetsOnce()`), so the buttons appear
+  when their data is there.
+
+`web/tools/fftest.mjs` is the browser check for this machine (no Chrome): it serves `web/`
+itself and drives snap Firefox headless over WebDriver BiDi (profile under
+`~/snap/firefox/common`, the snap cannot read the host `/tmp`).  It reads the same timeline the
+player does and checks **21/21**:
+
+* `about.html` and `porting.html` load, every local link resolves;
+* capture mode: 1 level at 0 (the fade-in) and 55 at 90 %; canvas 818x613 = 1.334;
+* order 7: button shown, mode reports `order 7, A, row 0, pass 1`, `#tend` 1:07.5;
+* seeks to 25 / 50 / 75 % show exactly `order 7, B, row 15, pass 1776`,
+  `order 7, loop1, row 31, pass 3544` and `order 7, loop3, row 47, pass 5320`, the passes
+  `timeline.json` records for those milliseconds;
+* the frame is a pure function of the time (mode switched away and back, same FNV hash and
+  level count), play moves the clock 0:27.0 -> 0:28.5, pause freezes clock and frame;
+* the all-orders timeline: 0 % is `order 0, present 0`, 100 % is
+  `order 7, dispatch, row 0, pass 7103`;
+* 0 console errors.
+
+`web/tools/test-player.mjs` (Chrome/CDP) got the same order-7 block and its sequence-end
+expectation changed to order 7; **it has not been run** (no Chrome on this machine).
+
+The mapping is exact against the measured timeline, and that timeline is one continuous run of
+the demo's own order 7 under the virtual clock (as with every probe here), not what a real PC
+interleaves; the frames themselves are the ones `test-order7order.mjs` proves (307/307 sampled
+frames, 7,089 presents).
