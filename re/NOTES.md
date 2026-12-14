@@ -2006,3 +2006,35 @@ start row - and is not diagnosed yet.
 frames are therefore a function of that defined start state, not of the previous order's
 leftovers.  Phase A/B also start from the load state's `ax78/ax7c` (110/120) and the load-time
 band tables, not from what a real order 7 inherits from order 6.
+
+### Addendum (same session, phase B's inputs measured one by one)
+
+After session 24's commit I went back to phase B's 1-3-row horizon error and verified every
+input of the walk against the demo, so that the next session does not have to:
+
+- `0x402bc9`'s stack arguments, measured on the first four rings of the first present:
+  `off = 26` (all four) and `scale = 25600 / 12800 / 8533 / 6400`, i.e. `trunc(0x6400/(s+1))`
+  exactly as the port computes it.
+- Its register arguments, same four calls: `eax = ebx = 4898104, 4944444, 4990785, 5037126`
+  (the `p` side, `edi + cos(t +- pi/4)*S`) and `edx/ecx = 2591948 & 2545607, 2638288` etc.
+  (the `q` side, `f0 + sin(t +- pi/4)*S`), which the port's formulas reproduce including the
+  truncation (`f0 - 46341.05 -> 2545607`, `f0 + 46340.95 -> 2638288`).
+- `0x402bc9` is called **once per ring, not once per column**: its body loops all 320 columns
+  (`inc [ebp-0x4]`, `add [ebp-0x40], stepP`, `add [ebp-0x44], stepQ`, `add ecx,4`,
+  `cmp [ebp-0x4],0x140`), each column sampling the height map `0x48c338` and the shade map
+  `0x47c338` at `(hx = q>>8 & 0xff00, hy = p>>16 & 0xff, u = q>>8 & 0xff, v = p>>8 & 0xff)`,
+  bilinear in `v` then `u`, `y = ((h - off)*scale >> 11) + 100`, the run from the previous
+  `yTop[col]` down to `y`, and `shadeTop[col]` overwritten at the end of every column whether
+  the run drew or not. The port's `terrainColumn` matches all of this line by line.
+- `0x402fca`: `ec = trunc(ec + [0x8650fc]*9.0)` and `f0 = trunc(f0 - (cos(t/4)/5 + sin(t/10))
+  * [0x8650fc]*9.0)` with the same factor (147,456; from 16,384 and 9.0), which reproduces the
+  dump's `f0` at both presents (2,591,948 and 2,536,772 from the load's 2,621,440);
+  `g104 = f32(sin(t) * [0x415474] * [0x41547c])` (two doubles, = sin(t)*40,960).
+
+So off, scale, both ring endpoints, the sample indices, the bilinear, the y formula and the run
+all agree with the emulator, and the frames still differ - which means the difference is
+somewhere that has not been printed yet (most likely the per-column accumulation of
+`stepP`/`stepQ`, whose `idiv` truncation the port does model, or the vertical run's shade
+interpolation `idiv (shade - shadeTop[col]) / (top - y)`). That is where the next session
+should hook `0x402d14`/`0x402d4e` (print `edi`, `[ebp-0x3c]`, `ebx`, `[ebp-0x4]` for the first
+drawn column of each ring) and diff against `terrainColumn`'s first drawn column.

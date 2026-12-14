@@ -216,7 +216,7 @@ LAST_OFF = [0]
 
 def on_off(uc, addr, size, ud):
     # 0x402eaf: just after `mov [ebp-0xc],eax` (a code hook fires *before* the instruction,
-            # so reading [ebp-0xc] at 0x402eac gives the previous call's value)
+    # so reading [ebp-0xc] at 0x402eac gives the previous call's value)
     ebp = E.R(UC_X86_REG_EBP)
     LAST_OFF[0] = int.from_bytes(bytes(uc.mem_read(ebp - 0xc, 4)), 'little', signed=True)
 
