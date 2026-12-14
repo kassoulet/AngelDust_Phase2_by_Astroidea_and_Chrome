@@ -118,10 +118,17 @@ export function blitStage(frame, source, t, glow) {
 export const MAP_W = 320;
 export const MAP_H = 200;
 
-export function warp(src, map, dest) {
+export function warp(src, map, dest, mapTail = null) {
+  // word i of the field; past the dumped 128,000 bytes the demo reads its heap, which the
+  // order-5 probes dump as the 640-byte mapTail (every last-row pixel needs one of them)
   const s16 = (i) => {
-    if (2 * i + 1 >= map.length) return 0;
-    return (map[2 * i] | (map[2 * i + 1] << 8)) << 16 >> 16;
+    const o = 2 * i;
+    if (o + 1 < map.length) return (map[o] | (map[o + 1] << 8)) << 16 >> 16;
+    const j = o - map.length;
+    if (mapTail && j + 1 < mapTail.length) {
+      return (mapTail[j] | (mapTail[j + 1] << 8)) << 16 >> 16;
+    }
+    return 0;
   };
   for (let bp = 0; bp < MAP_H; bp++) {
     for (let cx = 1; cx <= MAP_W; cx++) {
@@ -182,9 +189,10 @@ export function plateAdd(frame, plate, scroll) {
 }
 
 export class Order5Scene {
-  constructor({ source, map = null, plate = null, tables = null }) {
+  constructor({ source, map = null, mapTail = null, plate = null, tables = null }) {
     this.source = source;                  // the six blits' source, 0x7f2a28
     this.map = map;                        // 0x8764e8, the warp's 64,000-word field
+    this.mapTail = mapTail;                // the 640 heap bytes its last row reads past it
     this.plate = plate;                    // 0x876564, the plate 0x4257be adds
     this.mb = tables ? new Metaball(tables) : null;
     this.blit = new Uint8Array(FRAME_LEN); // [0x8764ec], the blits' frame
@@ -202,7 +210,7 @@ export class Order5Scene {
     this.glow = glowFor(row, this.glow);
     blitStage(this.blit, this.source, t, this.glow);
     if (!this.map) return this.blit;
-    warp(this.blit, this.map, this.frame);
+    warp(this.blit, this.map, this.frame, this.mapTail);
     if (this.mb) this.mb.draw(this.frame, t, c124);
     shade(this.frame);
     if (this.plate) plateAdd(this.frame, this.plate, scroll & 0xffff);

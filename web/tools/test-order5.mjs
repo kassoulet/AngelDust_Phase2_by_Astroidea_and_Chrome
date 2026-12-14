@@ -207,11 +207,14 @@ if (fs.existsSync(S + '/meta.json')) {
     } else {
       console.log(`skip order5/blit.bin vs the dump: no ${SU}/setup_blitsrc.bin`);
     }
-    // the warp never writes dest[0] (left over from the present before) and its last row reads
-    // map words past the 320x200 field.  Compare rows 0..198 from byte 1 and say so.
+    // the warp never writes dest[0] (left over from the present before).  Its last row reads
+    // map words past the 320x200 field, so without the dumped 640-byte heap tail only rows
+    // 0..198 can be compared; with `order5/map_tail.bin` the whole frame is in scope.
+    const mapTail = fs.existsSync(DATA + 'order5/map_tail.bin')
+      ? read(DATA + 'order5/map_tail.bin') : null;
     const diffRest = (a, b) => {
       let c = 0, first = -1;
-      const end = Math.min(a.length, 199 * 320);
+      const end = mapTail ? Math.min(a.length, b.length) : Math.min(a.length, 199 * 320);
       for (let i = 1; i < end; i++) if (a[i] !== b[i]) { c++; if (first < 0) first = i; }
       return [c, first];
     };
@@ -237,7 +240,7 @@ if (fs.existsSync(S + '/meta.json')) {
       blitStage(blit, blitSrc, f32(m.t), glow);
       let good = countExact(blit, 'blit.bin', k, 'blit');
       const f = new Uint8Array(FRAME_LEN);
-      warp(blit, map, f);
+      warp(blit, map, f, mapTail);
       good = count(f, 'warp.bin', k, 'warp') && good;
       const mb = new Metaball(tables);
       if (prev === null) { mb.g74 = 0; mb.g80 = 20; }       // 0x4040a6 starts the phases
@@ -252,7 +255,8 @@ if (fs.existsSync(S + '/meta.json')) {
       if (good) chainOk++;
       prev = m;
     }
-    check(`whole chain from the six blits, ${names.length} presents (rows 0-198)`,
+    check(`whole chain from the six blits, ${names.length} presents `
+      + (mapTail ? '(whole frames)' : '(rows 0-198)'),
       chainOk === names.length, `${chainOk}/${names.length} exact`);
   } else {
     console.log(`skip whole chain: no present dumps under ${S} (run re/o5stages.py)`);

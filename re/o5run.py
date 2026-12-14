@@ -16,7 +16,9 @@ harness time.  For every order-5 present it records to OUTDIR/meta.json
   ([0x87646c]), ms (the harness clock)
 
 and writes OUTDIR/pNNNNN.bin for every SAMPLEth present (SAMPLE=10 by default) plus the last
-five presents of the order, from the frame buffer [0x8764e4] (64,000 bytes).
+five presents of the order, from the frame buffer [0x8764e4] (64,000 bytes).  At present 0 it
+also writes OUTDIR/maptail.bin: the 640 bytes that follow the 128,000-byte warp field
+([0x8764e8]), which the warp's last row reads past the field (the port used to assume zero).
 
 meta.json is rewritten every 20 presents so a long run keeps what it has.  The run stops at
 0x4068f3 (order 6's setup) or after MAXCH chunks.
@@ -79,6 +81,11 @@ def on_present(uc, addr, size, ud):
            'c124': uc.mem_read(0x87c124, 1)[0], 'pages': rd(0x876550),
            'cur': rd(0x8764cc), 'win': rd(0x87646c), 'ms': E.CLK['ms'],
            'file': None}
+    if n == 0:
+        mp = ptr(0x8764e8)
+        open(os.path.join(out, 'maptail.bin'), 'wb').write(
+            bytes(uc.mem_read(mp + 0x1f400, 0x280)))
+        print('warp map at %#x, tail dumped' % mp, flush=True)
     if n % SAMPLE == 0:
         rec['file'] = 'p%05d.bin' % n
         open(os.path.join(out, rec['file']), 'wb').write(frame)

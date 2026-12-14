@@ -21,6 +21,7 @@ if (!fs.existsSync(path.join(RUN, 'meta.json'))) {
 const meta = JSON.parse(fs.readFileSync(path.join(RUN, 'meta.json'), 'utf8'));
 const sc = new Order5Scene({
   source: read(DATA + 'order5/blit.bin'), map: read(DATA + 'order5/map.bin'),
+  mapTail: fs.existsSync(DATA + 'order5/map_tail.bin') ? read(DATA + 'order5/map_tail.bin') : null,
   plate: read(DATA + 'order5/plate.bin'), tables: read(DATA + 'order5/mcube.bin'),
 });
 

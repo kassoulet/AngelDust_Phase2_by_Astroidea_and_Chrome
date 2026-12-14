@@ -29,6 +29,7 @@ This is libopenmpt's position, not fmod's: the original player is not run.
 """
 import ctypes
 import json
+import math
 import os
 import sys
 
@@ -70,11 +71,42 @@ def main():
     start = {}
     for t, order, _row in clock.tl:
         start.setdefault(order, t)
+    # A scene starts on the first tracker row its table recorded, which can be row 1 or later
+    # (the harness's first present is rarely the order's row 0, and row 1 may begin only a few
+    # ms after the order does).  Anchor on that row's start: the player's local 0 then maps to
+    # the row the demo was showing, and re/musicclock.py checks the rest of the table.
+    scenes = {}
+    scenes_path = os.path.join(ROOT, 'web/data/scenes.json')
+    if os.path.exists(scenes_path):
+        with open(scenes_path) as f:
+            scenes = json.load(f)
     offsets = {}
     for scene, order in SCENE_ORDER:
         if order not in start:
             raise SystemExit('module order %d never plays' % order)
-        offsets[scene] = round(start[order] * 1000.0, 1)          # ms, like the player's clock
+        t0 = start[order]
+        if (scenes.get(scene) or {}).get('start_ms'):
+            # a run that recorded the harness clock: the first present's own module time is
+            # exact (the order start can be a fraction of a row earlier)
+            t0 = scenes[scene]['start_ms'] / 1000.0
+        rows = (scenes.get(scene) or {}).get('row')
+        if rows and not (scenes.get(scene) or {}).get('start_ms'):
+            for t, o, r in clock.tl:
+                if o == order and r == rows[0]:
+                    t0 = t
+                    break
+        # round the millisecond *up*: truncating put the player a fraction of a millisecond
+        # before the row and the tracker reported the previous row (re/musicclock.py)
+        offsets[scene] = math.ceil(t0 * 10000.0) / 10.0
+    # orders 7 and 8 have a continuous measured run: their first present's virtual clock is
+    # the exact module time the scene starts on (the order start is 2 ms earlier)
+    for scene, path in (('order7', 'order7/timeline.json'), ('order8', 'order8/timeline.json')):
+        p = os.path.join(ROOT, 'web/data', path)
+        if os.path.exists(p):
+            with open(p) as f:
+                tl = json.load(f)
+            if tl:
+                offsets[scene] = round(tl[0]['ms'], 1)
     peak = peak_of(path)
     doc = {
         'module': 'assets/ad2.it',

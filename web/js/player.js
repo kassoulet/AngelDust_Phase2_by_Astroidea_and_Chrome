@@ -43,6 +43,8 @@ const tcur = document.getElementById('tcur');
 const tend = document.getElementById('tend');
 const status = document.getElementById('status');
 const modenote = document.getElementById('modenote');
+const muteBtn = document.getElementById('mute');
+const volSlider = document.getElementById('vol');
 const modeBtns = {
   capture: document.getElementById('m-capture'),
   order0: document.getElementById('m-order0'),
@@ -91,6 +93,20 @@ const fmt = (ms) => {
 let musicMap = null;             // data/music.json
 let music = null;                // {cp, ac, buf, ended, part, seekAt}
 let musicLoading = null;
+let volume = 1, muted = false;   // 0..1, applied to the module's gain
+const targetGain = () => (musicMap ? musicMap.gain : 1) * (muted ? 0 : volume);
+function applyVolume() {
+  if (music) music.cp.gain.gain.value = targetGain();
+  muteBtn.textContent = muted ? 'Unmute' : 'Mute';
+  muteBtn.setAttribute('aria-pressed', String(muted));
+  volSlider.value = String(Math.round(volume * 100));
+}
+muteBtn.addEventListener('click', () => { muted = !muted; applyVolume(); });
+volSlider.addEventListener('input', () => {
+  volume = Number(volSlider.value) / 100;
+  if (volume > 0 && muted) muted = false;       // moving the slider unmutes
+  applyVolume();
+});
 const musicOffset = () => {
   if (!musicMap) return 0;
   const id = mode === 'seq' && port && port.partId ? port.partId : mode;
@@ -106,7 +122,7 @@ async function initMusic() {
   }
   const cp = new ChiptuneJsPlayer({ context: ac, repeatCount: 0, interpolationFilter: 8 });
   const ready = new Promise((r) => cp.onInitialized(r));
-  cp.gain.gain.value = musicMap ? musicMap.gain : 1;   // measured peak x gain stays under 0.9
+  cp.gain.gain.value = targetGain();              // measured peak x gain stays under 0.9
   cp.gain.connect(ac.destination);
   await ready;
   let buf;
@@ -167,6 +183,7 @@ function musicFollowPart() {
 window.__music = () => music && {
   duration: music.cp.duration, pos: music.cp.currentTime, state: music.ac.state,
   target: musicTarget(), offset: musicOffset(), mode,
+  gain: music.cp.gain.gain.value, volume, muted,
 };
 
 function drawCapture() {
@@ -340,7 +357,8 @@ function makeOrder4() {
 function makeOrder5() {
   const t = assets.scenes.order5;
   const sc = new Order5Scene({
-    source: assets.o5blit, map: assets.o5map, plate: assets.o5plate, tables: assets.o5tables,
+    source: assets.o5blit, map: assets.o5map, mapTail: assets.o5mapTail,
+    plate: assets.o5plate, tables: assets.o5tables,
   });
   return {
     render(row, win, k) {
@@ -727,6 +745,8 @@ async function loadAssets() {
   assets.o4bandmap = new Int16Array(o4map.buffer, o4map.byteOffset, o4map.length >> 1);
   assets.noise4 = watcomNoise();
   assets.o5map = o5map;
+  assets.o5mapTail = (scenes.order5 && scenes.order5.mapTail)
+    ? await getBin('data/order5/map_tail.bin') : null;
   assets.o5blit = o5blit;
   assets.o5source = o5source;             // 0x7f2a28, order 7 phase A's zoom page
   assets.o5plate = o5plate;
@@ -871,6 +891,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'ArrowLeft') { pos = Math.max(rangeStart(), pos - 200); draw(); musicSeek(); }
   if (e.code === 'Home') { pos = rangeStart(); draw(); musicSeek(); }
   if (e.code === 'End') { pos = rangeEnd(); draw(); musicSeek(); }
+  if (e.code === 'KeyM') { muted = !muted; applyVolume(); }
 });
 
 loadAssetsOnce().catch(() => {});   // so the port buttons appear without pressing another one first

@@ -248,8 +248,22 @@ const music = async () => JSON.parse(await ev('JSON.stringify(window.__music && 
 const m0 = await music();
 check(!!m0 && Math.abs(m0.duration - 279.851) < 0.05,
   `music: AD2.IT loaded through libopenmpt, duration ${m0 ? m0.duration : 'none'} s`);
-check(!!m0 && Math.abs(m0.offset - 154.917) < 0.002,
+check(!!m0 && Math.abs(m0.offset - 154.919) < 0.002,
   `music: order 7 starts at its own module position ${m0 ? m0.offset : 'none'} s`);
+if (m0) {
+  await ev("document.getElementById('mute').click()");
+  const mm = await music();
+  await ev("document.getElementById('mute').click()");
+  const mu = await music();
+  check(mm.gain === 0 && mu.gain > 0.5,
+    `mute: gain ${mm.gain} muted, ${mu.gain.toFixed(2)} back`);
+  await ev("(() => { const v = document.getElementById('vol'); v.value = '50';" +
+    " v.dispatchEvent(new Event('input')); })()");
+  const mv = await music();
+  check(Math.abs(mv.gain - 0.5) < 0.01, `volume at 50 %: gain ${mv.gain.toFixed(2)}`);
+  await ev("(() => { const v = document.getElementById('vol'); v.value = '100';" +
+    " v.dispatchEvent(new Event('input')); })()");
+}
 await seekTo(250);
 await settled();
 const m2 = await music();
@@ -280,7 +294,7 @@ const seqEnd = await note();
 check(/^all orders: order [78],/.test(seqEnd),
   `at 100 % the timeline is in order 8: ${seqEnd}`);
 const mseq = await music();
-check(!!mseq && Math.abs(mseq.offset - 222.381) < 0.002,
+check(!!mseq && Math.abs(mseq.offset - 222.383) < 0.002,
   `music: the sequence plays order 8's own section (${mseq ? mseq.offset : 'none'} s)`);
 
 // order 8's own mode: a pass of its 5,131-present run, with the seek on the measured clock
@@ -330,6 +344,19 @@ if (await waitFor("!document.getElementById('m-order8').hidden", 30)) {
   check(h1.s === h2.s && h1.n === h2.n, 'order 8 replay is a pure function of the time');
 } else {
   console.log('skip order 8: its button is hidden');
+}
+// order 5's whole order: 448 presents over 15.0 s (re/o5run.py's continuous run)
+if (await waitFor("!document.getElementById('m-order5').hidden", 10)) {
+  await ev("document.getElementById('m-order5').click()");
+  await waitFor("/^order 5,/.test(document.getElementById('modenote').textContent)", 60);
+  const t5 = await ev('document.getElementById("tend").textContent');
+  check(Math.abs(secs(t5) - 15.006) < 0.05, `order 5 is the whole order: ${t5}`);
+  await seekTo(500);
+  await settled();
+  check(/^order 5, present [0-9]+, row [0-9]+/.test(await note()),
+    `order 5 seek: ${await note()}`);
+} else {
+  console.log('skip order 5: its button is hidden');
 }
 check(await ev('document.getElementById("modenote").textContent') !== '',
   'the timeline labels each moment with its order and pass');

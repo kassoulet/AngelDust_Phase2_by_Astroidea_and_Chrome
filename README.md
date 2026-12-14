@@ -294,20 +294,21 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   **5 presents of the demo's own timeline** (`python3 re/o5stages.py /tmp/ad2/o5stages 4`,
   `O5STAGES=/tmp/ad2/o5stages node web/tools/test-order5.mjs`): every stage buffer equals the
   demo's dump - the six blits (all 64,000 bytes), the warp, the metaball, the shade, the plate
-  and the presented frame (rows 0-198; the warp leaves byte 0 alone and its last row reads past
-  the end of the map). The blits start from the full 65,536-byte archive entry 4
+  and the presented frame (whole frames once the 640-byte heap tail the warp's last row reads
+  is shipped). The blits start from the full 65,536-byte archive entry 4
   (`data/order5/blit.bin`, written by `re/mkorder5data.py`), which is their source at 0x7f2a28 -
   `0x419a75` samples past the 64,000 bytes the setup copies. The probe's dump of that buffer
   (`setup_blitsrc.bin` in the same run) confirms the shipped source: the 65,536 bytes equal it
-  and archive entry 4, and their first 64,000 bytes are the zoom page. Order 5 is in the player and in the
-  all-orders timeline, but its mode is **not the whole order**: it replays the four presents
-  `re/o5stages.py` dumped for the chain check (28.5 ms of timeline, `scenes.order5`).
-  `re/o5run.py` (session 36) is the missing run - the demo's own timeline up to order 5, one record
-  per present (row, `t`, the plate's patched scroll, the metaball mode byte, the harness clock) plus
-  every tenth frame - and `web/tools/mkscenes.mjs` prefers it when `/tmp/ad2/o5run/meta.json`
-  exists, with `web/tools/test-order5run.mjs` to replay it all and diff every dumped frame.  That
-  run takes about an hour of harness time; it had not finished when this was written, so order 5's
-  mode still shows the four-present table.  The warp map and the plate are shipped too.
+  and archive entry 4, and their first 64,000 bytes are the zoom page. Order 5 is now the
+  **whole order**: `re/o5run.py` runs the demo's own timeline to order 5 and records every
+  present (row, `t`, the plate's patched scroll, the metaball mode byte, the harness clock),
+  **448 presents over 15.0 s**, and the port replays **50/50 dumped frames byte for byte**
+  (`O5RUN=/tmp/ad2/o5run2 node web/tools/test-order5run.mjs`). `scenes.order5` is that run
+  (`web/tools/mkorder5mode.mjs` merges it into the shipped table), and the mode's seek goes by
+  the measured millisecond table. The warp's last row reads 640 bytes past the 128,000-byte
+  map; they are shipped as `data/order5/map_tail.bin` (the run's `maptail.bin`), which makes
+  the last row exact too. The warp map and the plate are shipped as `data/order5/map.bin` and
+  `plate.bin`.
   The next order starts at its setup `0x4068f3` (`web/js/scenes/order06.js`: the setup
   globals, the ten row keys, the 0.02 t step and the cleared rows). Its three drawing
   routines are ported and exact on direct calls of the demo's own code (`re/o6probe.py`,
@@ -327,7 +328,7 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   the order's first present, each with a scene seek, plus the all-orders timeline). That Chrome run
   predates the order-7 block added to it, and **it has not been run with it** (this machine has no
   Chrome). The same checks were run in headless Firefox over WebDriver BiDi
-  (`node web/tools/fftest.mjs`, which serves `web/` itself): **25 of 25 checks pass**, including
+  (`node web/tools/fftest.mjs`, which serves `web/` itself): **39 of 39 checks pass**, including
   order 7. The canvas is compared with the port itself replayed in node from the shipped data
   (`web/tools/o7frame.mjs`, the same asset list as the player): at present 1775, 3543 and 5319
   the 256,000 RGBA bytes are **identical**, so the browser is drawing exactly the port's frame
@@ -629,22 +630,37 @@ is not reproduced.
   | mode | module order | offset (ms) |
   |---|---|---|
   | order 0 | 0 | 0 |
-  | order 1 | 1 | 19,989 |
-  | order 2 | 3 | 53,721 |
-  | order 3 | 9 | 94,949 |
-  | order 4 | 11 | 109,941 |
-  | order 5 | 13 | 124,933 |
-  | order 6 | 15 | 139,925 |
-  | order 7 | 17 | 154,917 |
-  | order 8 | 26 | 222,381 |
+  | order 1 | 1 | 19,989.4 |
+  | order 2 | 3 | 53,721.4 |
+  | order 3 | 9 | 94,949.4 |
+  | order 4 | 11 | 109,941.4 |
+  | order 5 | 13 | 124,933.4 |
+  | order 6 | 15 | 139,925.4 |
+  | order 7 | 17 | 154,919.0 |
+  | order 8 | 26 | 222,383.0 |
 
-  The two orders with a continuous measured run agree with their probe's virtual clock to
-  2 ms (order 7: 154,919 ms, order 8: 222,383 ms). The all-orders sequence takes each part's
-  offset, so the music jumps where the picture cuts.
+  Orders 7 and 8 use their continuous runs' own first-present time (154,919 and 222,383 ms,
+  the probe's virtual clock); the others use the first row of the order the scene starts on,
+  rounded up to 0.1 ms so the player never lands a fraction of a millisecond before the row.
+  The all-orders sequence takes each part's offset, so the music jumps where the picture cuts.
+- **Level**: a mute button and a volume slider (`M`) scale the module's gain; the measured
+  peak is 0.8334 at unity, so the default is full scale and does not clip.
+- **Checked, the position**: `re/musicclock.py` asks libopenmpt for the row at the player's
+  module time for every present of every ported order and compares it with the harness's row.
+  Order 0 matches **64/64**; order 5 **446/448**; order 7 **7,095/7,103** and order 8
+  **5,127/5,131** (each miss is one row at a row boundary), and the module order matches every
+  present. Order 1 matches 463/488. Orders 2, 3, 4 and 6 ship a scene table with **no
+  measured clock** (`ms = present x
+  9.5` in `scenes.json`), so their rows cannot match the harness: 686/789, 600/700, 9/448 and
+  5/856 match under the player's synthetic clock. Order 4 is the worst because the harness
+  presented it about every 16.7 ms (its rows advance ~117 ms per 7 presents), so that scene's
+  picture runs 1.76x fast - a pre-existing limit of that table, not the music offset. Fixing
+  it needs those probes to record the harness clock.
 - **Not exact / not checked**: fmod's mixer, its row timing and its playback quirks are not
   reproduced or compared; the positions are libopenmpt's. The audio was not heard in this
   environment (no speakers): `web/tools/fftest.mjs` checks that the module loads, its
-  duration, each mode's offset and that the position advances while playing.
+  duration, each mode's offset, the mute and volume controls and that the position advances
+  while playing.
 
 ## Next steps
 
@@ -658,10 +674,9 @@ is not reproduced.
    checks and 856/856 whole frames. Every order 2-6 check now runs and passes:
    `node web/tools/test-order5.mjs` finds the timeline dump at `/tmp/ad2/o5stages`
    (`python3 re/o5stages.py /tmp/ad2/o5stages 4`).
-3. The usual loose ends: order 4's and 5's dumps predate the 16 ms timer fix (their tables keep
-   a frozen `t`), and order 5's whole-order run
-   (`re/o5run.py`, about an hour of harness time; the mode still replays the stage check's four
-   presents until it lands).  The write-ups are written: [WRITEUP-asm.md](WRITEUP-asm.md) (the
+3. The usual loose ends: order 4's dump predates the 16 ms timer fix (its table keeps a frozen
+   `t`), and orders 2, 3, 4 and 6's scene tables still use a synthetic 9.5 ms/present clock
+   (their probes do not record the harness clock; see the music check above).  The write-ups are written: [WRITEUP-asm.md](WRITEUP-asm.md) (the
    self-patching zoom blit, the band's carry, the crossfade tables, the x87 matrix) and
    [WRITEUP-effects.md](WRITEUP-effects.md) (every order's effect), published as `web/writeups/`
    with `tools/mkwriteups.sh`.

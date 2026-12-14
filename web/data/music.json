@@ -5,14 +5,14 @@
  "gain": 1.0,
  "offset": {
   "order0": 0.0,
-  "order1": 19989.3,
-  "order2": 53721.3,
-  "order3": 94949.3,
-  "order4": 109941.3,
-  "order5": 124933.3,
-  "order6": 139925.3,
-  "order7": 154917.3,
-  "order8": 222381.3
+  "order1": 19989.4,
+  "order2": 53721.4,
+  "order3": 94949.4,
+  "order4": 109941.4,
+  "order5": 124962.0,
+  "order6": 139925.4,
+  "order7": 154919,
+  "order8": 222383
  },
  "note": "module time (ms) at the first row of the order each scene starts on; libopenmpt, not fmod (re/mkmusicmap.py)"
 }

@@ -2660,10 +2660,11 @@ not playable.
   (`re/o5stages/meta.json`), order 6 -> 15 (`re/o6run.py`), order 7 -> 17 (`re/o7seq.py`),
   order 8 -> 26 (`re/o8probe.py`). New `re/mkmusicmap.py` walks AD2.IT with libopenmpt
   (`re/itclock.py`), takes the first row of each of those orders and writes
-  `web/data/music.json`: offsets 0, 19,989, 53,721, 94,949, 109,941, 124,933, 139,925,
-  154,917 and 222,381 ms. The two continuous runs agree with their probes' clocks to 2 ms
-  (154,919 and 222,383). The all-orders sequence takes each part's offset, so the music jumps
-  where the picture cuts.
+  `web/data/music.json`: offsets 0, 19,989.4, 53,721.4, 94,949.4, 109,941.4, 124,933.4,
+  139,925.4, 154,919 and 222,383 ms (the last two are the continuous runs' own first-present
+  times; the others are the first row of the order the scene starts on, rounded up to 0.1 ms
+  so the player never lands just before a row). The all-orders sequence takes each part's
+  offset, so the music jumps where the picture cuts.
 - **Measured:** libopenmpt reports duration 279.851 s and 32 orders; rendering the whole module
   at 48 kHz peaks at 0.8334, so the player's gain is 1.0 (no attenuation, no clipping).
 - **Checked in the browser** (`web/tools/fftest.mjs`, new 4b block): **35/35 checks pass**, no
@@ -2672,3 +2673,44 @@ not playable.
   offset 222.381 s, and the module position advanced 171.78 -> 173.11 s while playing. The
   advance check is skipped (with a message) if a headless Firefox keeps the context suspended;
   here it ran. The audio itself was not heard (no speakers are monitored on this machine).
+
+## Session 38 (2026-12-14): order 5's whole order, the music clock checked, mute/volume
+
+- **Order 5's whole order.** The `re/o5run.py` run started in session 36 finished: **448
+  presents**, rows 0..63 twice, **15,006 ms** of the demo's clock. The port was only 4/50 on
+  the dumped presents, every miss in the last row (0-13 pixels). A stage-by-stage diff
+  (`/tmp/ad2/o5stagecmp.mjs`) put the divergence in the **warp**: its last row reads map words
+  `k+320` past the 128,000-byte field, and the demo's heap there is not zero while the port
+  assumed zero. The probe was re-run with a `maptail.bin` dump (640 bytes at map+0x1f400);
+  shipped as `web/data/order5/map_tail.bin` (the warp takes it as an optional fourth
+  argument). With it: **50/50 dumped presents byte for byte** (`test-order5run.mjs`), and
+  `test-order5.mjs`'s 5-present chain now compares **whole frames** (5/5) instead of rows
+  0-198.
+- `scenes.order5` is the run's table - row, measured `ms`, float32 `t`, plate `scroll`, `c124`,
+  `pages` and `start_ms` (124,962, the harness clock of the first present). New
+  `web/tools/mkorder5mode.mjs` merges it into `scenes.json` without needing every other dump;
+  `mkscenes.mjs`'s `O5RUN` block writes the same fields and the tail. The browser mode is now
+  the order: **0:15.0**, and a 50 % seek lands on present 223.
+- **The music clock, checked** (new `re/musicclock.py`): for every present it asks libopenmpt
+  for the row at the player's module time and compares it with the harness's row. Order 0
+  **64/64**; order 5 **446/448**; order 7 **7,095/7,103**; order 8 **5,127/5,131** (each miss is
+  one row at a boundary; the module order matches every present of 7 and 8); order 1 463/488.
+  Orders 2, 3, 4 and 6 ship a **synthetic** `ms = present * 9.5` clock, so their rows cannot
+  match the harness: 686/789, 600/700, 9/448 and 5/856. Order 4 is worst because the harness
+  presented it about every 16.7 ms (its rows advance ~117 ms per 7 presents), so that scene's
+  picture runs 1.76x fast - a pre-existing limit of its table, not the music offset. Fixing it
+  needs `o2probe`/`o3probe`/`o4run`/`o6run` to record the harness clock.
+- **Offsets fixed** in `re/mkmusicmap.py`: round the millisecond up (rounding down put the
+  player just before a row and the tracker reported the previous one), anchor orders 1-6 on
+  the first row their table recorded, use order 5's `start_ms`, and use orders 7/8's first
+  measured present (154,919 and 222,383 ms; the order start is 2 ms earlier).
+- **Mute/volume**: a Mute button and a range slider (`M`) scale the libopenmpt gain. Measured
+  peak 0.8334 at unity, so the default gain 1.0 does not clip; `fftest` checks gain 0 when
+  muted and 0.5 at 50 %.
+- **Browser**: `node tools/fftest.mjs` **39/39**, 0 console errors (new checks: mute, volume,
+  order 5's 0:15.0 whole order and its 50 % seek, the sequence's order-8 offset, the music
+  targets).
+- **Push and Pages**: pushed `4ffd1f5`; the first Pages run failed with the known transient
+  "Fetching artifact metadata failed" (`gh run 49332696370`), so a fresh `gh workflow run Pages`
+  was started (`49334832590`) and succeeded. The live site then served `/assets/ad2.it`
+  (974,093 B) and `/vendor/libopenmpt.worklet.js` (1,539,353 B), both HTTP 200.

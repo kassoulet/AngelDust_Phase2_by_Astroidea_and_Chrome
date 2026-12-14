@@ -170,12 +170,19 @@ if (fs.existsSync(o5run + '/meta.json')) {
     const ms0 = meta[0].ms;
     scenes.order5 = {
       first: meta[0].n,
+      start_ms: meta[0].ms,          // the harness clock of the first present, for the music
       ms: meta.map((f) => +(f.ms - ms0).toFixed(2)),
       row: meta.map((f) => f.row),
+      pages: meta.map((f) => f.pages),
       t: meta.map((f) => f32(f.t)),
       scroll: meta.map((f) => f.scroll),
       c124: meta.map((f) => f.c124),
     };
+    const mt = o5run + '/maptail.bin';
+    if (fs.existsSync(mt)) {
+      put('order5/map_tail.bin', fs.readFileSync(mt));
+      scenes.order5.mapTail = true;
+    }
     console.log(`scenes.order5 ${meta.length} presents from re/o5run.py (the whole order),`
       + ` rows ${meta[0].row}..${meta.at(-1).row}, ${(meta.at(-1).ms - ms0).toFixed(0)} ms`);
   }

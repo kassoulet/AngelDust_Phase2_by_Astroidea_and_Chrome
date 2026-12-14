@@ -29,6 +29,7 @@ main { max-width: 860px; margin: 0 auto; padding: 18px 20px 60px; }
 .bar button.on { background: #1d2b3f; border-color: #6aa9ff; color: #fff; }
 .modes { margin-top: 8px; }
 .bar input[type=range] { flex: 1 1 220px; accent-color: #6aa9ff; }
+#vol { flex: 0 1 90px; }
 .time { font-variant-numeric: tabular-nums; color: #9a9aa8; font-size: 13px; }
 .note { color: #9a9aa8; font-size: 13px; }
 .wip {
