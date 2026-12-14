@@ -430,6 +430,36 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   rather than a real order 7's. Order 3's, 4's and 5's phase-C-scale loops and the following
   orders are not ported.
 
+- **Order 7 as one sequence** (session 27): the three phases and the fall-throughs between them
+  are one order (`web/js/scenes/order07order.js`). The demo joins them itself: phase A's loop
+  ends when `pages == cur + 2` and stores `cur = pages`, phase B's loop does the same and falls
+  into the phase-C setup (`0x407539` stores `cur = pages`), the three music-order loops end when
+  `pages == cur + 1`, and the dispatch loop when `pages == cur + 2`, which is order 8's setup
+  `0x407ff9`. The join is state, not just control flow: phase C's bodies read the rotozoom's two
+  scan knobs, the terrain camera (`ec`/`f0`/`g104`) and the metaball phases that phases A/B
+  leave, not the load state `re/o7probe3.py` starts from. `re/o7seq.py` runs the demo's own
+  order 7 from `0x406c57` to `0x407ff9` in one continuous run (load to `0x404dac`, the seeded
+  scratch, EAX = 17, the virtual clock started at AD2.IT order 17's first row, the load's own 16
+  ms timer, the tracker from libopenmpt). The sequence's unit is a loop *pass*, not a present:
+  loop 3's row 0x30 pass presents nothing but still advances the terrain, the tunnel ramp and
+  the scroll. The port replays all **7,103 passes / 7,089 presents**: every pass starts in the
+  probe's phase and with its `cur`, every pass presents the probe's number of frames, and **307
+  of 307 sampled frames are byte for byte** (every 25th present, plus every present of the last
+  four passes of each phase, so both joins and row 0x30 are covered; the presents in between are
+  not compared) (`O7SEQ=/tmp/ad2/o7seq node web/tools/test-order7order.mjs`). The passes split
+  1,579 A / 1,579 B / 789 loop 1 / 789 loop 2 / 789 loop 3 / 1,578 dispatch over 67.5 s of the
+  demo's clock. The A -> B fall-through is also checked on `re/o7probe2.py`'s scripted presents:
+  **27 of 27** byte for byte, with `cur` = 2 after the last phase-A present. Order 7 is in the
+  player and in the all-orders timeline from `web/data/order7/timeline.json` (one record per
+  pass: `phase`, `row`, `pages`, `cur`, `t`, `ms`, `presents`); live playback costs ~1.1 ms a
+  pass, and a backward seek replays from the first pass (up to 8 s for the whole order, node).
+  Two mistakes were in the probe, not the port: the 16 ms timer is already registered by the
+  load (registering it again doubled `t`), and the phase ring has to copy frame bytes at present
+  time because the frame buffers are reused every pass. The run starts from the load state
+  (seeded scratch, `ax78`/`ax7c` 110/120, the load-time band sine table), not from the state a
+  real order 6 leaves; playing the joined port after order 6 does not carry order 6's buffers
+  into order 7.
+
 - **The 16 ms timer** (`0x401150`) adds `[0x8764ac]` to `[0x8764b0]` as a float32: 0.05 per
   tick in order 3, 0.01 in order 4, 0.02 in order 6. The harness did not run it until session
   22, so the dumps before that carry a frozen `t`. Order 3's warp scroll follows it, so the
@@ -477,9 +507,7 @@ Read from the disassembly and, where stated, measured in the harness.
 
 ## Next steps
 
-1. Join order 7's three phases into one order (they run setup A, loop A, setup B, loop B,
-   setup C, the three music-order loops and then the dispatch loop) and then the orders after
-   order 7.
+1. The orders after order 7 (order 8's setup is `0x407ff9`).
 2. Orders 2-6's tests were re-run in session 26 after regenerating every probe dump and all
    pass: order 2 40/40 blur and 40/40 dither+zoom, order 3 700/700 on each of its stages, order
    4 every check including its 40 timeline presents, order 5 all its direct stages, order 6 all

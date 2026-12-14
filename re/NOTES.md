@@ -2196,3 +2196,103 @@ Every probe of orders 2-6 was re-run and every test re-run against the new dumps
   minute of demo time and tens of minutes of harness time).
 - **order 6** `re/o6probe.py` and `re/o6run.py /tmp/ad2/o6run` (858 presents dumped):
   `test-order6.mjs` passes all 16 direct checks and **856 of 856 whole frames** byte for byte.
+
+## Session 27 (2026-12-14): order 7 as one sequence - the three phases joined
+
+Goal: play order 7 as one order. Sessions 23-26 had the three phases ported and exact on their
+own probes, but each probe started from a different state: `re/o7probe2.py` ran phases A and B
+as two scripted loops and `re/o7probe3.py` started phase C from the load-time buffers. Nothing
+ran the demo's own fall-throughs between them, and nothing gave the player an order-7 sequence.
+
+### The join is in the demo
+
+The order is one piece of code from `0x406c57` to `0x407ff9`, and its three loops hand over by
+themselves (`/tmp/ad2/full.dis`):
+
+    phase A  0x4072b3  eax = cur; inc; inc; cmp pages; jne 0x406d23;  else 0x4072c6
+    phase B  0x407526  the same; 0x407539 (phase C's setup) stores eax = pages into [0x8764cc]
+    loop 1   0x407711  eax = cur; inc;      cmp pages; jne 0x4075cd;  else 0x407723 stores cur
+    loop 2   0x40784e  the same, then loop 3
+    loop 3   0x4079xx  the same, then the dispatch loop 0x407a3c
+    dispatch 0x407feb  eax = cur; inc; inc; cmp pages; jne 0x407a3c;  else 0x407ff9
+
+So phase A ends when the music order is `cur + 2`, phase B stores that order in `cur` and falls
+into the C setup, the three music-order loops end at `cur + 1`, and the dispatch loop ends at
+`cur + 2`. Order 7 enters with EAX = 17: order 6's exit check (`0x406c44`) leaves `pages` = 17 in
+EAX and the setup stores it in `cur`.
+
+The state joins too. The C setup copies page 17 over `[0x8764f4]` and clears `[0x8764ec]` /
+`[0x8764e8]`, but it does **not** reset the rotozoom's `0x41a078` / `0x41a07c`, the terrain
+camera `0x8650ec` / `0x8650f0` / `0x865104`, or the metaball phases `0x865074` / `0x865080` -
+those keep what phases A and B left. A phase-C body after phase B therefore draws a different
+frame than the same body in `re/o7probe3.py`, which starts from the load.
+
+### The probe: one continuous run, one record per pass
+
+`re/o7seq.py` (new) loads to `0x404dac` like the other order-7 probes, seeds the rotozoom scratch
+with `(i*73 + 5) & 0xff`, jumps to `0x406c57` with EAX = 17, and then runs without scripting:
+the tracker position is libopenmpt playing AD2.IT at the virtual clock, started at the first row
+of music order 17 (154,919 ms, the order at which order 6's own rung ends), and the demo's own
+16 ms timer advances `t`. The present sites are the seven calls of the three phases
+(`0x40727a`, `0x40751c`, `0x407707`, `0x407844`, `0x407992`, `0x4079c1`, `0x4079d4`, `0x407b22`,
+`0x407fdc`), and the records are taken at the **loop heads**, just after each head's
+`call 0x4010b3` (`0x406d28`, `0x4072fc`, `0x4075d2`, `0x40772d`, `0x40786a`, `0x407a41`), because
+a loop *pass* is the unit of the sequence: loop 3's row 0x30 pass presents nothing but still
+advances the terrain, the tunnel ramp and the scroll. Each record carries row, pages, cur, t (the
+float32 bits), the virtual clock, glow, the rotozoom knobs and `c0`/`c2`, `ec`/`f0`/`g104` and
+the flags, plus the frames that pass presented (`p<pass>-<k>.bin`).
+
+The run takes ~30 min (7,103 passes at ~0.25 s each; the load is ~15 s). It dumped 307 frames:
+every 25th present plus every present of the last four passes of each phase (a ring of copied
+frame bytes, flushed at a phase change).
+
+Two bugs were the probe's, not the port's:
+
+1. **The 16 ms timer is already registered by the load.** `0x404d1e` calls
+   `timeSetEvent(16, 1, 0x401150, 0, 1)` and the load runs through it; adding a second timer in
+   the probe advanced `t` twice per period (measured t 94.8 instead of 47.4 after 400 passes).
+   `o7seq.py` now checks `E.TIMERS` for callback `0x401150` and only registers if absent.
+2. **The frame buffers are reused every pass.** The first version dumped the phase ring at the
+   end of the run and read the buffers then, so passes 116-118 were compared against pass 119's
+   bytes (3 frames, 46k-54k bytes each). The ring now stores the bytes at present time.
+
+### Result
+
+`web/js/scenes/order07order.js` (new) joins the phases with the demo's own checks: `setupA`,
+`renderA`, then `setupB` when `pages == cur + 2`, `renderB`, then `Order7PhaseC.start({cur:
+pages})`, `loop1` / `loop2` / `loop3` / `dispatch` with `cur = pages` at each exit. `pass()` is
+the unit and returns the frames the pass presented.
+
+    ~/venv/bin/python3 re/o7seq.py /tmp/ad2/o7seq      # ~30 min
+    cd web && O7SEQ=/tmp/ad2/o7seq node tools/test-order7order.mjs
+
+    ok   every pass starts in the probe's phase (7103 passes) - 0 differ
+    ok   every pass starts with the probe's cur - 0 differ
+    ok   every pass presents the probe's frames - 0 differ
+    ok   307/307 sampled frames byte for byte - 0 differ
+    ok   the replay ends at order 8's setup - done
+      passes per phase: A 1579, B 1579, loop1 789, loop2 789, loop3 789, dispatch 1578
+      presents: 7089
+    ok   A -> B join: 27/27 phase-probe presents byte for byte - 0 differ
+    ok   the last phase-A present falls through to B with cur = pages - phase B, world.cur 2
+    order-7 sequence checks passed
+
+The A -> B part is also checked on the shorter `re/o7probe2.py` run (its last phase-A present
+uses pages = cur + 2 by construction): 15 phase-A and 12 phase-B presents, 27/27 exact, and the
+port's `cur` is 2 after the fall-through.
+
+The order's measured sequence is shipped as `web/data/order7/timeline.json` (one record per
+pass: `phase`, `row`, `pages`, `cur`, `t`, `ms`, `presents`, 7089 presents over 67,469 ms of the
+demo's clock) and the player has an order-7 mode and includes it in the all-orders timeline. A
+full replay costs ~8 s in node (1.1 ms a pass); live playback is inside the 9.5 ms present clock.
+Order 7's band sine table at `0x843927` is shipped as `web/data/order7/sine.bin` (257 bytes, the
+load state; it is not order 6's `sine.bin`, which the order-6 scene rebuilt).
+
+**What is not claimed.** The presents between the 307 dumps are not compared (their pass's
+phase, `cur`, frame count and the port's own state are). The run starts from the load state
+(seeded scratch, `ax78`/`ax7c` 110/120, the load-time band sine), not from what a real order 6
+leaves, so the entry state of the ported order 7 is the probe's. The player was not run in a
+browser (no Chrome on this machine and no Firefox BiDi harness for this repo): the order-7 data
+path was checked in node by replaying the shipped timeline (`7,089` presents, first frame 0
+bytes different from the probe's), not by a page test. A backward seek replays the order from
+its first pass and can take seconds.

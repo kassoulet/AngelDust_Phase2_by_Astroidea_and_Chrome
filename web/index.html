@@ -26,7 +26,8 @@
     <button id="m-order4" title="Readable JavaScript port of the starfield/band scene (music order 4)" hidden>JS port &middot; order 4</button>
     <button id="m-order5" title="Readable JavaScript port of the warp/metaball scene (music order 5)" hidden>JS port &middot; order 5</button>
     <button id="m-order6" title="Readable JavaScript port of the tunnel/band scene (music order 6)" hidden>JS port &middot; order 6</button>
-    <button id="m-seq" title="All ported orders (0-6) one after another on one timeline, with seek">JS port &middot; all orders</button>
+    <button id="m-order7" title="Readable JavaScript port of order 7's three phases as one sequence (lens warp/terrain/tunnel/pictures)" hidden>JS port &middot; order 7</button>
+    <button id="m-seq" title="All ported orders (0-7) one after another on one timeline, with seek">JS port &middot; all orders</button>
     <span id="modenote" class="time"></span>
   </div>
   <div class="bar">
@@ -43,11 +44,12 @@
   demo's own 256-entry colour table (recovered from the code that expands its frame to 32bpp).
   These are the frames the demo presents, including its fade-in, which is driven by the tracker
   row: the harness takes the position from libopenmpt playing <code>AD2.IT</code>. The archive
-  decoder is ported to readable JavaScript and byte-exact, and music orders 0 to 6 have readable
+  decoder is ported to readable JavaScript and byte-exact, and music orders 0 to 7 have readable
   JS ports: press <b>JS port &middot; all orders</b> to run them one after another on one timeline,
-  or one order at a time. Orders 4, 5 and 6 are ported at routine level and their whole frames
+  or one order at a time. Orders 4, 5, 6 and 7 are ported at routine level and their whole frames
   match the presents dumped from the demo's own timeline, so their buttons appear once that table
-  is there.</p>
+  is there. Order 7 is one sequence of loop passes - its three phases and the fall-throughs
+  between them - with the timeline measured from one continuous harness run of the order.</p>
 
   <p class="note">The <b>JS port</b> button draws order 0 with <code>web/js/scenes/order00.js</code>,
   the code <code>web/tools/test-scene0.mjs</code> diffs against the harness frames. Its only assets
@@ -65,7 +67,7 @@
     <tr><th>Frames</th><td>150 frames of the intro (ms 0&ndash;20730, ~133 ms apart) from the buffer the demo presents, <code>[0x864d7c]</code>, in its palette at <code>0x864a68</code></td></tr>
     <tr><th>First scene</th><td><code>web/js/scenes/order00.js</code> (page 10, noise, fade): 50/50 sampled frames byte-identical to the original over the whole first order, 0&ndash;16.3 s, and 120/120 consecutive presents; <code>web/tools/test-scene0.mjs</code>. Wired into this player behind the <b>JS port</b> button.</td></tr>
     <tr><th>Clock</th><td>the tracker position comes from libopenmpt playing <code>AD2.IT</code> (<code>re/itclock.py</code>); the fade level is <code>256 - 4*row</code></td></tr>
-    <tr><th>Not done</th><td>the orders after 6 (each has its own effect; see <a href="porting.html">porting notes</a>), timeline/seek over the real demo, music</td></tr>
+    <tr><th>Not done</th><td>the orders after 7 (each has its own effect; see <a href="porting.html">porting notes</a>), timeline/seek over the real demo, music</td></tr>
   </table>
   <p id="status" class="note"></p>
 </main>

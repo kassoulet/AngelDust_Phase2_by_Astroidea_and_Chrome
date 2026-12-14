@@ -28,6 +28,7 @@ import { Order3Scene } from './scenes/order03.js';
 import { Order4Scene } from './scenes/order04.js';
 import { Order5Scene } from './scenes/order05.js';
 import { Order6Scene } from './scenes/order06.js';
+import { Order7Order } from './scenes/order07order.js';
 import { sineTable } from './scenes/order04.js';
 
 const canvas = document.getElementById('screen');
@@ -48,11 +49,12 @@ const modeBtns = {
   order4: document.getElementById('m-order4'),
   order5: document.getElementById('m-order5'),
   order6: document.getElementById('m-order6'),
+  order7: document.getElementById('m-order7'),
   seq: document.getElementById('m-seq'),
 };
 
 // the ported orders in the order the demo plays them; 'seq' runs them on one timeline
-const PORT_ORDERS = ['order0', 'order1', 'order2', 'order3', 'order4', 'order5', 'order6'];
+const PORT_ORDERS = ['order0', 'order1', 'order2', 'order3', 'order4', 'order5', 'order6', 'order7'];
 
 const W = 320, H = 200, NPIX = W * H;
 const PORT_PRESENT_MS = 9.5;      // the original's present clock (2 presents per 19 ms tick)
@@ -245,6 +247,68 @@ function makeOrder6() {
   };
 }
 
+// Order 7 is played as a sequence of loop passes, not presents: loop 3's row 0x30 pass presents
+// nothing but still advances the terrain, the tunnel ramp and the scroll.  data/order7/timeline.json
+// is measured from the demo's own order 7 (re/o7seq.py: one continuous run of 0x406c57..0x407ff9
+// with the tracker from libopenmpt and the demo's 16 ms timer), one record per pass.
+function makeOrder7() {
+  const o = assets.o7;
+  return new Order7Order({
+    a: {
+      tex6: assets.tex, texmap: assets.texmap, page7: assets.page7,
+      bandTex: assets.o3source, bandMap: assets.o4bandmap, bandSine: o.sine,
+      scriptA: o.scriptA, scriptB: o.scriptB, addA: o.addA, addB: o.addB,
+      plateA: o.plateA, plateB: o.plateB, zoomPage: assets.o5source, sheet: o.sprite,
+      terrainField: o.terrain.subarray(0x10000), terrainShade: o.terrain.subarray(0, 0x10000),
+    },
+    c: {
+      page17: o.page17, mosaic: assets.o3source, mosaicMap: assets.o3map,
+      mosaicTab: assets.o3tab, picA: o.picA, picB: o.picB, picC: o.picC, picD: o.picD,
+      zoom: assets.zoom, plate: o.plate, mcube: assets.o5tables, ramp: o.ramp,
+    },
+  });
+}
+
+function order7Port() {
+  const seq = assets.o7seq;
+  const total = seq.reduce((a, m) => a + m.presents, 0);
+  const ms = new Float64Array(total);
+  let n = 0;
+  for (const m of seq) {
+    for (let j = 0; j < m.presents; j++) ms[n++] = m.ms - seq[0].ms;
+  }
+  let scene = null;
+  let pass = 0, frames = null, f = 0;
+  const p = {
+    id: 'order 7', total, pixels: null, k: -1,
+    msAt: (k) => ms[Math.min(k, total - 1)],
+    seek(k) {
+      if (!scene || k < this.k) {                 // replay from the order's first pass
+        scene = makeOrder7();
+        this.k = -1;
+        pass = 0;
+        frames = null;
+        f = 0;
+      }
+      while (this.k < k) {
+        if (!frames) {
+          const m = seq[pass++];
+          frames = scene.pass({ row: m.row, pages: m.pages, t: m.t });
+          f = 0;
+          if (!frames.length) { frames = null; continue; }
+        }
+        this.pixels = frames[f++];
+        this.k++;
+        if (f >= frames.length) frames = null;
+      }
+      const m = seq[pass - 1];
+      this.note = 'order 7, ' + m.phase + ', row ' + m.row + ', pass ' + pass
+        + ' (t ' + m.t + ')';
+    },
+  };
+  return p;
+}
+
 function selectPort(id) {
   if (!assets) return null;
   if (id === 'seq') return sequencePort();
@@ -266,6 +330,9 @@ function selectPort(id) {
   }
   if (id === 'order6' && assets.scenes.order6) {
     return replayPort('order 6', makeOrder6, assets.scenes.order6);
+  }
+  if (id === 'order7' && assets.o7seq && assets.o7seq.length) {
+    return order7Port();
   }
   return null;
 }
@@ -338,7 +405,7 @@ async function loadAssets() {
     return r.arrayBuffer();
   }).then((b) => new Uint8Array(b));
   const [page, palette, tex, page7, texmap, zoom, o3source, o3warp1, o3warp2, o3strip, itpos, scenes,
-    o4s15, o4s16, o4star, o4map, o5map, o5blit, o5plate, o5mcube]
+    o4s15, o4s16, o4star, o4map, o5map, o5blit, o5source, o5plate, o5mcube]
     = await Promise.all([
       getBin('data/order0/page.bin'),
       getBin('data/order0/palette.bin'),
@@ -358,6 +425,7 @@ async function loadAssets() {
       getBin('data/order4/bandmap.bin'),
       getBin('data/order5/map.bin'),
       getBin('data/order5/blit.bin'),
+      getBin('data/order5/source.bin'),
       getBin('data/order5/plate.bin'),
       getBin('data/order5/mcube.bin'),
     ]);
@@ -383,6 +451,7 @@ async function loadAssets() {
   assets.noise4 = watcomNoise();
   assets.o5map = o5map;
   assets.o5blit = o5blit;
+  assets.o5source = o5source;             // 0x7f2a28, order 7 phase A's zoom page
   assets.o5plate = o5plate;
   assets.o5tables = o5mcube;
   if (scenes.order4) modeBtns.order4.hidden = false;   // only once its presents are dumped
@@ -400,6 +469,32 @@ async function loadAssets() {
     assets.o6glowB = o6glowB;
     assets.o6sine = o6sine;                            // 0x843927, order 4's last table
     modeBtns.order6.hidden = false;
+  }
+  // order 7's sequence (one continuous run of the demo's order 7, re/o7seq.py) and the blocks
+  // its three phases read; its own band sine table is 0x843927 at the load state
+  const [o7seq, o7sprite, o7terrain, o7sine, o7sA, o7sB, o7aA, o7aB, o7pA, o7pB,
+    o7page17, o7picA, o7picB, o7picC, o7picD, o7plate, o7ramp] = await Promise.all([
+    fetch('data/order7/timeline.json').then((r) => (r.ok ? r.json() : null)),
+    getBin('data/order7/sprite.bin'), getBin('data/order7/terrain.bin'),
+    getBin('data/order7/sine.bin'),
+    getBin('data/order7/scriptA.bin'), getBin('data/order7/scriptB.bin'),
+    getBin('data/order7/addA.bin'), getBin('data/order7/addB.bin'),
+    getBin('data/order7/plateA.bin'), getBin('data/order7/plateB.bin'),
+    getBin('data/order7c/page17.bin'),
+    getBin('data/order7c/picA.bin'), getBin('data/order7c/picB.bin'),
+    getBin('data/order7c/picC.bin'), getBin('data/order7c/picD.bin'),
+    getBin('data/order7c/plate.bin'), getBin('data/order7c/ramp.bin'),
+  ]);
+  if (o7seq && o7seq.length) {
+    assets.o7seq = o7seq;
+    assets.o7 = {
+      sprite: o7sprite, terrain: o7terrain, sine: o7sine,
+      scriptA: o7sA, scriptB: o7sB, addA: o7aA, addB: o7aB,
+      plateA: o7pA, plateB: o7pB,
+      page17: o7page17, picA: o7picA, picB: o7picB, picC: o7picC, picD: o7picD,
+      plate: o7plate, ramp: o7ramp,
+    };
+    modeBtns.order7.hidden = false;
   }
 }
 
@@ -453,6 +548,7 @@ modeBtns.order3.addEventListener('click', () => setMode('order3'));
 modeBtns.order4.addEventListener('click', () => setMode('order4'));
 modeBtns.order5.addEventListener('click', () => setMode('order5'));
 modeBtns.order6.addEventListener('click', () => setMode('order6'));
+modeBtns.order7.addEventListener('click', () => setMode('order7'));
 modeBtns.seq.addEventListener('click', () => setMode('seq'));
 seek.addEventListener('input', () => {
   const a = rangeStart(), b = rangeEnd();
