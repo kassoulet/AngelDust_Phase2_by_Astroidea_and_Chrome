@@ -2868,8 +2868,29 @@ the image (`objdump -D -j AUTO -j DGROUP ad2.exe`) finds only the load setup (`0
   | `0x405ce0` | 6 (`0x40599c`) | 7-8 | 8418..9995 (1,578) | 79,972..94,961 | not ported |
   | `0x406081` | 7 (`0x405d36`) | 9-11 | 9996.. | 94,963.. | order 3 |
 
-  (The run went on to the end of the demo after this commit; the log below has the final
-  totals.)  The noise mode is 1 from load and the window never resets between loops 0-4: at
+  The run finished after this commit: **25,542 presents, 0..271,114 ms** (`done.json`:
+  `stopped: out of chunks` - after the last present the demo is in its shutdown path and
+  presents nothing more).  The rest of the chain, same run:
+
+  | ret | loop | module orders | presents | ms | port |
+  |---|---|---|---|---|---|
+  | `0x406081` | 7 (`0x405d36`) | 9-11 | 9996..11573 (1,578) | 94,963..109,952 | order 3 |
+  | `0x4064cb` | 8 (`0x406123`) | 11-13 | 11574..12021 (448) | 109,954..124,960 | order 4 |
+  | `0x4068c0` | 9 (`0x406536`) | 13-15 | 12022..12469 (448) | 124,962..139,968 | order 5 |
+  | `0x406c3f` | 10 (`0x406996`) | 15-17 | 12470..13325 (856) | 139,970..154,948 | order 6 |
+  | `0x40727f` | order 7 phase A | 17-19 | 13326..14901 (1,576) | 154,950..169,920 | order 7 |
+  | `0x407521` | order 7 phase B | 19-21 | 14902..16479 (1,578) | 169,922..184,911 | order 7 |
+  | `0x40770c`, `0x407849`, `0x4079d9`, `0x4079c6`/`0x407997`, `0x407fe1`/`0x407b27` | order 7 phase C (loops + dispatch) | 21-24 | 16480..20413 (3,934) | 184,913..222,398 | order 7 |
+  | `0x408573` | order 8 rows loop | 26-28 | 20414..21991 (1,578) | 222,400..237,389 | order 8 |
+  | `0x408640` | order 8 ending A | 28-30 | 21992..23569 (1,578) | 237,391..252,380 | order 8 |
+  | `0x408709` | order 8 ending B | 30-31 | 23570..24357 (788) | 252,382..259,866 | order 8 |
+  | `0x4087e7` | order 8 ending C | 31 | 24358..25541 (1,184) | 259,868..271,114 | order 8 |
+
+  Order 7 presents 7,088 frames here and order 8 5,128, one and three fewer than the standalone
+  probes' 7,089 and 5,131 (`re/o7seq.py`, `re/o8probe.py`): those entered at their own seeded
+  state and timer phase, the run hands over naturally; the difference is not investigated
+  (the shipped timelines stay the probes' own, which their tests replay).  The noise mode is 1
+  from load and the window never resets between loops 0-4: at
   loop 3's first present it is 27,872 (`0x6ce0`), the value `re/o2probe.py` had dumped, and
   loop 4's first present uses 6,097.
 - **Loop 2 is loop 1 again.**  `0x4050cf`..`0x405287`: the same tunnel (rotozoom `0x41a0e0`,
