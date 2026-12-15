@@ -6,21 +6,23 @@ Write-ups: [asm](WRITEUP-asm.md) and [effects](WRITEUP-effects.md), also on the 
 Live site: <https://kassoulet.github.io/AngelDust_Phase2_by_Astroidea_and_Chrome/>. GitHub Pages
 builds it from `web/` with `.github/workflows/pages.yml` on every push to `main`.
 
-> **Work in progress: all nine orders are ported.** The Windows port of the demo runs under a
-> Unicorn harness, its packed archive is mapped and the archive decoder is ported to readable
-> JS (`web/js/data/ovl.js`) and byte-exact against the original on all 38 calls. The blocks
-> turn out to be the demo's own pictures: 320x200 pages, 256x256 textures and two 6-bit
-> palettes. The demo's 256-entry colour table is recovered (it builds a 32bpp DIB and never
-> calls a palette API), the whole frame path is mapped, and **every music order (0 to 8, the
-> ending) is a readable JS port** (`web/js/scenes/`, one module per order, shared effects in
-> `web/js/effects/`), each checked byte for byte against frames the demo itself presented.
-> The demo's main function is one loop per tracker order: the ported orders 1, 2 and the two
-> 3D-mesh loops 5-6 cover the loops between order 0 and the mosaic order exactly as the
-> original runs them (measured from one continuous run of the demo, `re/fullrun.py`). The site
-> player switches between the captured frames and the ports, and an `all orders` mode runs the
-> whole demo on one timeline (271.1 s) with pause and seek. The music plays through
-> libopenmpt (see [Music](#music-the-module-through-libopenmpt)). Everything below marked
-> *measured* was run; everything else is a plan.
+> **Complete: all nine orders are ported and the site ships only the readable JS port.** The
+> Windows port of the demo runs under a Unicorn harness, its packed archive is mapped and the
+> archive decoder is ported to readable JS (`web/js/data/ovl.js`) and byte-exact against the
+> original on all 38 calls. The blocks are the demo's own pictures: 320x200 pages, 256x256
+> textures and two 6-bit palettes. The demo's 256-entry colour table is recovered (it builds a
+> 32bpp DIB and never calls a palette API), the whole frame path is mapped, and **every music
+> order (0 to 8, the ending) is a readable JS port** (`web/js/scenes/`, one module per order,
+> shared effects in `web/js/effects/`), each checked byte for byte against frames the demo
+> itself presented. The demo's main function is one loop per tracker order: the ported orders
+> 1, 2 and the two 3D-mesh loops 5-6 cover the loops between order 0 and the mosaic order
+> exactly as the original runs them (measured from one continuous run of the demo,
+> `re/fullrun.py`). The site player runs only the JS port and the `all orders` mode runs the
+> whole demo on one timeline (271.1 s) with pause and seek; the captured-frames mode and its
+> PNGs were removed at cut-over. The music plays through libopenmpt (see
+> [Music](#music-the-module-through-libopenmpt)). Everything below marked *measured* was run.
+> Write-ups: [WRITEUP-asm.md](WRITEUP-asm.md) and [WRITEUP-effects.md](WRITEUP-effects.md),
+> published as `web/writeups/` with `tools/mkwriteups.sh`.
 
 The demo is *angeldust phase II - the heaven's gate* by **chrometroidea** (tsc, atx, enok,
 mrz), released at **Jumper 1997** (Debrecen, Hungary). This directory is the **Windows port
@@ -62,8 +64,9 @@ range is recomputed at 0x401528 with a 32-bit `imul`/`div` against the cumulativ
 frequencies at 0x869658 and the total at 0x86965c), the initial 17-bit value at 0x401501,
 the symbol-from-value walk at 0x401496, the frequency init/rescale at 0x40136a / 0x401458,
 the bit reader (base 0x872440, byte position 0x87645c, bit buffer 0x876454) at 0x401329,
-match lengths `symbol - 0xfd` and a 12-bit ring buffer at 0x87b0db. Exact constants of the
-frequency model are **not yet decoded**.
+match lengths `symbol - 0xfd` and a 12-bit ring buffer at 0x87b0db. The decoder is ported as
+readable JS in `web/js/data/ovl.js` and reproduces all 38 of the demo's calls byte for byte
+(see "What is exact / what is not").
 
 ## What the blocks are (measured)
 
@@ -216,7 +219,7 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   ```
   (measured 2026-12-10).  The port renders every stage of a dumped present (2155) byte-exactly
   and, replayed over the 488 consecutive presents 2105-2592, matches 486 of them - including
-  all 45 captures at 2150, 2160, ... 2590.  The two misses are the first two presents: that probe
+  all 45 sampled frames at 2150, 2160, ... 2590.  The two misses are the first two presents: that probe
   entered loop 1 with leftover bytes in the 240,000-byte scratch block, where the scratch is
   zero when the demo reaches loop 1 from its own start (session 42's continuous run replays
   that first present exact).  From present 2107 on, 486/486 are exact.  **Caveat (session 25):**
@@ -391,13 +394,13 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   page and the band's sine table) and the port replays **856 of 856 presents byte for byte**
   (`PROBE=/tmp/ad2/o6probe node web/tools/test-order6.mjs`). Order 6 is in the player and in
   the all-orders timeline. Browser checks use
-  headless Chrome through `web/tools/cdp.mjs` (`node web/tools/test-player.mjs`), which passes
-  for the captured-frame player and the port modes (order 0 by clock, orders 1-6 by replay from
-  the order's first present, each with a scene seek, plus the all-orders timeline). That Chrome run
-  predates the order-7 block added to it, and **it has not been run with it** (this machine has no
-  Chrome). The same checks were run in headless Firefox over WebDriver BiDi
-  (`node web/tools/fftest.mjs`, which serves `web/` itself): **67 of 67 checks pass**, including
-  order 7. The canvas is compared with the port itself replayed in node from the shipped data
+  headless Chrome through `web/tools/cdp.mjs` (`node web/tools/test-player.mjs`, updated for the
+  JS-port-only page); **that script has not been run here** (this machine has no Chrome). The
+  checks are run in headless Firefox over WebDriver BiDi
+  (`node web/tools/fftest.mjs`, which serves `web/` itself): **68 of 68 checks pass**, including the
+  default all-orders JS port, orders 1, 2, loops 5-6, orders 5, 7 and 8, the music and the
+  mute/volume controls, and a check that the page ships no captured-frames mode. The canvas is
+  compared with the port itself replayed in node from the shipped data
   (`web/tools/o7frame.mjs`, the same asset list as the player): at present 1775, 3543 and 5319
   the 256,000 RGBA bytes are **identical**, so the browser is drawing exactly the port's frame
   for that measured millisecond. Order 7's presents are not evenly spaced (a loop pass presents 0, 1 or 2 frames), so
@@ -406,8 +409,9 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   to 25 %, 50 % and 75 % of the timeline show exactly the phase, row and pass
   `web/data/order7/timeline.json` records for those milliseconds (passes 1776, 3544, 5320 of
   7,103), that the frame is a pure function of the time, that play advances and pause freezes it,
-  that the end-of-timeline label is order 7's own 1:07.5 (it used to show the capture's 20.7 s in
-  every port mode), and that   the all-orders timeline ends in order 7. The same mapping was added
+  that the end-of-timeline label is order 7's own 1:07.5 (it used to show the 20.7 s capture
+  length in every port mode), and (at the time of that run) that the all-orders timeline ended
+  in order 7; it now runs on to order 8. The same mapping was added
   for the orders that ship a per-present `ms` table, and the port buttons now appear as soon as
   their data loads instead of after another port button is pressed. Replaying the order is not
   free - 0.3 to 1.1 ms per pass, so a seek from the first pass to 50 % costs about 3.5 s - so a
@@ -758,28 +762,32 @@ is not reproduced.
   duration, each mode's offset, the mute and volume controls and that the position advances
   while playing.
 
-## Next steps
+## State
 
-1. The whole-demo chain has no gap any more.  Session 42's continuous run (`re/fullrun.py`)
-   mapped the demo's loops (one per tracker order): loop 1 + loop 2 are the ported "order 1"
-   (orders 1-2), loop 3 + loop 4 the ported "order 2" (orders 3-4), **loop 5** (`0x405577`..
-   `0x405938`, module orders 5-6, from 64,981 ms) and **loop 6** (`0x40599c`..`0x405ce0`,
-   module orders 7-8, from 79,972 ms) are the ported `loops 5-6` mode (session 43), and loop 7
-   = ported "order 3" starts at 94,963 ms.  The all-orders timeline is the demo's whole
-   271.1 s.
-2. The probe dumps live under `/tmp/ad2` and are not in the repo; after a wipe the order
-   tests need their dump regenerated (`re/o1probe.py`, `re/o2probe.py`, `re/o3probe.py`,
-   `re/o4run.py`, `re/o5stages.py`, `re/o6run.py`, `re/o7seq.py`, `re/o8probe.py`,
-   `re/o8join.py`; minutes to ~30 min each).  Without them those tests report a missing dump
-   or skip (for example `web/tools/test-order7order.mjs` and `web/tools/test-o8join.mjs`).
-   Orders 2-6's tests passed in session 26 with their dumps present: order 2
-   40/40 blur and 40/40 dither+zoom, order 3 1,578/1,578 on each stage, order 4 every check,
-   order 5 448 presents / 50/50 dumped frames and the 5-present chain, order 6 856/856.
-3. The usual loose ends: the write-ups are written ([WRITEUP-asm.md](WRITEUP-asm.md): the
-   self-patching zoom blit, the band's carry, the crossfade tables, the x87 matrix; and
-   [WRITEUP-effects.md](WRITEUP-effects.md): every order's effect), published as
-   `web/writeups/` with `tools/mkwriteups.sh`.  There is no order after 8: it is the demo's
-   last scene, and after its `ret` at `0x4087fc` the program shuts down (`0x409d67`) and exits
-   (`0x40a415`).
+- The port is complete: all nine music orders (0-8) and the two 3D-mesh loops 5-6 are
+  readable JS, the whole-demo chain has no gap (session 42's continuous run, `re/fullrun.py`),
+  and the site player runs only the JS port on one 271.1 s timeline with pause and seek.
+  Session 42's run mapped the loops (one per tracker order): loop 1 + loop 2 are the ported
+  "order 1" (orders 1-2), loop 3 + loop 4 the ported "order 2" (orders 3-4), **loop 5**
+  (`0x405577`..`0x405938`, module orders 5-6, from 64,981 ms) and **loop 6** (`0x40599c`..
+  `0x405ce0`, module orders 7-8, from 79,972 ms) are the ported `loops 5-6` mode (session 43),
+  and loop 7 = ported "order 3" starts at 94,963 ms. The all-orders timeline is the demo's
+  whole 271.1 s.
+- The probe dumps live under `/tmp/ad2` and are not in the repo; after a wipe the order tests
+  need their dump regenerated (`re/o1probe.py`, `re/o2probe.py`, `re/o3probe.py`,
+  `re/o4run.py`, `re/o5stages.py`, `re/o6run.py`, `re/o7seq.py`, `re/o8probe.py`,
+  `re/o8join.py`; minutes to ~30 min each). Without them those tests report a missing dump
+  or skip (for example `web/tools/test-order7order.mjs` and `web/tools/test-o8join.mjs`).
+  Orders 2-6's tests passed in session 26 with their dumps present: order 2 40/40 blur and
+  40/40 dither+zoom, order 3 1,578/1,578 on each stage, order 4 every check, order 5 448
+  presents / 50/50 dumped frames and the 5-present chain, order 6 856/856; loops 5-6 passed
+  in session 43 (`FULLRUN=/tmp/ad2/fullrun node web/tools/test-fullrun.mjs`, 134/134 dumped
+  frames).
+- What is not reproduced: the demo's timing on a real machine and fmod's mix (the module is
+  played through libopenmpt); nothing has been compared against DOSBox or a real PC.
+- Write-ups: [WRITEUP-asm.md](WRITEUP-asm.md) and [WRITEUP-effects.md](WRITEUP-effects.md),
+  generated to `web/writeups/` with `tools/mkwriteups.sh`. There is no order after 8: it is
+  the demo's last scene, and after its `ret` at `0x4087fc` the program shuts down (`0x409d67`)
+  and exits (`0x40a415`).
 
 Long-form log: `re/NOTES.md`.

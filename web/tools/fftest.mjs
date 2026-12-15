@@ -2,7 +2,8 @@
 // no Chrome; tools/test-player.mjs needs it).  Serves web/ itself, then checks
 //
 //   * the pages load and their local links and images resolve,
-//   * the capture mode: black at the fade-in, a picture at 90 %, 4:3 canvas,
+//   * the default all-orders JS port: starts on order 0, black at the fade-in, a picture
+//     at 90 %, 4:3 canvas, and no captured-frames mode in the page,
 //   * orders 1, 2 and loops 5-6 (the two-loop passages): a seek lands on the table's present
 //     and the canvas equals the node replay of that present,
 //   * order 7 (the order with the measured per-present timeline): a time on the seek bar
@@ -139,19 +140,23 @@ for (const p of ['about.html', 'porting.html']) {
     + (bad.length ? ' broken links ' + bad.join(' ') : ''));
 }
 
-// ---- 2. the player, capture mode --------------------------------------------------
+// ---- 2. the player, default all-orders JS port -------------------------------------
 await nav(BASE + 'index.html?t=' + Date.now());
-const ready = await waitFor("/frames captured/.test(document.getElementById('status').textContent)", 60);
-check(ready, 'player ready (the captured frames loaded)');
+const ready = await waitFor("/^all orders:/.test(document.getElementById('modenote').textContent)", 90);
+check(ready, `player ready (the all-orders JS port starts: ${await note()})`);
+check(await ev("document.getElementById('m-capture') === null"),
+  'the page ships only the JS port (no captured-frames mode)');
 const box = JSON.parse(await ev(`JSON.stringify(document.getElementById('screen').getBoundingClientRect())`));
 check(Math.abs(box.width / box.height - 4 / 3) < 0.02,
   `canvas ${box.width.toFixed(0)}x${box.height.toFixed(0)}, aspect ${(box.width / box.height).toFixed(3)}`);
 await seekTo(900);
+await settled();
 const capEnd = await px();
-check(capEnd.n > 3, `capture at 90 %: ${capEnd.n} distinct levels`);
+check(capEnd.n > 3, `all orders at 90 %: ${capEnd.n} distinct levels`);
 await seekTo(0);
+await settled();
 const capStart = await px();
-check(capStart.n === 1, `capture at 0: ${capStart.n} distinct level (the fade-in)`);
+check(capStart.n === 1, `all orders at 0: ${capStart.n} distinct level (order 0 fade-in)`);
 
 // ---- 3. order 7 on the measured timeline ------------------------------------------
 check(await waitFor("!document.getElementById('m-order7').hidden", 30), 'order 7 button is shown');
@@ -199,7 +204,7 @@ for (const s of seeks) {
 }
 
 // the frame is a pure function of the time: leave the mode, come back, seek to the same point
-await ev("document.getElementById('m-capture').click()");
+await ev("document.getElementById('m-order0').click()");
 await ev("document.getElementById('m-order7').click()");
 await waitFor("/^order 7,/.test(document.getElementById('modenote').textContent)", 90);
 const v75 = Math.round((ms[Math.round(0.75 * (total - 1))] / end) * 1000);

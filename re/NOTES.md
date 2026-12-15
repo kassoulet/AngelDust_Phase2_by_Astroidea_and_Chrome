@@ -2986,3 +2986,33 @@ the demo's whole 271.1 s. `web/tools/fftest.mjs`: **67/67** checks pass (loops 5
 0:30.0, seeks at 25/50/75/90 % land on presents 788/1577/2366/2840 and the canvas is identical
 to the node replay at loop A and loop B, music offset 64.981 s, all orders end in order 8,
 0 console errors).
+
+## Session 44 (2026-12-15): cut-over - the site ships only the readable JS port
+
+- The page (`web/index.html`, `web/js/player.js`) now has **one frame source: the readable JS
+  port**. The captured-frames mode was removed: the `m-capture` button, `drawCapture()`, its
+  `data/capture.json` loader and the 45 PNGs (`web/data/capture/`, 5.3 MB) are gone (`git rm`).
+  The page starts on `JS port - all orders`; `setMode('seq')` loads the assets and draws order 0
+  present 0. Every order button is visible from the start (orders 4-8 are no longer `hidden`).
+- The work-in-progress notice and the "Not done" row are gone; the page describes the finished
+  port (all nine orders, 271.1 s all-orders timeline, write-up links, what is not reproduced:
+  fmod's mix and real-machine timing). `about.html` states that the player is a readable JS
+  port, not the original or a recompile.
+- `web/porting.html` updated: the player section says JS port only, the measured/not-exact row
+  no longer calls the reference frames "captured frames", and the stale "captured frames"
+  mentions are reworded. `web/tools/fftest.mjs` updated for the JS-only default (it waits for
+  `all orders: order 0...`, checks that `#m-capture` is `null`, and uses `m-order0` to leave
+  and re-enter order 7). `web/tools/test-player.mjs` (Chrome, not run here - no Chrome on this
+  machine) updated the same way and syntax-checked.
+- `WRITEUP-asm.md`: section 8 added for the loops 5-6 mesh engine (sin table literal
+  651.8986, byte-offset Hoare quicksort, pivot, wideWarp argument order, loop 6's one-present-late
+  0x423eda term; section 8 "what the ports keep" renumbered to 9); section 6 path fixed to
+  `truncI32` in `web/js/scenes/order03.js`. `WRITEUP-effects.md` already had the loops 5-6
+  section. Both regenerated into `web/writeups/` with `tools/mkwriteups.sh`.
+- `README.md`: top notice replaced by the complete state (JS-only site, write-ups published),
+  stale "frequency model not yet decoded" replaced (decoder ported in `ovl.js`, 38/38 calls),
+  "Next steps" replaced by "State". `CLAUDE.md` status row and the demo-ports profile list
+  updated with angeldust2.
+- Check: `cd web && node tools/fftest.mjs` -> **68/68 checks pass**, 0 console errors (the default
+  all-orders JS port starts on order 0, 4:3 canvas 818x613, no-capture check, orders 1/2/5/7/8,
+  loops 5-6, music offset/advance/mute/volume; session 44).

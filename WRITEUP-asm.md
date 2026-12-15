@@ -207,7 +207,7 @@ every entry within 1e-15 (worst 0.00), and the grid it projects matches for **al
 The projection calls a tiny helper before every `fistp`:
 
 ```c
-0x40a698(dst, double):            ;; the port's model, web/js/tools/order3.js:trunc
+0x40a698(dst, double):            ;; the port's model, truncI32 in web/js/scenes/order03.js
   CW <- CW & 0xf3ff | (0x1f << 10);   // the control word's second byte is 0x1f: RC = 11 (toward zero)
   ...
 ```
@@ -230,7 +230,28 @@ and order 3's `atan`/`sqrt` table builder use the same helper, and order 2/3/7's
 Both tables are 64 KB and the end-a setup copies them over `[0x8650d0]`/`[0x8650e0]` (`meshA.bin`/`meshB.bin` in
 `web/data/order8/`). The renderer is byte-exact on 7/7 dumped frames.
 
-## 8. What the ports keep, and what they do not
+## 8. The mesh engine: a quicksort on byte offsets and its sin table: `0x41b623`, `0x41f11b`, `0x4ac238`
+
+Loops 5-6 (module orders 5-8) draw a flat-shaded 3D model with one shared engine, and three details
+are worth reading (session 43):
+
+- the 1000-entry sin table at `0x4ac238` is built with the **literal constant `651.8986`** (not
+  `4096/(2*pi)`): `table[i] = trunc(sin(i / 651.8986) * 65536)`, 5120/5120 entries equal to the
+  demo's dump;
+- the face sort is a hand-written **Hoare quicksort** that indexes the kept face list by **byte
+  offsets** (`loB`/`hiB`), recurses on the left partition first, scans without bounds, and takes the
+  pivot at `(((loB + hiB) >> 1) & ~3) >> 2`; the sort key is the sum of each face's three rotated
+  `z` values (`EDGE_BRANCHES.bc = [[1,2],[0,1],[2,0]]` is the original's edge table);
+- the warp that feeds the faces takes its first argument as the last value pushed
+  (`640*m0 + m1`), and the face normals use the original's two's-complement signs; loop 6's
+  projection adds the **previous** present's `trunc(sin t * 550 * 65536)` (`0x423eda`), which is why
+  it is passed one present late.
+
+Readable ports: `web/js/effects/mesh.js` (`buildSinTable`, `buildTimeTable`, `wideWarp` and
+`MeshEngine.sort`'s `qsort`) and `web/js/scenes/loop05.js` / `loop06.js`; both loops are 1,578
+presents each and 134/134 dumped frames are byte for byte (`web/tools/test-fullrun.mjs`).
+
+## 9. What the ports keep, and what they do not
 
 The readable ports are in `web/js/scenes/` and `web/js/effects/`. They reproduce the original's behaviour including
 its bugs, where the bug is visible in the output:

@@ -29,6 +29,11 @@
   </table>
 
   <h2>The archive</h2>
+  <p>This site's player is a readable JavaScript port written from the disassembly of
+  <code>ad2.exe</code>: the site does not ship the original executable, a recompiled copy of it
+  or captured frames. The original and the Unicorn harness stay in the repository's <code>re/</code>
+  directory as reference tools.</p>
+
   <p><code>ad2.dat</code> ends with its own directory: 36 packed blocks, then 36 &times;
   {u32 offset, u32 size} entries, then an 8-byte footer. The demo reads the footer, walks the
   table and calls its decoder at VA <code>0x401762</code> once per block &mdash; 38 calls for

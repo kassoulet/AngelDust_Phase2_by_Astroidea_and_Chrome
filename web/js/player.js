@@ -1,13 +1,12 @@
-// Player for the angeldust2 page.  Two frame sources, switched with the buttons above the
-// timeline:
+// Player for the angeldust2 page.  It runs only the readable JavaScript ports in
+// web/js/scenes/ (one module per music order, shared effects in web/js/effects/), with a
+// button per order and an all-orders mode that plays the whole demo (271.1 s) on one timeline.
+// No captured frames, original executable or recompiled x86 code are shipped here.
 //
-//   * "captured frames": the PNGs the original produced under the Unicorn harness
-//     (re/capture_site.py), at the virtual times recorded with them, in the demo's own palette;
-//   * "JS port": the readable ports in web/js/scenes/, one button per music order that has one.
-//     data/scenes.json carries, for every present of those orders, the tracker row the demo used
-//     and the noise window it was at (measured from the harness - re/frame_oracle.py SKIP=1 for
-//     order 1, re/o2probe.py for order 2), so a scene seek is a replay from the order's first
-//     present and lands on the same state.
+// data/scenes.json carries, for every present of the ported orders, the tracker row the demo
+// used and the noise window it was at (measured from the harness - re/frame_oracle.py SKIP=1
+// for order 1, re/o2probe.py for order 2), so a scene seek is a replay from the order's first
+// present and lands on the same state.
 //
 // Order 0 is a pure function of the present clock: the frame routine advances its time 0.2 per
 // present and the harness runs 2 presents per 19 ms tick, so
@@ -50,7 +49,6 @@ const modenote = document.getElementById('modenote');
 const muteBtn = document.getElementById('mute');
 const volSlider = document.getElementById('vol');
 const modeBtns = {
-  capture: document.getElementById('m-capture'),
   order0: document.getElementById('m-order0'),
   order1: document.getElementById('m-order1'),
   order2: document.getElementById('m-order2'),
@@ -72,12 +70,13 @@ const W = 320, H = 200, NPIX = W * H;
 const PORT_PRESENT_MS = 9.5;      // the original's present clock (2 presents per 19 ms tick)
 const PORT_KMAX = 2106;           // order 0's length in presents
 
-let frames = [];          // {img, ms}
-let t0 = 0, t1 = 0;       // first / last capture time (ms)
 let playing = false;
-let pos = 0;              // current time in ms (capture mode: absolute; port mode: in the scene)
+let pos = 0;              // current time in ms: inside the selected order, or on the all-orders timeline
 let last = 0;             // performance.now() of the last tick
-let mode = 'capture';
+let mode = 'seq';
+const PORT_STATUS = 'Readable JavaScript port of all nine music orders (0-8), on one timeline of'
+  + ' 271.1 s: the demo from its first present to the last frame of the ending. The site ships'
+  + ' only the port; the original executable and the Unicorn harness are reference tools in re/.';
 let assets = null;        // {archive blocks, palette, lut, img, rgba, scenes}
 let port = null;          // the selected port scene: {id, scene, k, pixels, total, msAt, seek}
 
@@ -148,7 +147,7 @@ async function initMusic() {
     const lat = (ac.outputLatency || 0) + (ac.baseLatency || 0);
     const want = musicTarget(), got = msg.pos - lat;
     if (Math.abs(got - want) > 0.15) {
-      pos = mode === 'capture' ? got * 1000 : Math.max(0, (got - musicOffset()) * 1000);
+      pos = Math.max(0, (got - musicOffset()) * 1000);
       last = performance.now();
       draw();
     }
@@ -190,16 +189,6 @@ window.__music = () => music && {
   target: musicTarget(), offset: musicOffset(), mode,
   gain: music.cp.gain.gain.value, volume, muted,
 };
-
-function drawCapture() {
-  if (!frames.length) return;
-  let lo = 0, hi = frames.length - 1;
-  while (lo < hi) {                       // last frame at or before pos
-    const mid = (lo + hi + 1) >> 1;
-    if (frames[mid].ms <= pos) lo = mid; else hi = mid - 1;
-  }
-  ctx.drawImage(frames[lo].img, 0, 0, canvas.width, canvas.height);
-}
 
 // the tracker row at a time, from the libopenmpt table ([[ms, row], ...], ascending)
 function rowAt(ms) {
@@ -706,7 +695,7 @@ function drawPort() {
   if (pending) {
     modenote.textContent = p.note || 'seeking...';
     pending.then((ok) => {
-      if (ok !== false && my === drawToken && port === p && mode !== 'capture') paint();
+      if (ok !== false && my === drawToken && port === p) paint();
     });
     return;
   }
@@ -714,17 +703,11 @@ function drawPort() {
 }
 
 function draw() {
-  if (mode === 'capture') {
-    drawCapture();
-    tcur.textContent = fmt(pos - t0);
-    seek.value = String(Math.round(((pos - t0) / (t1 - t0)) * 1000));
-  } else {
-    drawPort();
-    const end = portEnd();
-    tcur.textContent = fmt(pos);
-    tend.textContent = fmt(end);            // the port's own length, not the capture's
-    seek.value = String(end > 0 ? Math.round((pos / end) * 1000) : 0);
-  }
+  drawPort();
+  const end = portEnd();
+  tcur.textContent = fmt(pos);
+  tend.textContent = fmt(end);
+  seek.value = String(end > 0 ? Math.round((pos / end) * 1000) : 0);
 }
 
 function portEnd() {
@@ -733,10 +716,10 @@ function portEnd() {
 }
 
 function rangeEnd() {
-  return mode === 'capture' ? t1 : portEnd();
+  return portEnd();
 }
 function rangeStart() {
-  return mode === 'capture' ? t0 : 0;
+  return 0;
 }
 
 function tick(now) {
@@ -921,18 +904,20 @@ function loadAssetsOnce() {
 }
 
 function setMode(next) {
-  modeBtns.capture.classList.toggle('on', next === 'capture');
   for (const id of [...PORT_ORDERS, 'seq']) {
     modeBtns[id].classList.toggle('on', next === id);
   }
   mode = next;
   pos = 0;
-  if (next === 'capture') { pos = t0; }
   musicSeek();                                  // the new mode starts at its own section
   if (!assets) {
     modenote.textContent = 'loading the port...';
     loadAssetsOnce()
-      .then(() => { port = selectPort(next); modenote.textContent = ''; draw(); })
+      .then(() => {
+        port = selectPort(next); modenote.textContent = '';
+        status.textContent = PORT_STATUS;
+        draw();
+      })
       .catch((e) => {
         modenote.textContent = '';
         status.textContent = 'could not load the port: ' + e.message;
@@ -943,27 +928,8 @@ function setMode(next) {
   draw();
 }
 
-async function load() {
-  const meta = await (await fetch('data/capture.json')).json();
-  status.textContent = 'loading ' + meta.frames.length + ' captured frames...';
-  frames = await Promise.all(meta.frames.map(async (f) => {
-    const img = new Image();
-    img.src = 'data/capture/' + f.file;
-    await img.decode();
-    return { img, ms: f.ms };
-  }));
-  t0 = frames[0].ms;
-  t1 = frames[frames.length - 1].ms;
-  pos = t0;
-  tend.textContent = fmt(t1 - t0);
-  status.textContent = meta.frames.length + ' frames captured from the original under the '
-    + 'Unicorn harness (' + meta.palette + '), ' + fmt(t1 - t0) + ' of virtual time.';
-  draw();
-}
-
 playBtn.addEventListener('click', () => setPlaying(!playing));
 bigBtn.addEventListener('click', () => setPlaying(true));
-modeBtns.capture.addEventListener('click', () => setMode('capture'));
 modeBtns.order0.addEventListener('click', () => setMode('order0'));
 modeBtns.order1.addEventListener('click', () => setMode('order1'));
 modeBtns.order2.addEventListener('click', () => setMode('order2'));
@@ -980,7 +946,7 @@ seek.addEventListener('input', () => {
   const a = rangeStart(), b = rangeEnd();
   pos = a + (Number(seek.value) / 1000) * (b - a);
   clearTimeout(seekTimer);
-  if (mode === 'capture' || !port || !(port.seekSlow || port.id === 'all orders')) {
+  if (!port || !(port.seekSlow || port.id === 'all orders')) {
     draw();                                     // cheap: keep the drag live
     musicSeek();
   } else {
@@ -997,7 +963,4 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyM') { muted = !muted; applyVolume(); }
 });
 
-loadAssetsOnce().catch(() => {});   // so the port buttons appear without pressing another one first
-load()
-  .then(() => { tend.textContent = fmt(t1 - t0); })
-  .catch((e) => { status.textContent = 'could not load the capture: ' + e.message; });
+setMode('seq');                            // start on the all-orders timeline: the whole demo

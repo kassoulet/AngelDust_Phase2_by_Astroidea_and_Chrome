@@ -149,8 +149,14 @@ a floating-point mode: <code>0x40a698</code></a></li>
 id="toc-7-the-ending-renderer-interpolate-with-3-0x426024">7. The ending
 renderer: interpolate with <code>&gt;&gt;3</code>:
 <code>0x426024</code></a></li>
-<li><a href="#8-what-the-ports-keep-and-what-they-do-not"
-id="toc-8-what-the-ports-keep-and-what-they-do-not">8. What the ports
+<li><a
+href="#8-the-mesh-engine-a-quicksort-on-byte-offsets-and-its-sin-table-0x41b623-0x41f11b-0x4ac238"
+id="toc-8-the-mesh-engine-a-quicksort-on-byte-offsets-and-its-sin-table-0x41b623-0x41f11b-0x4ac238">8.
+The mesh engine: a quicksort on byte offsets and its sin table:
+<code>0x41b623</code>, <code>0x41f11b</code>,
+<code>0x4ac238</code></a></li>
+<li><a href="#9-what-the-ports-keep-and-what-they-do-not"
+id="toc-9-what-the-ports-keep-and-what-they-do-not">9. What the ports
 keep, and what they do not</a></li>
 </ul></li>
 </ul>
@@ -381,7 +387,7 @@ within 1e-15 (worst 0.00), and the grid it projects matches for
 a floating-point mode: <code>0x40a698</code></h2>
 <p>The projection calls a tiny helper before every
 <code>fistp</code>:</p>
-<div class="sourceCode" id="cb7"><pre class="sourceCode c"><code class="sourceCode c"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="bn">0x40a698</span><span class="op">(</span>dst<span class="op">,</span> <span class="dt">double</span><span class="op">):</span>            <span class="op">;;</span> the port<span class="ch">&#39;s</span><span class="er"> model, web/js/tools/order3.js:trunc</span></span>
+<div class="sourceCode" id="cb7"><pre class="sourceCode c"><code class="sourceCode c"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="bn">0x40a698</span><span class="op">(</span>dst<span class="op">,</span> <span class="dt">double</span><span class="op">):</span>            <span class="op">;;</span> the port<span class="ch">&#39;s</span><span class="er"> model, truncI32 in web/js/scenes/order03.js</span></span>
 <span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>  CW <span class="op">&lt;-</span> CW <span class="op">&amp;</span> <span class="bn">0xf3ff</span> <span class="op">|</span> <span class="op">(</span><span class="bn">0x1f</span> <span class="op">&lt;&lt;</span> <span class="dv">10</span><span class="op">);</span>   <span class="co">// the control word&#39;s second byte is 0x1f: RC = 11 (toward zero)</span></span>
 <span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>  <span class="op">...</span></span></code></pre></div>
 <p>The routine sets the x87 <strong>round-toward-zero</strong> mode and
@@ -414,7 +420,41 @@ pixel is a two-table lookup:
 (<code>meshA.bin</code>/<code>meshB.bin</code> in
 <code>web/data/order8/</code>). The renderer is byte-exact on 7/7 dumped
 frames.</p>
-<h2 id="8-what-the-ports-keep-and-what-they-do-not">8. What the ports
+<h2
+id="8-the-mesh-engine-a-quicksort-on-byte-offsets-and-its-sin-table-0x41b623-0x41f11b-0x4ac238">8.
+The mesh engine: a quicksort on byte offsets and its sin table:
+<code>0x41b623</code>, <code>0x41f11b</code>, <code>0x4ac238</code></h2>
+<p>Loops 5-6 (module orders 5-8) draw a flat-shaded 3D model with one
+shared engine, and three details are worth reading (session 43):</p>
+<ul>
+<li>the 1000-entry sin table at <code>0x4ac238</code> is built with the
+<strong>literal constant <code>651.8986</code></strong> (not
+<code>4096/(2*pi)</code>):
+<code>table[i] = trunc(sin(i / 651.8986) * 65536)</code>, 5120/5120
+entries equal to the demo's dump;</li>
+<li>the face sort is a hand-written <strong>Hoare quicksort</strong>
+that indexes the kept face list by <strong>byte offsets</strong>
+(<code>loB</code>/<code>hiB</code>), recurses on the left partition
+first, scans without bounds, and takes the pivot at
+<code>(((loB + hiB) &gt;&gt; 1) &amp; ~3) &gt;&gt; 2</code>; the sort
+key is the sum of each face's three rotated <code>z</code> values
+(<code>EDGE_BRANCHES.bc = [[1,2],[0,1],[2,0]]</code> is the original's
+edge table);</li>
+<li>the warp that feeds the faces takes its first argument as the last
+value pushed (<code>640*m0 + m1</code>), and the face normals use the
+original's two's-complement signs; loop 6's projection adds the
+<strong>previous</strong> present's
+<code>trunc(sin t * 550 * 65536)</code> (<code>0x423eda</code>), which
+is why it is passed one present late.</li>
+</ul>
+<p>Readable ports: <code>web/js/effects/mesh.js</code>
+(<code>buildSinTable</code>, <code>buildTimeTable</code>,
+<code>wideWarp</code> and <code>MeshEngine.sort</code>'s
+<code>qsort</code>) and <code>web/js/scenes/loop05.js</code> /
+<code>loop06.js</code>; both loops are 1,578 presents each and 134/134
+dumped frames are byte for byte
+(<code>web/tools/test-fullrun.mjs</code>).</p>
+<h2 id="9-what-the-ports-keep-and-what-they-do-not">9. What the ports
 keep, and what they do not</h2>
 <p>The readable ports are in <code>web/js/scenes/</code> and
 <code>web/js/effects/</code>. They reproduce the original's behaviour

@@ -1,5 +1,5 @@
-// node web/tools/test-player.mjs [URL] : drive the player in headless Chrome and check both
-// frame sources (captured frames, JS port) with play / pause / seek.
+// node web/tools/test-player.mjs [URL] : drive the player in headless Chrome and check the
+// readable JS ports with play / pause / seek.
 //
 // Start the page and the browser first:
 //   cd web && python3 -m http.server 8765 &
@@ -25,41 +25,11 @@ const sum = (px) => px.reduce((a, v) => (a + v) % 1e9, 0);
 
 const page = await openBrowser('about:blank');
 await page.goto(URL + (URL.includes('?') ? '&' : '?') + 't=' + Date.now());   // no stale HTML/JS
-await page.waitFor('/frames captured/.test(document.getElementById("status").textContent)');
-
-const status = await page.eval('document.getElementById("status").textContent');
-ok('capture loaded', /frames captured/.test(status), status.slice(0, 90));
-
-// -- captured frames ---------------------------------------------------------
-// the first captured frame is the fade-in at level 255, i.e. black, so look at the end of
-// the capture first and at the start only for the play check
-await page.eval(`(() => { const s = document.getElementById('seek'); s.value = '900';
-  s.dispatchEvent(new Event('input')); })()`);
-const cap0 = await page.pixels();
-await page.shot(SHOTS + '/capture-end.png');
-ok('capture frame is not blank', distinct(cap0) > 3, distinct(cap0) + ' distinct colours');
-await page.eval(`(() => { const s = document.getElementById('seek'); s.value = '0';
-  s.dispatchEvent(new Event('input')); })()`);
-const capStart = await page.pixels();
-ok('the capture starts black (fade-in)', distinct(capStart) === 1, distinct(capStart) + ' colours');
-
-// play for a moment, the picture must change (the fade-in is running)
-await page.click('#play');
-await new Promise((r) => setTimeout(r, 1200));
-await page.click('#play');
-const cap1 = await page.pixels();
-await page.shot(SHOTS + '/capture-play.png');
-ok('capture plays', sum(cap0) !== sum(cap1));
-
-// seek to 90 %: the fade is nearly finished, so the frame must be much brighter
-await page.eval(`(() => { const s = document.getElementById('seek'); s.value = '900';
-  s.dispatchEvent(new Event('input')); })()`);
-const cap2 = await page.pixels();
-await page.shot(SHOTS + '/capture-seek.png');
-const bright = (px) => px.reduce((a, v) => a + (v & 255), 0) / px.length;
-ok('capture seek changes the frame', sum(cap1) !== sum(cap2),
-  `mean at seek ${bright(cap2).toFixed(1)} vs ${bright(cap1).toFixed(1)}`);
-ok('seek shows a brighter frame', bright(cap2) > bright(cap1));
+await page.waitFor('/^all orders:/.test(document.getElementById("modenote").textContent)');
+ok('the default all-orders JS port starts', /^all orders: order 0,/.test(
+  await page.eval('document.getElementById("modenote").textContent')),
+  await page.eval('document.getElementById("modenote").textContent'));
+ok('no captured-frames mode is shipped', await page.eval('document.getElementById("m-capture") === null'));
 
 // -- the JS port, order 0 ----------------------------------------------------
 await page.click('#m-order0');
@@ -68,15 +38,13 @@ const note = await page.eval('document.getElementById("modenote").textContent');
 ok('port mode reports state', /present \d+/.test(note), note);
 const port0 = await page.pixels();
 await page.shot(SHOTS + '/port-seek.png');
-ok('port starts black like the capture (fade-in)', distinct(port0) === 1, distinct(port0) + ' colours');
+ok('port starts black (order 0 fade-in)', distinct(port0) === 1, distinct(port0) + ' colours');
 await page.eval(`(() => { const s = document.getElementById('seek'); s.value = '900';
   s.dispatchEvent(new Event('input')); })()`);
 const portBright = await page.pixels();
 ok('port frame is not blank at 90 %', distinct(portBright) > 3, distinct(portBright) + ' distinct colours');
-ok('port differs from the capture at the same time', sum(port0) !== sum(cap2));
-
 // the port frame must be deterministic: leave the mode and come back
-await page.click('#m-capture');
+await page.click('#m-order1');
 await page.click('#m-order0');
 await page.waitFor('/present \\d+/.test(document.getElementById("modenote").textContent)');
 const port0b = await page.pixels();
