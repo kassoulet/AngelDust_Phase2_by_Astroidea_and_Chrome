@@ -217,10 +217,10 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   ```
   (measured 2026-12-10).  The port renders every stage of a dumped present (2155) byte-exactly
   and, replayed over the 488 consecutive presents 2105-2592, matches 486 of them - including
-  all 45 captures at 2150, 2160, ... 2590.  The two misses are the first two presents: the
-  port starts from a zeroed scratch allocation, while the original enters order 1 with order
-  0's leftovers still in that 240,000-byte block, so bytes the copy and the band do not write
-  differ for two frames.  From present 2107 on, 486/486 are exact.  **Caveat (session 25):**
+  all 45 captures at 2150, 2160, ... 2590.  The two misses are the first two presents: that probe
+  entered loop 1 with leftover bytes in the 240,000-byte scratch block, where the scratch is
+  zero when the demo reaches loop 1 from its own start (session 42's continuous run replays
+  that first present exact).  From present 2107 on, 486/486 are exact.  **Caveat (session 25):**
   the rotozoom band's column loop was given the carry that `0x41a39a`'s pointer add leaves
   (see order 7 below), which changes the band's first 33 rows on every call; the 486/488
   above was measured before that fix and re-checked in session 26 (`re/o1probe.py` run again,
