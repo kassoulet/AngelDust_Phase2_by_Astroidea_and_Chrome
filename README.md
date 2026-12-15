@@ -6,18 +6,18 @@ Write-ups: [asm](WRITEUP-asm.md) and [effects](WRITEUP-effects.md), also on the 
 Live site: <https://kassoulet.github.io/AngelDust_Phase2_by_Astroidea_and_Chrome/>. GitHub Pages
 builds it from `web/` with `.github/workflows/pages.yml` on every push to `main`.
 
-> **Work in progress: the first scene is ported.** The Windows port of the demo runs under a
+> **Work in progress: all nine orders are ported.** The Windows port of the demo runs under a
 > Unicorn harness, its packed archive is mapped and the archive decoder is ported to readable
 > JS (`web/js/data/ovl.js`) and byte-exact against the original on all 38 calls. The blocks
 > turn out to be the demo's own pictures: 320x200 pages, 256x256 textures and two 6-bit
 > palettes. The demo's 256-entry colour table is recovered (it builds a 32bpp DIB and never
-> calls a palette API), the whole frame path is mapped, and **order 0 is a readable JS port**
-> (`web/js/scenes/order00.js`): its frames are byte-identical to the original's on 50 frames
-> sampled across the whole order (0-16.3 s) and on 120 consecutive presents, and the site
-> player now switches between the captured frames and that port. Order 1 is not ported yet,
-> but its whole per-frame chain is mapped (tunnel warp + page crossfade, below); the rest of
-> the rest of the orders are still to do. The music plays through libopenmpt (see [Music](#music-the-module-through-libopenmpt)).
-> Everything below marked *measured* was run; everything else is a plan.
+> calls a palette API), the whole frame path is mapped, and **every music order (0 to 8, the
+> ending) is a readable JS port** (`web/js/scenes/`, one module per order, shared effects in
+> `web/js/effects/`), each checked byte for byte against frames the demo itself presented.
+> The site player switches between the captured frames and the ports, and an `all orders`
+> mode runs them in sequence on one timeline with pause and seek. The music plays through
+> libopenmpt (see [Music](#music-the-module-through-libopenmpt)). Everything below marked
+> *measured* was run; everything else is a plan.
 
 The demo is *angeldust phase II - the heaven's gate* by **chrometroidea** (tsc, atx, enok,
 mrz), released at **Jumper 1997** (Debrecen, Hungary). This directory is the **Windows port
@@ -218,9 +218,10 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   differ for two frames.  From present 2107 on, 486/486 are exact.  **Caveat (session 25):**
   the rotozoom band's column loop was given the carry that `0x41a39a`'s pointer add leaves
   (see order 7 below), which changes the band's first 33 rows on every call; the 486/488
-  above was measured before that fix and has not been re-run (these dumps are not in the repo,
-  and regenerating them costs 2,100 presents of emulator time - next steps, item 2).  Order 7,
-  which drives the same band, is exact with the fix.  The band itself was also
+  above was measured before that fix and re-checked in session 26 (`re/o1probe.py` run again,
+  9/9 stage checks exact, and the pre-fix and post-fix modules both reproduce the dumped
+  scratch exactly), so order 1's numbers stand.  Order 7, which drives the same band, is
+  exact with the fix.  The band itself was also
   checked row by row: `re/rowprobe3.py` records 30,400 registers (all 95 drawn rows x 320
   columns) and the port reproduces every one, and `re/rowdump.py`'s after-row frames are 0
   bytes different from the port's.
@@ -258,9 +259,9 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   640x400 word map at `0x5885f8`, archive entry 0 as the second table at `0x6055f8`, and the two
   scroll bytes from the loop's sine/cosine block), the mode-3 dither of the warped page into the
   frame, the 13 gated 80x50 sprite adds, the end-of-order brightness add (`0x418781`) and the
-  9,600-byte text plate at `0x6efa28` added at frame offset `0x6a88` reproduce **700 of 700
+  9,600-byte text plate at `0x6efa28` added at frame offset `0x6a88` reproduce **1,578 of 1,578
   dumped presents byte for byte** (`cd web && PROBE=/tmp/ad2/o3probe6 node
-  tools/test-order3.mjs`, tracker rows 0-56). Its source page is archive entry 2, so the order
+  tools/test-order3.mjs`, tracker rows 0-63, the whole order). Its source page is archive entry 2, so the order
   needs no per-frame input beyond the row and the noise window. Its map builder `0x40219a` is
   ported too (`buildWarpMap()` in `web/js/scenes/order03.js`): the map is a formula over the
   pixel coordinates - `atan` of `1.6*(320.01-x)/(200.01-y)`, a radius from
@@ -550,6 +551,30 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   of the demo's clock, and each pass shows exactly one frame.  `web/tools/fftest.mjs` checks the
   mode in headless Firefox (start, a seek to 50 %, replay determinism).
 
+- **Exact: the order 7 -> order 8 hand-off** (session 41).  Order 8's rows loop starts from the
+  two palettes `[0x8764d8]` / `[0x8764dc]` and the page flag `[0x87c11f]` that order 7's
+  dispatch loop leaves, and no other code in the image touches them.  Order 7's dispatch bodies
+  walk `[0x8764dc]` (all zero at load) one step per call towards `[0x8764d8]` (archive entry
+  30, a 1..63 ramp), five steps on the picture bodies `0x407ea4` / `0x407ed3` / `0x40819f`,
+  and fill it with 0x3f when the flag is set; the flag is raised by the other bodies
+  (`0x4083a0` default, band, scratch, mosaic, picC, picD, morph).  `web/js/scenes/order07c.js`
+  models that walk (`order7PaletteAfter`; its `dispatch()` applies the same operations per
+  body).  `re/o8join.py` runs the demo's own dispatch loop from load state (207,399 ms on the
+  virtual clock) and lets it fall into order 8 (`0x407ff9`): `[0x8764dc]` matches the model
+  before all **1,576** passes it took (0 bytes differ) and the flag before every pass; the
+  entry state at `0x407ff9` is the model's (`[0x8764dc]` converged to `[0x8764d8]`, flag 1,
+  row history 0), and the first 60 rows passes match the port started from that state
+  (`cd web && O8JOIN=/tmp/ad2/o8join node tools/test-o8join.mjs`: state before every pass,
+  frames, expanded display palette and raw palette all byte for byte; the shipped 1,578-pass
+  order-7 timeline gives the same entry state).  The carry matters for colours: started from
+  the load state (as `re/o8probe.py` did) the rows loop shows a different display palette on
+  **12 of the 1,579 rows passes** (the first 12, all row 0, where the white fill walks down to
+  the ramp); the frames are identical either way.  The probe also showed that a row not in the
+  table takes `0x4087fd`, which expands `[0x8764d8]` (not `[0x8764dc]`) - the port now does
+  the same.  The player's order 8 mode and the all-orders timeline start the rows loop and the
+  ending from `order7PaletteAfter` of the shipped order-7 timeline, and `web/tools/o8frame.mjs`
+  does the same for its node replay.
+
 - **The player draws each frame with the demo's own palette** (session 35). The demo's present
   expands whatever palette `[0x8764d8]`/`[0x8764dc]` hold (`0x409d04`) and the orders keep
   different tables there; the player used one fixed LUT (order 0's colour table) for every mode,
@@ -565,7 +590,8 @@ enumeration callback, dialog procedures) are entered through generated trampolin
 - **The 16 ms timer** (`0x401150`) adds `[0x8764ac]` to `[0x8764b0]` as a float32: 0.05 per
   tick in order 3, 0.01 in order 4, 0.02 in order 6. The harness did not run it until session
   22, so the dumps before that carry a frozen `t`. Order 3's warp scroll follows it, so the
-  port reads `t` per present (`scenes.order3.t`) and stays exact on 700/700 presents;
+  port reads `t` per present (`scenes.order3.t`) and stays exact on all 1,578 presents (the
+  whole order);
   `Order3Scene.render(row, glow, t)` recomputes `warpParams(t)`.
 
 ## The later orders: what the routines draw
@@ -648,8 +674,8 @@ is not reproduced.
   peak is 0.8334 at unity, so the default is full scale and does not clip.
 - **Checked, the position**: `re/musicclock.py` asks libopenmpt for the row at the player's
   module time for every present of every ported order and compares it with the harness's row.
-  **13 of 15,805 presents differ**, each by one row at a row boundary: order 0 **64/64**,
-  order 1 **487/488**, orders 2-6 **exact** (789/789, 700/700, 448/448, 448/448, 856/856),
+  **13 of 16,905 presents differ**, each by one row at a row boundary: order 0 **64/64**,
+  order 1 **487/488**, orders 2-6 **exact** (789/789, 1,578/1,578, 448/448, 448/448, 856/856),
   order 7 **7,095/7,103** and order 8 **5,127/5,131**; the module order matches every present.
   Orders 2-6 used to fake their clock with `present x 9.5 ms`; session 39's one-pass
   `re/clockrun.py` recorded the harness clock of every present (13,326 of them to the end of
@@ -665,20 +691,24 @@ is not reproduced.
 
 ## Next steps
 
-1. Order 8 is done (rows, the three ending loops and the player mode). Next: a check that
-   playing the all-orders timeline from order 7 into order 8 carries
-   order 7's buffers the way the demo does (the probe's order 8 starts from the load state).
-2. Orders 2-6's tests were re-run in session 26 after regenerating every probe dump and all
-   pass: order 2 40/40 blur and 40/40 dither+zoom, order 3 700/700 on each of its stages, order
-   4 every check including its 40 timeline presents, order 5 all its direct stages plus its
-   whole-chain replay (5 presents, every intermediate buffer exact), order 6 all 16 direct
-   checks and 856/856 whole frames. Every order 2-6 check now runs and passes:
-   `node web/tools/test-order5.mjs` finds the timeline dump at `/tmp/ad2/o5stages`
-   (`python3 re/o5stages.py /tmp/ad2/o5stages 4`).
-3. The usual loose ends: the demo's own gaps and the orders between the ported scenes are not
-   modelled, and the orders after 8 are not ported.  The write-ups are written: [WRITEUP-asm.md](WRITEUP-asm.md) (the
-   self-patching zoom blit, the band's carry, the crossfade tables, the x87 matrix) and
-   [WRITEUP-effects.md](WRITEUP-effects.md) (every order's effect), published as `web/writeups/`
-   with `tools/mkwriteups.sh`.
+1. The demo's own timeline between the scenes is not modelled: the port runs the orders back
+   to back, each on its measured present clock, while the original keeps presenting frames
+   through the tracker orders between two scenes and jumps the music to the next scene's
+   section at each cut.  A timeline over the whole demo (271.1 s) needs those interludes
+   measured and ported.
+2. The probe dumps live under `/tmp/ad2` and are not in the repo; after a wipe the order
+   tests need their dump regenerated (`re/o1probe.py`, `re/o2probe.py`, `re/o3probe.py`,
+   `re/o4run.py`, `re/o5stages.py`, `re/o6run.py`, `re/o7seq.py`, `re/o8probe.py`,
+   `re/o8join.py`; minutes to ~30 min each).  Without them those tests report a missing dump
+   or skip (for example `web/tools/test-order7order.mjs` and `web/tools/test-o8join.mjs`).
+   Orders 2-6's tests passed in session 26 with their dumps present: order 2
+   40/40 blur and 40/40 dither+zoom, order 3 1,578/1,578 on each stage, order 4 every check,
+   order 5 448 presents / 50/50 dumped frames and the 5-present chain, order 6 856/856.
+3. The usual loose ends: the write-ups are written ([WRITEUP-asm.md](WRITEUP-asm.md): the
+   self-patching zoom blit, the band's carry, the crossfade tables, the x87 matrix; and
+   [WRITEUP-effects.md](WRITEUP-effects.md): every order's effect), published as
+   `web/writeups/` with `tools/mkwriteups.sh`.  There is no order after 8: it is the demo's
+   last scene, and after its `ret` at `0x4087fc` the program shuts down (`0x409d67`) and exits
+   (`0x40a415`).
 
 Long-form log: `re/NOTES.md`.

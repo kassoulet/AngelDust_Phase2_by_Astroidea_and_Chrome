@@ -4,6 +4,7 @@
 import fs from 'fs';
 import { Order8Rows } from '../js/scenes/order08.js';
 import { Order8Ending } from '../js/scenes/ending08.js';
+import { order7PaletteAfter } from '../js/scenes/order07c.js';
 
 const DATA = new URL('../data/', import.meta.url).pathname;
 const read = (p) => new Uint8Array(fs.readFileSync(p));
@@ -30,7 +31,16 @@ export function kAt(ms, t) {
   return lo;
 }
 
-export function makeOrder8() {
+// the palette state order 7 leaves its successor: the same computation the player does
+// (order7PaletteAfter over the measured order-7 timeline)
+export function order8Entry() {
+  const tl = JSON.parse(fs.readFileSync(DATA + 'order7/timeline.json', 'utf8'));
+  return order7PaletteAfter(tl, {
+    palD8: read(DATA + 'order8/pal_d8.bin'), palDc: read(DATA + 'order8/pal_dc.bin'),
+  });
+}
+
+export function makeOrder8(entry = order8Entry()) {
   const tA = cat(read(DATA + 'order8/textA.bin'), read(DATA + 'order8/textA_tail.bin'));
   const tB = cat(read(DATA + 'order8/textB.bin'), read(DATA + 'order8/textB_tail.bin'));
   return {
@@ -38,12 +48,12 @@ export function makeOrder8() {
       picA: read(DATA + 'order7c/picA.bin'), picB: read(DATA + 'order7c/picB.bin'),
       zoom: read(DATA + 'order2/zoom.bin'),
       textA: tA, textB: tB,
-      palD8: read(DATA + 'order8/pal_d8.bin'), palDc: read(DATA + 'order8/pal_dc.bin'),
+      palD8: entry.palD8, palDc: entry.palDc, flag: entry.flag, rowhist: entry.rowhist || 0,
     }),
     end: new Order8Ending({
       tableA: read(DATA + 'order8/meshA.bin'), tableB: read(DATA + 'order8/meshB.bin'),
       textA: tA, textB: tB,
-      palD8: read(DATA + 'order8/pal_d8.bin'), palDc: read(DATA + 'order8/pal_dc.bin'),
+      palD8: entry.palD8, palDc: entry.palDc,
     }),
   };
 }

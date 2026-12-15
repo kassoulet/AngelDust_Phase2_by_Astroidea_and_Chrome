@@ -185,7 +185,7 @@ are added (<code>0x41a487</code> on the 4,000-byte sheet at
 <code>0x41a500</code>), the order ends with a brightness add
 (<code>0x418781</code>) and a 9,600-byte text plate is added at frame
 offset <code>0x6a88</code>. Port: <code>web/js/scenes/order03.js</code>,
-700/700 presents.</p>
+1,578/1,578 presents.</p>
 <h2 id="order-4---stars-and-bands-0x4062xx">Order 4 - stars and bands
 (<code>0x4062xx</code>)</h2>
 <p>A starfield (<code>0x4240e7</code>) and a sliding band
@@ -282,13 +282,24 @@ apart</strong>: <code>x = trunc(t*5 + 160)</code> and
 <p>Port: <code>web/js/scenes/order08.js</code> +
 <code>ending08.js</code>; rows 162/162 sampled frames, ending
 2,368/2,368 vertex arrays and 367/367 sampled frames, and the whole
-order is in the player on its measured 5,131-present timeline.</p>
+order is in the player on its measured 5,131-present timeline. Order 7
+hands order 8 its palette pair and page flag: the order-7 dispatch
+bodies walk <code>[0x8764dc]</code> (zero at load) towards
+<code>[0x8764d8]</code> (archive entry 30, a 1..63 ramp) and fill it
+white when the flag is set; by the end of order 7 the pair has converged
+and the flag is set, so order 8's first listed-row pass fills the
+palette white and walks it down over the next 12 passes
+(<code>re/o8join.py</code>, <code>web/tools/test-o8join.mjs</code>). A
+row not in the order-8 table takes <code>0x4087fd</code>, which displays
+<code>[0x8764d8]</code>, not the walking <code>[0x8764dc]</code>.</p>
 <h2 id="what-the-ports-do-not-reproduce">What the ports do not
 reproduce</h2>
-<p>The demo's timing on a real machine, the music itself (the module is
-only read for its position), and the parts of orders 4/5 whose dumps
-predate the 16 ms timer fix (their tables carry a frozen
-<code>t</code>). Nothing has been compared against DOSBox or a real PC.
-See the README's "what is exact / what is not".</p>
+<p>The demo's timing on a real machine, the music's mix (the module is
+only read for its position; the player plays it through libopenmpt, not
+fmod), and the frames the demo presents through the tracker orders
+between two scenes on the all-orders timeline (the port runs the scenes
+back to back, each on its measured present clock). Nothing has been
+compared against DOSBox or a real PC. See the README's "what is exact /
+what is not".</p>
 </body>
 </html>

@@ -30,6 +30,7 @@ import { Order4Scene } from './scenes/order04.js';
 import { Order5Scene } from './scenes/order05.js';
 import { Order6Scene } from './scenes/order06.js';
 import { Order7Order } from './scenes/order07order.js';
+import { order7PaletteAfter } from './scenes/order07c.js';
 import { Order8Rows } from './scenes/order08.js';
 import { Order8Ending } from './scenes/ending08.js';
 import { sineTable } from './scenes/order04.js';
@@ -401,6 +402,7 @@ function makeOrder7() {
       page17: o.page17, mosaic: assets.o3source, mosaicMap: assets.o3map,
       mosaicTab: assets.o3tab, picA: o.picA, picB: o.picB, picC: o.picC, picD: o.picD,
       zoom: assets.zoom, plate: o.plate, mcube: assets.o5tables, ramp: o.ramp,
+      palD8: assets.o8 ? assets.o8.palD8 : null, palDc: assets.o8 ? assets.o8.palDc : null,
     },
   });
 }
@@ -486,7 +488,9 @@ function order7Port() {
 // Order 8 (the ending): 5,131 passes, one present each, from re/o8probe.py's continuous run -
 // 1,579 row passes and the three ending loops (end-a and end-b draw the mesh, end-c moves the
 // two credit pages).  web/js/scenes/order08.js and ending08.js replay them.
-function makeOrder8() {
+// `entry` is the state order 7 leaves (order7PaletteAfter of its measured timeline): the
+// palette pair, the page flag and the row history order 8's rows loop starts from.
+function makeOrder8(entry) {
   const texts = (a, b) => {
     const o = new Uint8Array(a.length + b.length);
     o.set(a, 0); o.set(b, a.length);
@@ -494,14 +498,17 @@ function makeOrder8() {
   };
   const tA = texts(assets.o8.textA, assets.o8.textATail);
   const tB = texts(assets.o8.textB, assets.o8.textBTail);
+  const e = entry || assets.o8entry;
   return {
     rows: new Order8Rows({
       picA: assets.o7.picA, picB: assets.o7.picB, zoom: assets.zoom,
-      textA: tA, textB: tB, palD8: assets.o8.palD8, palDc: assets.o8.palDc,
+      textA: tA, textB: tB, palD8: e ? e.palD8 : assets.o8.palD8,
+      palDc: e ? e.palDc : assets.o8.palDc, flag: e ? e.flag : 0,
+      rowhist: e && e.rowhist ? e.rowhist : 0,
     }),
     end: new Order8Ending({
       tableA: assets.o8.meshA, tableB: assets.o8.meshB, textA: tA, textB: tB,
-      palD8: assets.o8.palD8, palDc: assets.o8.palDc,
+      palD8: e ? e.palD8 : assets.o8.palD8, palDc: e ? e.palDc : assets.o8.palDc,
     }),
   };
 }
@@ -809,6 +816,9 @@ async function loadAssets() {
       meshA: o8meshA, meshB: o8meshB, textA: o8textA, textB: o8textB,
       textATail: o8tailA, textBTail: o8tailB, palD8: o8palD8, palDc: o8palDc,
     };
+    // what order 8 inherits from order 7's dispatch loop: its palette walk over the measured
+    // order-7 timeline (the pair converged, the flag set at the last pass)
+    assets.o8entry = order7PaletteAfter(assets.o7seq, { palD8: o8palD8, palDc: o8palDc });
     modeBtns.order8.hidden = false;
   }
 }

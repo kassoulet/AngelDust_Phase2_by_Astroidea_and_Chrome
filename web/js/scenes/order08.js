@@ -1,7 +1,13 @@
 // Order 8, the demo's ending: the part from its setup 0x407ff9 to the end of the first
 // music-order loop (the credits/row phase 0x40803e .. 0x40858a).  The three ending loops that
 // follow (end-a 0x40858b, end-b 0x408654, end-c 0x408720, whose picture is drawn by 0x4032c8)
-// are measured by re/o8probe.py but not ported yet.
+// are in web/js/scenes/ending08.js.
+//
+// Entry state: in the demo order 8 follows order 7, and its rows loop starts from the palette
+// pair [0x8764d8] / [0x8764dc], the flag [0x87c11f] and the row history [0x876524] that order 7
+// left (re/o8join.py).  `palD8`, `palDc`, `flag` and `rowhist` are the constructor options for
+// that state; without them it is the load state (0x01 / 0x00, flag 0, history 0), which is
+// what re/o8probe.py's standalone run used.
 //
 // The setup (0x407ff9):
 //
@@ -91,7 +97,7 @@ function concat(a, b) {
 
 export class Order8Rows {
   constructor({ picA, picB, zoom, textA, textB, textATail = null, textBTail = null,
-    palD8, palDc }) {
+    palD8, palDc, flag = 0, rowhist = 0 }) {
     this.picA = picA;           // 0x752d28
     this.picB = picB;           // 0x723928
     this.zoom = zoom;           // 0x812a28
@@ -105,8 +111,8 @@ export class Order8Rows {
     this.f4 = new Uint8Array(O8_FRAME);   // [0x8764f4]
     this.ec = new Uint8Array(O8_FRAME);   // [0x8764ec]
     this.palette = new Uint8Array(768);   // 0x864a68, what 0x409d04 expands into
-    this.flag = 0;              // 0x87c11f
-    this.rowhist = 0;           // 0x876524
+    this.flag = flag;           // 0x87c11f
+    this.rowhist = rowhist;     // 0x876524
     this.palRaw = this.dc;      // the palette the present expands
     this.rows = 0;
   }
@@ -154,7 +160,11 @@ export class Order8Rows {
   rowsPath(row, t) {
     const i = row <= 0x3f ? O8_ROWS.indexOf(row) : -1;
     if (i < 0) {
-      this.flag = 1;                     // 0x4087fd: the default skips the palette work
+      // 0x4087fd: the default skips the palette walk, sets the flag and expands *the other*
+      // palette ([0x8764d8]) -- the display table is d8 expanded, not dc (0x4084ce)
+      this.flag = 1;
+      this.expand(this.d8);
+      this.palRaw = this.d8;
     } else {
       if (O8_CLEAR_ROWS.has(row) && this.rowhist !== row) {
         this.fillWhite(this.dc);         // 0x40840e
@@ -165,9 +175,9 @@ export class Order8Rows {
         this.flag = 0;
       }
       for (let k = 0; k < 5; k++) this.stepPalette();
+      this.expand(this.dc);
+      this.palRaw = this.dc;
     }
-    this.expand(this.dc);
-    this.palRaw = this.dc;
     this.picture(t);
   }
 
@@ -197,5 +207,5 @@ export class Order8Rows {
     return [{ pixels: this.f4, palette: this.palette, palRaw: this.palRaw }];
   }
 
-  get done() { return false; }   // the ending loops are not ported yet
+  get done() { return false; }   // the ending loops are Order8Ending's (ending08.js)
 }

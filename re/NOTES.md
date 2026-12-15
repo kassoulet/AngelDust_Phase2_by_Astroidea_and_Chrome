@@ -2757,3 +2757,89 @@ not playable.
   plate, 700/700 whole frames; order 4 448 presents, `t` rises; order 5 50/50 dumped frames and
   the 5-present chain whole frames; order 6 856/856 whole frames.  Browser suite
   `web/tools/fftest.mjs`: 39/39, 0 console errors.
+
+## Session 40 (2026-12-14): order 3's whole order, and the demo has no order after 8
+
+- **Order 3's remaining 878 presents.** `re/o3probe.py` had only dumped the first 700 of the
+  order's 1,578 presents, so its scene table stopped at 6.6 s of a 15.0 s order.  Re-ran it with
+  `DUMPN=1578` into `/tmp/ad2/o3probe6` (the run replays from boot: 11,575 presents, ~25 min,
+  1,578 dumped frames).  The probe's rows match the clock run's order-3 block **1,578/1,578**.
+- `web/tools/mkscenes.mjs` rebuilt `scenes.order3`: **1,578 presents**, `start_ms` 94,963,
+  `ms` 0..14,989, `glow` nonzero on **187** presents and **888** distinct float32 `t` values.
+  The second half is where the order's brightness path lives: the music moves to page 10 while
+  `cur` is 9 (first at present 787), so rows >= 0x30 add `(row-0x30)<<4` and the row-0 presents
+  add the 0xff flash once the flag is set.  `0x407c84` gates that flash on `[0x87650c] == 1`,
+  which is what `mosaicBrightness` does.
+- **Checked, the whole order** (`PROBE=/tmp/ad2/o3probe6 node web/tools/test-order3.mjs`, exit
+  0): warp 0x41996c **1,578/1,578** pages, dither 0x401180 mode 3 **1,578/1,578**, sprite
+  0x41a4b6 **1,578/1,578**, 13 adds + brightness + plate **1,578/1,578** frames and flag
+  **1,578/1,578**, and the whole `Order3Scene` chain (archive entry 2 + warp1/warp2/strip)
+  **1,578/1,578** frames byte for byte.  Archive entry 0, warp1.bin, warp2.bin and
+  `buildWarpMap()` still differ in 0 bytes.
+- **Music clock**: `re/musicclock.py` now checks order 3's **1,578** presents with **0**
+  differing (module orders 9..11); the total is **13 of 16,905** presents (order 1 487/488,
+  order 7 7,095/7,103, order 8 5,127/5,131, everything else exact).  `re/mkmusicmap.py`'s
+  offsets are unchanged (order 3 94,963.0, order 4 109,954.0).
+- **There is no order after 8.**  The whole demo is one function: `0x40488f`
+  (`push ecx; push edi; enter 0x3c,0`) .. `0x4087fc` (`leave; pop edi; pop ecx; ret`), with
+  order 8's setup at `0x407ff9` and its ending loops running to that `ret`.  Its only call site
+  is `0x409e94`; the caller then calls the shutdown `0x409d67` (audio close, timer kill) at
+  `0x409e99` and the restore/exit wrapper `0x40a415` at `0x409ea0`, and returns.  So the
+  README's and porting page's "the orders after 8 are not ported" was wrong: order 8 is the
+  last scene, and no order follows it.  Both pages now say so.
+
+## Session 41 (2026-12-15): the order 7 -> order 8 hand-off, checked and carried
+
+Goal: README next-step 1 - the probe's order 8 began from the load state, so nothing checked
+that order 8 starts from what order 7 leaves.  The palette pair `[0x8764d8]` / `[0x8764dc]`
+and the page flag `[0x87c11f]` turned out to be the whole carry: scanning every reference in
+the image (`objdump -D -j AUTO -j DGROUP ad2.exe`) finds only the load setup (`0x404446` ..
+`0x40453b`, which zeroes the three 768-byte buffers), order 7's dispatch bodies
+(`0x407a41`..`0x4083a5`) and order 8 (`0x408061`..`0x408802`).
+
+- **Load state**: `[0x8764d8]` is archive entry 30 (decoded there by `0x404bc7`; a 1..63 ramp,
+  = `web/data/order8/pal_d8.bin`), `[0x8764dc]` is all zero (`pal_dc.bin`), the flag and the
+  row history `0x876524` are 0 (.bss).  (An early guess that `pal_d8.bin` was all 1s came
+  from reading only its first bytes - it is 15 ones then a ramp.)
+- **Order 7's dispatch bodies**: `0x407ea4` / `0x40819f` test the flag (fill `0x8764dc` with
+  0x3f if set), clear it and walk `0x8764dc` five steps towards `0x8764d8` (`0x417e60`);
+  `0x407ed3` walks five steps without the flag work; the default picture `0x4083a0`, band,
+  scratch, mosaic, picC, picD and morph set the flag to 1.  Replayed over the 1,578 dispatch
+  rows of `web/data/order7/timeline.json`, the pair converges (`dc == d8`) and the last pass
+  (row 0 -> `0x4083a0`) leaves flag 1.  The port's `order07c.js` now models all of it
+  (`paletteStep`, `paletteWalk`, `paletteEnd`, and `dispatch()` branches on the body address);
+  `order7PaletteAfter(timeline, {palD8, palDc})` replays the walk without drawing.
+- **The probe**: new `re/o8join.py` loads to `0x404dac`, seeds the scratch, sets the virtual
+  clock to 207,399 ms (the dispatch loop's first measured ms), jumps to the phase C setup
+  `0x407539` with EAX = 21 and forces the three music-order loops to exit on their first pass
+  (pages = cur + 1 at their heads; the palette walk is not affected - phases A/B and loops 1-3
+  never touch the pair), then lets the dispatch loop fall into order 8 (`0x407ff9`) and 60
+  rows passes.  Run: 1,576 dispatch passes, 60 rows passes (the shortcut clock is a hair off
+  the shipped timeline's 1,578 passes, so the test replays the probe's own recorded rows).
+  Measured: `[0x8764dc]` before all 1,576 passes and the flag before all match the model (0
+  bytes differ), the state at `0x407ff9` is `dc` = `[0x8764d8]` (the ramp), flag 1, row
+  history 0, and the 60 rows passes match `Order8Rows` started from that state in state
+  before the pass, frame, expanded display palette `0x864a68` and raw palette, all byte for
+  byte (`cd web && O8JOIN=/tmp/ad2/o8join node tools/test-o8join.mjs` -> passed).
+- **A row-8 bug the carry exposed**: a row not in `0x404813` takes `0x4087fd`, which sets the
+  flag and jumps to `0x4084ce` with EAX = `[0x8764d8]` - it displays `[0x8764d8]`, not the
+  walking `[0x8764dc]`.  The port's `rowsPath` expanded `dc` for every row; the old
+  load-state probe could not see it because `dc` had already converged.  Fixed (default rows
+  expand `d8`, `palRaw = d8`).
+- **Effect of the carry**: started from the load state instead, the rows loop shows a
+  different display palette on 12 of the 1,579 rows passes (the first 12, all row 0, where
+  the white fill walks down to the ramp); frames are identical on all 1,579 passes.
+- **Player and node replay**: `web/js/player.js` computes `assets.o8entry =
+  order7PaletteAfter(o7seq, {palD8, palDc})` after order 8's assets load, and `makeOrder8`
+  starts `Order8Rows` and `Order8Ending` from it; `order07c`'s phase C is given the same
+  load palettes through `makeOrder7`.  `web/tools/o8frame.mjs` computes the same entry
+  (`order8Entry()`) for its node replay, so the browser-vs-node checks still compare like
+  with like.
+- **Environment**: `/tmp/ad2` was empty at the start of this session (the previous session's
+  probe dumps are gone), so `test-order8.mjs` and the other dump-based tests could not be
+  re-run here; only `re/o8join.py` was run (~10 min, of which ~9 min the 1,576 dispatch
+  passes).  `test-o8join.mjs` skips cleanly when its dump is absent.
+- **Docs**: README's work-in-progress block, order-1 caveat, new hand-off bullet and next
+  steps; `web/porting.html` (order 1 line, order 3 1,578/1,578, hand-off, "Not done");
+  `web/index.html` (all nine orders, what is done); `WRITEUP-effects.md` (order 3 count,
+  order 8 hand-off, what is not reproduced); write-ups HTML regenerated.

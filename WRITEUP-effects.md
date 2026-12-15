@@ -53,7 +53,7 @@ A wavy, tiled version of a page: `0x41996c` copies through a **640x400 word map*
 (`atan` of `1.6*(320.01-x)/(200.01-y)`, a radius from `sqrt(1.6*(200-y)^2 + (320-x)^2)`, three truncations), the
 result is dithered (mode 3), **13 gated 80x50 sprites** are added (`0x41a487` on the 4,000-byte sheet at
 `0x41a500`), the order ends with a brightness add (`0x418781`) and a 9,600-byte text plate is added at frame
-offset `0x6a88`. Port: `web/js/scenes/order03.js`, 700/700 presents.
+offset `0x6a88`. Port: `web/js/scenes/order03.js`, 1,578/1,578 presents.
 
 ## Order 4 - stars and bands (`0x4062xx`)
 
@@ -112,9 +112,16 @@ Ports: `web/js/scenes/order07.js` + `order07c.js` + `order07order.js`; the three
 
 Port: `web/js/scenes/order08.js` + `ending08.js`; rows 162/162 sampled frames, ending 2,368/2,368 vertex arrays
 and 367/367 sampled frames, and the whole order is in the player on its measured 5,131-present timeline.
+Order 7 hands order 8 its palette pair and page flag: the order-7 dispatch bodies walk
+`[0x8764dc]` (zero at load) towards `[0x8764d8]` (archive entry 30, a 1..63 ramp) and fill it
+white when the flag is set; by the end of order 7 the pair has converged and the flag is set, so
+order 8's first listed-row pass fills the palette white and walks it down over the next 12
+passes (`re/o8join.py`, `web/tools/test-o8join.mjs`). A row not in the order-8 table takes
+`0x4087fd`, which displays `[0x8764d8]`, not the walking `[0x8764dc]`.
 
 ## What the ports do not reproduce
 
-The demo's timing on a real machine, the music itself (the module is only read for its position), and the parts of
-orders 4/5 whose dumps predate the 16 ms timer fix (their tables carry a frozen `t`). Nothing has been compared
-against DOSBox or a real PC. See the README's "what is exact / what is not".
+The demo's timing on a real machine, the music's mix (the module is only read for its position; the player plays it
+through libopenmpt, not fmod), and the frames the demo presents through the tracker orders between two scenes on the
+all-orders timeline (the port runs the scenes back to back, each on its measured present clock). Nothing has been
+compared against DOSBox or a real PC. See the README's "what is exact / what is not".

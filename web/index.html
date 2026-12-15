@@ -47,11 +47,11 @@
   demo's own 256-entry colour table (recovered from the code that expands its frame to 32bpp).
   These are the frames the demo presents, including its fade-in, which is driven by the tracker
   row: the harness takes the position from libopenmpt playing <code>AD2.IT</code>. The archive
-  decoder is ported to readable JavaScript and byte-exact, and music orders 0 to 7 have readable
-  JS ports: press <b>JS port &middot; all orders</b> to run them one after another on one timeline,
-  or one order at a time. Orders 4, 5, 6 and 7 are ported at routine level and their whole frames
-  match the presents dumped from the demo's own timeline, so their buttons appear once that data
-  has loaded (a few seconds). Order 7 is one sequence of loop passes - its three phases and the
+  decoder is ported to readable JavaScript and byte-exact, and all nine music orders (0 to 8, the
+  ending) have readable JS ports: press <b>JS port &middot; all orders</b> to run them one after
+  another on one timeline, or one order at a time. Orders 4, 5, 6, 7 and 8 are ported at routine
+  level and their whole frames match the presents dumped from the demo's own timeline, so their
+  buttons appear once that data has loaded (a few seconds). Order 7 is one sequence of loop passes - its three phases and the
   fall-throughs between them - with the timeline measured from one continuous harness run of the
   order: its passes present 0, 1 or 2 frames, so the seek bar maps each measured millisecond to
   the pass the demo was in then, and the timeline label reads that pass's phase, row and number.
@@ -70,6 +70,7 @@
 
   <h2>What is done</h2>
   <table>
+    <tr><th>Orders</th><td>all nine music orders (0-8) ported to readable JavaScript in <code>web/js/scenes/</code>, the ending included: order 0 50/50 sampled and 120/120 consecutive frames, order 1 486/488 consecutive presents, order 2 19/19, order 3 1,578/1,578 (the whole order), orders 4 and 5 the whole order (448 presents each, 40/40 and 50/50 dumped frames), order 6 856/856, order 7 7,103 passes / 7,089 presents with 307/307 sampled frames, order 8 5,131 passes with the rows 162/162 and the ending 367/367 sampled frames. The all-orders mode runs them back to back with pause and seek.</td></tr>
     <tr><th>Archive decoder</th><td>readable JS (<code>web/js/data/ovl.js</code>), byte-exact on all 38 decoder calls of <code>ad2.dat</code> against dumps from the demo's own code</td></tr>
     <tr><th>Harness</th><td><code>re/emu.py</code>: Win32 + DirectDraw + fmod stubs, virtual clock, frame capture</td></tr>
     <tr><th>Frames</th><td>150 frames of the intro (ms 0&ndash;20730, ~133 ms apart) from the buffer the demo presents, <code>[0x864d7c]</code>, in its palette at <code>0x864a68</code></td></tr>

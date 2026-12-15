@@ -40,10 +40,24 @@
 //   'picD'    0x408352  present the static page 0x6f4528
 //   'morph'   0x40836d  clear [0x8764f4], the metaball 0x4040e8 with [0x87c124] = 1, present it
 //
-// Every body but 'picture' sets the page-clear flag [0x87c11f] and 'picture' clears it; the flag
-// only drives palette buffers (0x8764d8 / 0x8764dc, 0x417e60 walks them by one towards each
-// other) and 0x409d04's expanded table, so it changes no frame byte - the port keeps it for the
-// record and nothing else.
+// Palette bookkeeping: the dispatch bodies are the only code that touches the palette pair
+// [0x8764d8] / [0x8764dc] and the flag [0x87c11f] (set at load by 0x404446..0x404529, read and
+// walked here and in order 8; checked over the whole image).  It changes no pixel, so the
+// port keeps it only for the hand-off to order 8: order 8's rows loop starts from the pair as
+// order 7 leaves it and displays [0x8764dc] (expanded by 0x409d04) on its row path.  The
+// bodies differ:
+//
+//   0x407ea4 / 0x40819f  if [0x87c11f] == 1 fill [0x8764dc] with 0x3f (0x418706); clear the
+//                        flag; walk [0x8764dc] five steps towards [0x8764d8] (0x417e60)
+//   0x407ed3             walk five steps (no flag work)
+//   0x4083a0 (default), 0x407a65 ('band'), 0x407e00 ('scratch'), 0x4081c9 ('mosaic'),
+//   0x408337 ('picC'), 0x408352 ('picD'), 0x40836d ('morph'):  set [0x87c11f] = 1
+//
+// At the load state [0x8764d8] holds archive entry 30 (`web/data/order8/pal_d8.bin`: a 1..63
+// ramp, decoded there by 0x404bc7), [0x8764dc] is all zero, and the flag is 0.  By the end of
+// order 7 the walk has moved [0x8764dc] onto [0x8764d8] and the last dispatch pass has set the
+// flag.  `order7PaletteAfter()` replays just that bookkeeping over a measured timeline, which
+// is what the player uses to start order 8 with order 7's state.
 //
 // The entry state is what phases A/B and orders 0-6 leave: the terrain camera (ec / f0 / g104),
 // the rotozoom's two scan knobs 0x41a078 / 0x41a07c, the metaball's phases 0x865074 / 0x865080,
@@ -221,8 +235,32 @@ export class Order7PhaseC {
     this.scroll = 0;                            // 0x86510c
     this.fill = 0;                              // 0x876528
     this.c11f = 0;                              // 0x87c11f, the page-clear flag
+    // the two 768-byte palettes the flag and the walk drive (archive entry 30 at load / zero)
+    this.d8 = data.palD8 ? data.palD8.slice() : new Uint8Array(0x300);           // [0x8764d8]
+    this.dc = data.palDc ? data.palDc.slice() : new Uint8Array(0x300);           // [0x8764dc]
     this.cur = 0;                               // 0x8764cc
     this.step = C_STEP;                         // 0x8764ac
+  }
+
+  // 0x417e60(a, b): walk `a` one step towards `b`, byte by byte
+  paletteWalk() {
+    const a = this.dc, b = this.d8;
+    for (let i = 0; i < 0x300; i++) {
+      if (a[i] > b[i]) a[i]--;
+      else if (a[i] < b[i]) a[i]++;
+    }
+  }
+
+  // the shared picture bookkeeping of 0x407ea4 / 0x40819f: fill on the flag, clear it, walk 5
+  paletteStep() {
+    if (this.c11f === 1) this.dc.fill(0x3f);
+    this.c11f = 0;
+    for (let k = 0; k < 5; k++) this.paletteWalk();
+  }
+
+  // what order 8 inherits from order 7
+  paletteEnd() {
+    return { palD8: this.d8, palDc: this.dc, flag: this.c11f };
   }
 
   // 0x407539: `state` is what the earlier phases/orders leave (see the header)
@@ -310,10 +348,9 @@ export class Order7PhaseC {
     return out;
   }
 
-  // the picture body 0x407ea4 / 0x407ed3 / 0x40819f / the default 0x4083a0
+  // the picture drawing shared by 0x407ea4 / 0x407ed3 / 0x40819f / the default 0x4083a0
   picture(t) {
     const tf = Math.fround(t);
-    if (this.c11f === 1) this.c11f = 0;         // the 0x8764dc fill is a palette buffer
     this.w.f4.set(this.picA, 0);
     const { level, zoom } = pictureParams(tf);
     // 0x418abf(dst, a, b, level): out = trunc(a*level/255) + trunc(b*(255-level)/255) with the
@@ -346,7 +383,8 @@ export class Order7PhaseC {
   // 0x407b22 for the two rotozoom bodies, which land on the same present instruction)
   dispatch({ row, t }) {
     const tf = Math.fround(t);
-    const kind = dispatchKind(row);
+    const body = dispatchBody(row);
+    const kind = BODY_NAMES[body];
     switch (kind) {
       case 'band': {
         const { c0, c2 } = cRotParams(tf);
@@ -366,6 +404,10 @@ export class Order7PhaseC {
         return this.scratch;
       }
       case 'picture':
+        if (body === 0x4083a0) this.c11f = 1;              // the default body only raises it
+        else if (body === 0x407ed3) {
+          for (let k = 0; k < 5; k++) this.paletteWalk();
+        } else this.paletteStep();                         // 0x407ea4 / 0x40819f
         return this.picture(tf);
       case 'mosaic':
         return this.mosaicBody(tf);
@@ -388,4 +430,37 @@ export class Order7PhaseC {
     const tf = Math.fround(t);
     return Math.fround(Math.sin(tf / 10) * 50 + Math.cos(tf / 3) * 40 + Math.sin(tf / 7) * 30);
   }
+}
+
+// The palette pair and the flag order 7 leaves, from a measured timeline (its records with
+// phase 'dispatch' and their row).  Only the dispatch loop's bodies touch them, so the walk
+// replays without drawing: this is what the player starts order 8 with.  `state` carries the
+// incoming {palD8, palDc, flag}; palD8 is archive entry 30 (`pal_d8.bin`) and palDc the zeroed
+// buffer at load.
+export function order7PaletteAfter(timeline, state = {}) {
+  if (!state.palD8) throw new Error('order7PaletteAfter: state.palD8 (archive entry 30) is required');
+  const d8 = state.palD8.slice();
+  const dc = state.palDc ? state.palDc.slice() : new Uint8Array(0x300);
+  let flag = state.flag || 0;
+  const walk = () => {
+    for (let i = 0; i < 0x300; i++) {
+      if (dc[i] > d8[i]) dc[i]--;
+      else if (dc[i] < d8[i]) dc[i]++;
+    }
+  };
+  const walk5 = () => { for (let k = 0; k < 5; k++) walk(); };
+  for (const m of timeline) {
+    if (m.phase !== 'dispatch') continue;
+    const body = dispatchBody(m.row);
+    if (body === 0x407ea4 || body === 0x40819f) {
+      if (flag === 1) dc.fill(0x3f);
+      flag = 0;
+      walk5();
+    } else if (body === 0x407ed3) {
+      walk5();
+    } else {
+      flag = 1;
+    }
+  }
+  return { palD8: d8, palDc: dc, flag };
 }
