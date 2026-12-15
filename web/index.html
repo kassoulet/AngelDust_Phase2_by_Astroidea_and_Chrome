@@ -18,17 +18,20 @@
     <button id="big" class="big" aria-label="Play">&#9654;</button>
   </div>
   <div class="bar modes">
-    <button id="m-order0" title="Readable JavaScript port of the opening scene (music order 0)">JS port &middot; order 0</button>
-    <button id="m-order1" title="Readable JavaScript port of the tunnel passage, both loops (music orders 1-2)">JS port &middot; order 1</button>
-    <button id="m-order2" title="Readable JavaScript port of the blur/zoom passage, both loops (music orders 3-4)">JS port &middot; order 2</button>
-    <button id="m-loops" title="Readable JavaScript port of the two 3D-mesh loops between order 2 and order 3 (music orders 5-8)">JS port &middot; loops 5-6</button>
-    <button id="m-order3" title="Readable JavaScript port of the sprite/mosaic scene (music order 3)">JS port &middot; order 3</button>
-    <button id="m-order4" title="Readable JavaScript port of the starfield/band scene (music order 4)">JS port &middot; order 4</button>
-    <button id="m-order5" title="Readable JavaScript port of the warp/metaball scene (music order 5)">JS port &middot; order 5</button>
-    <button id="m-order6" title="Readable JavaScript port of the tunnel/band scene (music order 6)">JS port &middot; order 6</button>
-    <button id="m-order7" title="Readable JavaScript port of order 7's three phases as one sequence (lens warp/terrain/tunnel/pictures)">JS port &middot; order 7</button>
-    <button id="m-order8" title="Readable JavaScript port of order 8, the ending (the row/credits loop and the three ending loops)">JS port &middot; order 8</button>
-    <button id="m-seq" class="on" title="All nine orders (0-8) one after another on one timeline, with seek">JS port &middot; all orders</button>
+    <label for="part">Part</label>
+    <select id="part" aria-label="Choose a part">
+      <option value="seq" selected>All orders (0-8)</option>
+      <option value="order0">Order 0 &middot; opening (music order 0)</option>
+      <option value="order1">Order 1 &middot; tunnel (music orders 1-2)</option>
+      <option value="order2">Order 2 &middot; blur/zoom (music orders 3-4)</option>
+      <option value="loops">Loops 5-6 &middot; 3D mesh (music orders 5-8)</option>
+      <option value="order3">Order 3 &middot; sprite/mosaic (music order 9)</option>
+      <option value="order4">Order 4 &middot; starfield/band (music order 11)</option>
+      <option value="order5">Order 5 &middot; warp/metaball (music order 13)</option>
+      <option value="order6">Order 6 &middot; tunnel/band (music order 15)</option>
+      <option value="order7">Order 7 &middot; lens/terrain/pictures (music order 17)</option>
+      <option value="order8">Order 8 &middot; ending (music order 26)</option>
+    </select>
     <span id="modenote" class="time"></span>
   </div>
   <div class="bar">
@@ -46,15 +49,15 @@
   <code>web/js/scenes/</code>, with the shared effects in <code>web/js/effects/</code>. No captured frames,
   original executable or recompiled x86 code are shipped with the site. <b>JS port &middot; all orders</b>
   plays the whole demo on one timeline of 271.1 s, from the opening LIES page to the last frame of the
-  ending; each order also has its own button. The music is <code>AD2.IT</code> played through libopenmpt
+  ending; the <b>Part</b> list also plays any single part on its own. The music is <code>AD2.IT</code> played through libopenmpt
   (the chiptune3 AudioWorklet in <code>vendor/</code>), not the original fmod; each mode starts at the
   module position the demo enters that scene on, and a mute button and volume slider control it.</p>
 
   <p class="note">Orders 1 and 2 each cover <em>two</em> consecutive loops of the original's main loop chain:
   order 1 is the tunnel (music orders 1 and 2, 3,550 presents, 0:33.7) and order 2 the blur/zoom (music
   orders 3 and 4, 1,184 presents, 0:11.2), both on their measured per-present clocks. The two 3D-mesh loops
-  between order 2 and the mosaic order (music orders 5-8, 30.0 s) have their own button
-  (<b>JS port &middot; loops 5-6</b>). Order 7 is one sequence of loop passes - its three phases and the
+  between order 2 and the mosaic order (music orders 5-8, 30.0 s) are their own part
+  (<b>Loops 5-6</b> in the <b>Part</b> list). Order 7 is one sequence of loop passes - its three phases and the
   fall-throughs between them - with the timeline measured from one continuous harness run of the order:
   its passes present 0, 1 or 2 frames, so the seek bar maps each measured millisecond to the pass the demo
   was in then, and the timeline label reads that pass's phase, row and number. A seek backwards replays the

@@ -1,6 +1,6 @@
 // Player for the angeldust2 page.  It runs only the readable JavaScript ports in
 // web/js/scenes/ (one module per music order, shared effects in web/js/effects/), with a
-// button per order and an all-orders mode that plays the whole demo (271.1 s) on one timeline.
+// part list (each order on its own, plus the all-orders timeline of the whole demo, 271.1 s).
 // No captured frames, original executable or recompiled x86 code are shipped here.
 //
 // data/scenes.json carries, for every present of the ported orders, the tracker row the demo
@@ -48,19 +48,7 @@ const status = document.getElementById('status');
 const modenote = document.getElementById('modenote');
 const muteBtn = document.getElementById('mute');
 const volSlider = document.getElementById('vol');
-const modeBtns = {
-  order0: document.getElementById('m-order0'),
-  order1: document.getElementById('m-order1'),
-  order2: document.getElementById('m-order2'),
-  loops: document.getElementById('m-loops'),
-  order3: document.getElementById('m-order3'),
-  order4: document.getElementById('m-order4'),
-  order5: document.getElementById('m-order5'),
-  order6: document.getElementById('m-order6'),
-  order7: document.getElementById('m-order7'),
-  order8: document.getElementById('m-order8'),
-  seq: document.getElementById('m-seq'),
-};
+const partSelect = document.getElementById('part');
 
 // the ported orders in the order the demo plays them; 'seq' runs them on one timeline
 const PORT_ORDERS = ['order0', 'order1', 'order2', 'loops', 'order3', 'order4', 'order5', 'order6',
@@ -72,7 +60,8 @@ const PORT_KMAX = 2106;           // order 0's length in presents
 
 let playing = false;
 let pos = 0;              // current time in ms: inside the selected order, or on the all-orders timeline
-let last = 0;             // performance.now() of the last tick
+let last = 0;             // clock value at the last tick (see clockMs)
+let lastFromAudio = false;
 let mode = 'seq';
 const PORT_STATUS = 'Readable JavaScript port of all nine music orders (0-8), on one timeline of'
   + ' 271.1 s: the demo from its first present to the last frame of the ending. The site ships'
@@ -95,8 +84,16 @@ const fmt = (ms) => {
 // the picture cuts.  While playing, the module is the master clock: if it drifts more than
 // 0.15 s from the player's clock, the player re-anchors to the module.
 let musicMap = null;             // data/music.json
-let music = null;                // {cp, ac, buf, ended, part, seekAt}
+let music = null;                // {cp, ac, buf, ended, part, seekAt, bias}
 let musicLoading = null;
+// The picture clock runs at a fixed rate on every machine: the audio context's own clock
+// when the module is playing (so the picture and the module cannot drift apart), and the
+// page's monotonic clock otherwise.  The module never moves the picture clock; the player
+// only re-seeks the module if it is more than 0.4 s away from its own drift-free baseline.
+const audioRunning = () => !!(music && music.ac && music.ac.state === 'running');
+const clockMs = () => (audioRunning() ? music.ac.currentTime * 1000 : performance.now());
+function restartClock() { last = clockMs(); lastFromAudio = audioRunning(); }
+function setPos(ms) { pos = Math.max(rangeStart(), Math.min(rangeEnd(), ms)); restartClock(); }
 let volume = 1, muted = false;   // 0..1, applied to the module's gain
 const targetGain = () => (musicMap ? musicMap.gain : 1) * (muted ? 0 : volume);
 function applyVolume() {
@@ -111,12 +108,25 @@ volSlider.addEventListener('input', () => {
   if (volume > 0 && muted) muted = false;       // moving the slider unmutes
   applyVolume();
 });
+// which part is at a sequence time, and the time inside that part
+function partAt(ms) {
+  if (mode === 'seq' && port && port.parts) {
+    let part = port.parts[0];
+    for (const p of port.parts) if (ms >= p.start) part = p;
+    return { id: part.id, local: Math.max(0, ms - part.start) };
+  }
+  return { id: mode, local: ms };
+}
 const musicOffset = () => {
   if (!musicMap) return 0;
-  const id = mode === 'seq' && port && port.partId ? port.partId : mode;
+  const { id } = partAt(pos);
   return (musicMap.offset[id] || 0) / 1000;
 };
-const musicTarget = () => Math.max(0, musicOffset() + pos / 1000);
+const musicTarget = () => {
+  const { id, local } = partAt(pos);
+  const off = musicMap ? (musicMap.offset[id] || 0) : 0;
+  return Math.max(0, off / 1000 + local / 1000);
+};
 
 async function initMusic() {
   const ac = new AudioContext();                 // created in the click's own task
@@ -137,19 +147,22 @@ async function initMusic() {
     ac.close();
     return;
   }
-  const m = music = { cp, ac, buf, ended: false, part: null, seekAt: -1e9, lastProg: 0 };
+  const m = music = { cp, ac, buf, ended: false, part: null, seekAt: -1e9, lastProg: 0, bias: null };
   cp.onEnded(() => { m.ended = true; });
   cp.onProgress((msg) => {
     const t = performance.now();
     if (t - m.lastProg < 100) return;              // the worklet posts every render quantum
     m.lastProg = t;
-    if (!playing || m.ended || mode === 'seq' || t - m.seekAt < 300) return;
-    const lat = (ac.outputLatency || 0) + (ac.baseLatency || 0);
-    const want = musicTarget(), got = msg.pos - lat;
-    if (Math.abs(got - want) > 0.15) {
-      pos = Math.max(0, (got - musicOffset()) * 1000);
-      last = performance.now();
-      draw();
+    if (!playing || m.ended || t - m.seekAt < 300) return;
+    // `msg.pos` is the module position just rendered, so it sits ahead of the heard audio by
+    // the machine's audio latency.  That latency is a constant bias; compare the module with
+    // its own bias instead of with the picture clock, and only correct a real drift.
+    const want = musicTarget(), drift = msg.pos - want;
+    if (m.bias === null) { m.bias = drift; return; }
+    if (Math.abs(drift - m.bias) > 0.4) {
+      m.bias = null;
+      m.seekAt = t;
+      m.cp.setPos(want);
     }
   });
   cp.play(buf);
@@ -167,26 +180,30 @@ async function musicPlay() {
   if (music.ended) { music.ended = false; music.cp.play(music.buf); }
   else music.cp.unpause();
   music.seekAt = performance.now();
+  music.bias = null;
+  music.part = partAt(pos).id;
   music.cp.setPos(musicTarget());
 }
 const musicPause = () => { if (music) music.cp.pause(); };
 function musicSeek() {
   if (!music) return;
   music.seekAt = performance.now();
+  music.bias = null;
+  music.part = partAt(pos).id;
   music.cp.setPos(musicTarget());
-  music.part = port && port.partId;
 }
 // the all-orders timeline cuts between orders: move the module to the new part's section
 function musicFollowPart() {
   if (!music || mode !== 'seq') return;
-  const id = port && port.partId;
+  const id = partAt(pos).id;
   if (!id || id === music.part) return;
   music.part = id;
   if (playing) musicSeek();
 }
 window.__music = () => music && {
   duration: music.cp.duration, pos: music.cp.currentTime, state: music.ac.state,
-  target: musicTarget(), offset: musicOffset(), mode,
+  target: musicTarget(), offset: musicOffset(), mode, part: partAt(pos).id,
+  local: partAt(pos).local, bias: music.bias,
   gain: music.cp.gain.gain.value, volume, muted,
 };
 
@@ -371,6 +388,7 @@ function sequencePort() {
   if (!parts.length) return null;
   return {
     id: 'all orders', pixels: null, endMs: at,
+    parts: parts.map((p) => ({ id: p.id, start: p.start, dur: p.dur })),
     seekTime(ms) {
       let part = parts[0];
       for (const p of parts) if (ms >= p.start) part = p;
@@ -722,10 +740,12 @@ function rangeStart() {
   return 0;
 }
 
-function tick(now) {
+function tick() {
   if (!playing) return;
-  pos += now - last;
-  last = now;
+  const t = clockMs(), fromAudio = audioRunning();
+  if (fromAudio === lastFromAudio) pos += t - last;   // never mix the two clocks in one step
+  last = t;
+  lastFromAudio = fromAudio;
   if (pos >= rangeEnd()) { pos = rangeEnd(); setPlaying(false); }
   draw();
   musicFollowPart();
@@ -738,7 +758,7 @@ function setPlaying(on) {
   bigBtn.hidden = on;
   if (on) {
     if (pos >= rangeEnd()) pos = rangeStart();
-    last = performance.now();
+    restartClock();
     musicPlay().catch((e) => console.warn('angeldust2: no music:', e));
     requestAnimationFrame(tick);
   } else {
@@ -833,8 +853,6 @@ async function loadAssets() {
   assets.o5source = o5source;             // 0x7f2a28, order 7 phase A's zoom page
   assets.o5plate = o5plate;
   assets.o5tables = o5mcube;
-  if (scenes.order4) modeBtns.order4.hidden = false;   // only once its presents are dumped
-  if (scenes.order5) modeBtns.order5.hidden = false;
   if (scenes.order6) {                                // its page, strip and glow pages
     const [o6page, o6strip, o6ramp, o6glowA, o6glowB, o6sine] = await Promise.all([
       getBin('data/order6/page.bin'), getBin('data/order6/strip.bin'),
@@ -847,7 +865,6 @@ async function loadAssets() {
     assets.o6glowA = o6glowA;
     assets.o6glowB = o6glowB;
     assets.o6sine = o6sine;                            // 0x843927, order 4's last table
-    modeBtns.order6.hidden = false;
   }
   // order 7's sequence (one continuous run of the demo's order 7, re/o7seq.py) and the blocks
   // its three phases read; its own band sine table is 0x843927 at the load state
@@ -873,7 +890,6 @@ async function loadAssets() {
       page17: o7page17, picA: o7picA, picB: o7picB, picC: o7picC, picD: o7picD,
       plate: o7plate, ramp: o7ramp,
     };
-    modeBtns.order7.hidden = false;
   }
   // order 8's ending: its own continuous run (re/o8probe.py), the two mesh tables, the two
   // credit pages and their palettes
@@ -894,7 +910,6 @@ async function loadAssets() {
     // what order 8 inherits from order 7's dispatch loop: its palette walk over the measured
     // order-7 timeline (the pair converged, the flag set at the last pass)
     assets.o8entry = order7PaletteAfter(assets.o7seq, { palD8: o8palD8, palDc: o8palDc });
-    modeBtns.order8.hidden = false;
   }
 }
 
@@ -904,12 +919,12 @@ function loadAssetsOnce() {
 }
 
 function setMode(next) {
-  for (const id of [...PORT_ORDERS, 'seq']) {
-    modeBtns[id].classList.toggle('on', next === id);
-  }
+  if (![...PORT_ORDERS, 'seq'].includes(next)) return;
+  partSelect.value = next;
   mode = next;
   pos = 0;
-  musicSeek();                                  // the new mode starts at its own section
+  restartClock();
+  musicSeek();                                  // the new part starts at its own section
   if (!assets) {
     modenote.textContent = 'loading the port...';
     loadAssetsOnce()
@@ -930,21 +945,11 @@ function setMode(next) {
 
 playBtn.addEventListener('click', () => setPlaying(!playing));
 bigBtn.addEventListener('click', () => setPlaying(true));
-modeBtns.order0.addEventListener('click', () => setMode('order0'));
-modeBtns.order1.addEventListener('click', () => setMode('order1'));
-modeBtns.order2.addEventListener('click', () => setMode('order2'));
-modeBtns.loops.addEventListener('click', () => setMode('loops'));
-modeBtns.order3.addEventListener('click', () => setMode('order3'));
-modeBtns.order4.addEventListener('click', () => setMode('order4'));
-modeBtns.order5.addEventListener('click', () => setMode('order5'));
-modeBtns.order6.addEventListener('click', () => setMode('order6'));
-modeBtns.order7.addEventListener('click', () => setMode('order7'));
-modeBtns.order8.addEventListener('click', () => setMode('order8'));
-modeBtns.seq.addEventListener('click', () => setMode('seq'));
+partSelect.addEventListener('change', () => setMode(partSelect.value));
 let seekTimer = 0;
 seek.addEventListener('input', () => {
   const a = rangeStart(), b = rangeEnd();
-  pos = a + (Number(seek.value) / 1000) * (b - a);
+  setPos(a + (Number(seek.value) / 1000) * (b - a));
   clearTimeout(seekTimer);
   if (!port || !(port.seekSlow || port.id === 'all orders')) {
     draw();                                     // cheap: keep the drag live
@@ -956,10 +961,10 @@ seek.addEventListener('input', () => {
 });
 addEventListener('keydown', (e) => {
   if (e.code === 'Space') { e.preventDefault(); setPlaying(!playing); }
-  if (e.code === 'ArrowRight') { pos = Math.min(rangeEnd(), pos + 200); draw(); musicSeek(); }
-  if (e.code === 'ArrowLeft') { pos = Math.max(rangeStart(), pos - 200); draw(); musicSeek(); }
-  if (e.code === 'Home') { pos = rangeStart(); draw(); musicSeek(); }
-  if (e.code === 'End') { pos = rangeEnd(); draw(); musicSeek(); }
+  if (e.code === 'ArrowRight') { e.preventDefault(); setPos(pos + 200); draw(); musicSeek(); }
+  if (e.code === 'ArrowLeft') { e.preventDefault(); setPos(pos - 200); draw(); musicSeek(); }
+  if (e.code === 'Home') { e.preventDefault(); setPos(rangeStart()); draw(); musicSeek(); }
+  if (e.code === 'End') { e.preventDefault(); setPos(rangeEnd()); draw(); musicSeek(); }
   if (e.code === 'KeyM') { muted = !muted; applyVolume(); }
 });
 

@@ -120,6 +120,8 @@ const note = () => ev("document.getElementById('modenote').textContent");
 // a long order-7 seek replays in slices and labels itself "seeking": wait for it to finish
 const settled = () => waitFor("!document.getElementById('modenote').textContent.includes('seeking')", 120);
 const clock = () => ev("document.getElementById('tcur').textContent");
+const pickPart = (id) => ev(`(() => { const s = document.getElementById('part'); s.value = '${id}';`
+  + ` s.dispatchEvent(new Event('change')); })()`);
 
 // ---- 1. the site pages ------------------------------------------------------------
 for (const p of ['about.html', 'porting.html']) {
@@ -159,8 +161,9 @@ const capStart = await px();
 check(capStart.n === 1, `all orders at 0: ${capStart.n} distinct level (order 0 fade-in)`);
 
 // ---- 3. order 7 on the measured timeline ------------------------------------------
-check(await waitFor("!document.getElementById('m-order7').hidden", 30), 'order 7 button is shown');
-await ev("document.getElementById('m-order7').click()");
+check(await ev("document.getElementById('part').querySelector('option[value=order7]') !== null"),
+  'order 7 is in the Part list');
+await pickPart('order7');
 const t7 = await waitFor("/^order 7,/.test(document.getElementById('modenote').textContent)", 90);
 check(t7, `order 7 port reports its state: ${await note()}`);
 // the end-of-timeline label must be order 7's own length, not the capture's 20.7 s
@@ -204,8 +207,8 @@ for (const s of seeks) {
 }
 
 // the frame is a pure function of the time: leave the mode, come back, seek to the same point
-await ev("document.getElementById('m-order0').click()");
-await ev("document.getElementById('m-order7').click()");
+await pickPart('order0');
+await pickPart('order7');
 await waitFor("/^order 7,/.test(document.getElementById('modenote').textContent)", 90);
 const v75 = Math.round((ms[Math.round(0.75 * (total - 1))] / end) * 1000);
 await seekTo(v75);
@@ -289,7 +292,7 @@ if (!m0 || m0.state !== 'running') {
 }
 
 // ---- 5. the all-orders timeline ----------------------------------------------------
-await ev("document.getElementById('m-seq').click()");
+await pickPart('seq');
 const seqT = await waitFor("/^all orders:/.test(document.getElementById('modenote').textContent)", 120);
 check(seqT, `all-orders timeline starts: ${await note()}`);
 await seekTo(0);
@@ -304,10 +307,20 @@ check(/^all orders: order [78],/.test(seqEnd),
 const mseq = await music();
 check(!!mseq && Math.abs(mseq.offset - 222.383) < 0.002,
   `music: the sequence plays order 8's own section (${mseq ? mseq.offset : 'none'} s)`);
+// a time inside one part of the all-orders timeline uses that part's offset + the local time
+await seekTo(100);
+await settled();
+const mMid = await music();
+check(!!mMid && mMid.part === 'order1'
+  && Math.abs(mMid.target - (mMid.offset + mMid.local / 1000)) < 0.05
+  && Math.abs(mMid.offset - 20.008) < 0.002,
+  `music: all orders at 10 % follows order 1's section (part ${mMid && mMid.part},`
+  + ` offset ${mMid && mMid.offset}, local ${mMid && mMid.local}, target ${mMid && mMid.target})`);
+await seekTo(1000);
 
 // order 8's own mode: a pass of its 5,131-present run, with the seek on the measured clock
-if (await waitFor("!document.getElementById('m-order8').hidden", 30)) {
-  await ev("document.getElementById('m-order8').click()");
+{
+  await pickPart('order8');
   await waitFor("/^order 8,/.test(document.getElementById('modenote').textContent)", 120);
   const n8 = await note();
   check(/^order 8, rows, row [0-9]+, pass 1$/.test(n8), `order 8 starts: ${n8}`);
@@ -350,8 +363,6 @@ if (await waitFor("!document.getElementById('m-order8').hidden", 30)) {
   await settled();
   const h2 = await px();
   check(h1.s === h2.s && h1.n === h2.n, 'order 8 replay is a pure function of the time');
-} else {
-  console.log('skip order 8: its button is hidden');
 }
 // ---- orders 1 and 2: the two-loop passages (tunnel 1+2, blur/zoom 3+4) -------------
 // The measured tables carry every present of both loops (re/fullrun.py); a seek must land on
@@ -360,13 +371,10 @@ for (const [mode, label, makePort] of [
   ['order1', 'order 1', tunnelPort], ['order2', 'order 2', blurzoomPort],
   ['loops', 'loops 5-6', loopsPort],
 ]) {
-  if (!(await waitFor(`!document.getElementById('m-${mode}').hidden`, 10))) {
-    console.log(`skip ${label}: its button is hidden`); continue;
-  }
   const port = makePort();
   const n = port.table.row.length;
   const endMs = port.table.ms[n - 1];
-  await ev(`document.getElementById('m-${mode}').click()`);
+  await pickPart(mode);
   await waitFor(`/^${label},/.test(document.getElementById('modenote').textContent)`, 60);
   const tEnd = await ev('document.getElementById("tend").textContent');
   check(Math.abs(secs(tEnd) - endMs / 1000) < 0.1,
@@ -394,8 +402,8 @@ for (const [mode, label, makePort] of [
   }
 }
 // order 5's whole order: 448 presents over 15.0 s (re/o5run.py's continuous run)
-if (await waitFor("!document.getElementById('m-order5').hidden", 10)) {
-  await ev("document.getElementById('m-order5').click()");
+{
+  await pickPart('order5');
   await waitFor("/^order 5,/.test(document.getElementById('modenote').textContent)", 60);
   const t5 = await ev('document.getElementById("tend").textContent');
   check(Math.abs(secs(t5) - 15.006) < 0.05, `order 5 is the whole order: ${t5}`);
@@ -403,8 +411,6 @@ if (await waitFor("!document.getElementById('m-order5').hidden", 10)) {
   await settled();
   check(/^order 5, present [0-9]+, row [0-9]+/.test(await note()),
     `order 5 seek: ${await note()}`);
-} else {
-  console.log('skip order 5: its button is hidden');
 }
 check(await ev('document.getElementById("modenote").textContent') !== '',
   'the timeline labels each moment with its order and pass');

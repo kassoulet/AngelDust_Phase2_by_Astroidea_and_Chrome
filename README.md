@@ -412,8 +412,8 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   that the end-of-timeline label is order 7's own 1:07.5 (it used to show the 20.7 s capture
   length in every port mode), and (at the time of that run) that the all-orders timeline ended
   in order 7; it now runs on to order 8. The same mapping was added
-  for the orders that ship a per-present `ms` table, and the port buttons now appear as soon as
-  their data loads instead of after another port button is pressed. Replaying the order is not
+  for the orders that ship a per-present `ms` table (the player now has one **Part** list instead
+  of a button per order). Replaying the order is not
   free - 0.3 to 1.1 ms per pass, so a seek from the first pass to 50 % costs about 3.5 s - so a
   backward or long forward seek now runs in ~8 ms slices: the page keeps painting and responding
   (20 ms timers fired within 32 ms over a second of polling while a seek ran) and the label reads
@@ -716,9 +716,11 @@ is not reproduced.
   module through libopenmpt at 48 kHz gives a peak of 0.8334, so the player's gain is 1.0
   (`web/data/music.json`, written by `re/mkmusicmap.py`).
 - **The clock**: audio starts on the first Play press (browsers only allow it from a gesture);
-  pause pauses the module and seek sets its position. While playing, the module is the master
-  clock: if its position drifts more than 0.15 s from the picture's clock, the player
-  re-anchors the picture to the module.
+  pause pauses the module and seek sets its position. The picture clock runs at a fixed rate
+  independent of the render speed: the `AudioContext` clock while the module is playing, the
+  page's monotonic clock otherwise. The player does not move the picture to follow the module's
+  reported position (that jumped with each machine's audio latency); it only re-seeks the module
+  when its position drifts by more than 0.4 s from its own baseline.
 - **Each mode starts at its own section**: the demo switches scene when the tracker reaches a
   given music order (`[0x876550]`), measured at each scene's first present. libopenmpt's start
   time for that order is the mode's offset:
@@ -728,6 +730,7 @@ is not reproduced.
   | order 0 | 0 | 0 |
   | order 1 | 1 | 20,008.0 |
   | order 2 | 3 | 53,733.0 |
+  | loops 5-6 | 5 | 64,981.0 |
   | order 3 | 9 | 94,963.0 |
   | order 4 | 11 | 109,954.0 |
   | order 5 | 13 | 124,962.0 |
@@ -739,8 +742,9 @@ is not reproduced.
   `scenes.json`, recorded by `re/clockrun.py`; order 1's 20,008.0 ms is from session 42's
   continuous run `re/fullrun.py`), and orders 7 and 8 use their continuous runs'
   own first-present time (154,919 and 222,383 ms); the offset is that time, rounded up to
-  0.1 ms. The all-orders sequence takes each part's offset, so the music jumps where the
-  picture cuts.
+  0.1 ms. The all-orders sequence takes each part's offset **plus the local time inside that
+  part** (session 45 fixed it using the global timeline time), so the music jumps where the
+  picture cuts and stays on that part's section.
 - **Level**: a mute button and a volume slider (`M`) scale the module's gain; the measured
   peak is 0.8334 at unity, so the default is full scale and does not clip.
 - **Checked, the position**: `re/musicclock.py` asks libopenmpt for the row at the player's
@@ -759,8 +763,8 @@ is not reproduced.
 - **Not exact / not checked**: fmod's mixer, its row timing and its playback quirks are not
   reproduced or compared; the positions are libopenmpt's. The audio was not heard in this
   environment (no speakers): `web/tools/fftest.mjs` checks that the module loads, its
-  duration, each mode's offset, the mute and volume controls and that the position advances
-  while playing.
+  duration, each mode's offset, the all-orders target uses the part's offset plus its local
+  time, the mute and volume controls and that the position advances while playing.
 
 ## State
 

@@ -3016,3 +3016,24 @@ to the node replay at loop A and loop B, music offset 64.981 s, all orders end i
 - Check: `cd web && node tools/fftest.mjs` -> **68/68 checks pass**, 0 console errors (the default
   all-orders JS port starts on order 0, 4:3 canvas 818x613, no-capture check, orders 1/2/5/7/8,
   loops 5-6, music offset/advance/mute/volume; session 44).
+
+## Session 45 (2026-12-15): player clock, all-orders music sync, Part list
+
+- Music sync: `musicTarget()` in the all-orders mode used `offset[part] + pos / 1000` with
+  `pos` being the **global** sequence time, so every part after order 0 asked the module for
+  `offset + global` (order 1 started at 40 s instead of 20 s, order 8 went past the end).
+  `partAt(pos)` now returns `{id, local}` (part start taken from `sequencePort().parts`) and
+  the target is `offset[id] / 1000 + local / 1000`. `musicFollowPart` uses the same mapping.
+- Clock: the picture no longer re-anchors `pos` from `msg.pos - (outputLatency + baseLatency)`
+  (machine-dependent latency and message timing changed the play speed and could trigger
+  backward replays). The picture clock is `AudioContext.currentTime` while the audio context is
+  running (the module and the picture then share the sample clock), falling back to
+  `performance.now()` otherwise; a clock-source change resets the anchor without adding a
+  delta. The module is only re-seeked when `msg.pos - musicTarget()` drifts more than 0.4 s
+  from its own baseline (captured after each seek), so the latency bias cancels.
+- Controls: the 11 mode buttons (`m-order0`..`m-order8`, `m-loops`, `m-seq`) are replaced by
+  one `Part` select (`#part`, options in demo order plus All orders). `selectPort`, mode data
+  and `fftest.mjs`/`test-player.mjs` updated; no hidden-button logic remains.
+- Check: `cd web && node tools/fftest.mjs` -> **69/69 checks pass**, 0 console errors,
+  including the new all-orders check at 10 %: part `order1`, offset 20.008 s, local
+  7115.45 ms, target 27.12345 s (`offset + local`), all canvas comparisons still identical.
