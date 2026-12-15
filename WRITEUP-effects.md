@@ -56,6 +56,41 @@ from loop 3) and zooms only when the page flag is set: `((row << 6) - 0x538) << 
 (`variant` 3 and 4), 55/55 dumped frames byte for byte over 1,184 presents (789 + 395). The same blit is the
 demo's most reused routine.
 
+## Loops 5-6 - the two 3D-mesh loops (`0x405577`, `0x40599c`)
+
+After loop 4 the demo runs two sibling loops that both draw a **flat-shaded 3D object** over the same warped
+page loop 3 used: loop 5 (`0x405577`..`0x405938`, module orders 5-6, 1,578 presents, 64,981..79,970 ms) and loop 6
+(`0x40599c`..`0x405ce0`, module orders 7-8, 1,578 presents, 79,972..94,961 ms). Each present clears the frame,
+warps its page through loop 3's two 320x200 word maps (`wideWarp`, the scroll byte `0x419958` advancing 2 per
+present), and calls the **mesh engine** (`0x41b623` in loop 5, `0x41f11b` in loop 6). The engine transforms a static
+DGROUP model (loop 5: 361 vertices, 604 faces; loop 6: 468 vertices, 932 faces) with three 16.16 rotation stages
+built from a 1000-entry sine table at `0x4ac238` (stage 2 at +1024 entries is the cosine; loop 5 drives stages 1
+and 2 with `trunc(8*cos t)*128 + 0x1000` and `trunc(8*sin t)*128 + 0x2000`, loop 6 fixes stage 1 and advances
+stage 2 by 0x80 per present), projects with `K = 0x03200000` (800.0 in 16.16, loop 6 adding `0x423eda` = the
+previous present's `trunc(sin t * 550 * 65536)`), projects to 320x200, culls back faces by the sign of the
+screen-space cross product, sorts the kept faces by the sum of their vertices' rotated `z` with a descending
+Hoare quicksort, computes each face's normal from the rotated integer coordinates, and paints the sorted faces
+from the far end down: three midpoint edges into two edge-x arrays (with a glint stamp at each edge start), then
+the spans between them filled from the fade table's shaded copy of the warped page. Loop 6 also adds a value of
+the 1000-entry time table (`0x4028c3`: `trunc(sin(i/10)*4*65536)`) to every coordinate, six table reads per
+vertex in the order y, z, y, z, x, x (index `0x41f1dc`, one entry per multiply mod 1000).
+
+On top of the frame, loop 5 adds two **zoom blits** of archive entry 4 (`0x419a75`, scale `0x640000`) at
+`(trunc(20*sin t)+100, trunc(20*cos t)+125)` and `(trunc(20*sin t)+225, ...)`, then crossfades page 8 over the
+frame at level `[0x876514]` (set to 200 on the strip rows `{3, 0xa, 0xe, 0x13, 0x19, 0x1d, 0x23, 0x2b, 0x33,
+0x3b}`, -25 per present while > 0). When `[0x8764cc] != [0x876550]` it also crossfades page 12 at level 0x80 on
+rows `{0, 2, 0xe, 0x10, 0x12, 0x2e, 0x30, 0x32, 0x3e}`. Loop 6 warps archive entry 3, crossfades entry 9 at the
+same level and entry 13 at 0x80 on its flag rows (`{0, 2, 0xe, 0x10, 0x12}`, `{0x1e, 0x1f}` when
+`cur == pages`, `{0x20, 0x22, 0x2e, 0x30, 0x32, 0x3e}`), and resets the level on row 0x3d only when
+`cur == pages`.
+
+Port: `web/js/scenes/loop05.js`, `loop06.js` + `web/js/effects/mesh.js`; models `web/data/order5/mesh.bin`,
+`order6/mesh.bin`, pages `order5/{page8,flag}.bin`, `order6/{page3,page9,flag}.bin`, gear page entries 2/3/4 and
+the two word maps from loop 3. Both loops replay over the full run's tables (`scenes.inter5`, `scenes.inter6`):
+the level matches on all 3,156 presents and **134 of 134 dumped frames are byte for byte** (67 + 67, seam
+included), `FULLRUN=/tmp/ad2/fullrun node web/tools/test-fullrun.mjs`. The player's `loops 5-6` mode runs them on
+their measured clock, and the all-orders timeline is the demo's whole 271.1 s.
+
 ## Order 3 - the mosaic (`0x405e8b`)
 
 A wavy, tiled version of a page: `0x41996c` copies through a **640x400 word map** built once by `0x40219a`
@@ -131,7 +166,5 @@ passes (`re/o8join.py`, `web/tools/test-o8join.mjs`). A row not in the order-8 t
 ## What the ports do not reproduce
 
 The demo's timing on a real machine, the music's mix (the module is only read for its position; the player plays it
-through libopenmpt, not fmod), and the two loops between order 2 and the mosaic order (loop 5 `0x405577` and loop 6
-`0x40599c`, module orders 5-8, ~30 s of the demo's 271.1 s) on the all-orders timeline (the other loops are on
-their measured clocks). Nothing has been compared against DOSBox or a real PC. See the README's "what is exact /
-what is not".
+through libopenmpt, not fmod). Nothing has been compared against DOSBox or a real PC. See the README's "what
+is exact / what is not".

@@ -3,6 +3,8 @@
 //
 //   * the pages load and their local links and images resolve,
 //   * the capture mode: black at the fade-in, a picture at 90 %, 4:3 canvas,
+//   * orders 1, 2 and loops 5-6 (the two-loop passages): a seek lands on the table's present
+//     and the canvas equals the node replay of that present,
 //   * order 7 (the order with the measured per-present timeline): a time on the seek bar
 //     shows the pass and row the timeline says that millisecond is, frame hashes are a pure
 //     function of the time, play moves it and pause freezes it,
@@ -18,7 +20,7 @@ import path from 'path';
 import http from 'http';
 import { loadTimeline, kAt as nodeKAt, replayFrames, paletteRGBA, frameRGBA } from './o7frame.mjs';
 import { loadOrder8, kAt as o8kAt, replayOrder8, frameRGBA as o8frameRGBA } from './o8frame.mjs';
-import { tunnelPort, blurzoomPort, kAt as o12kAt } from './o12frame.mjs';
+import { tunnelPort, blurzoomPort, loopsPort, kAt as o12kAt } from './o12frame.mjs';
 
 const ROOT = new URL('../', import.meta.url).pathname;
 const MIME = {
@@ -351,6 +353,7 @@ if (await waitFor("!document.getElementById('m-order8').hidden", 30)) {
 // the table's present and the canvas must be the node replay of that present.
 for (const [mode, label, makePort] of [
   ['order1', 'order 1', tunnelPort], ['order2', 'order 2', blurzoomPort],
+  ['loops', 'loops 5-6', loopsPort],
 ]) {
   if (!(await waitFor(`!document.getElementById('m-${mode}').hidden`, 10))) {
     console.log(`skip ${label}: its button is hidden`); continue;
@@ -378,6 +381,11 @@ for (const [mode, label, makePort] of [
     check(gotB.length === exp.length && d === 0,
       `${label} seek ${(frac * 100).toFixed(0)} % (present ${k}${k < port.table.split ? ', loop A' : ', loop B'}):`
       + ` canvas vs the node frame - ${d === 0 ? 'identical' : d + ' bytes differ, first ' + first}`);
+  }
+  if (mode === 'loops') {
+    const ml = await music();
+    check(!!ml && Math.abs(ml.offset - 64.981) < 0.002,
+      `music: loops 5-6 starts at its own module position ${ml ? ml.offset : 'none'} s`);
   }
 }
 // order 5's whole order: 448 presents over 15.0 s (re/o5run.py's continuous run)

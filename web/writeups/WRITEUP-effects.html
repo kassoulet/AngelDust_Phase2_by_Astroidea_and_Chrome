@@ -70,6 +70,10 @@ href="#order-2---blur-and-zoom-0x4052b2-and-its-second-loop-0x4053ad"
 id="toc-order-2---blur-and-zoom-0x4052b2-and-its-second-loop-0x4053ad">Order
 2 - blur and zoom (<code>0x4052b2</code>) and its second loop
 (<code>0x4053ad</code>)</a></li>
+<li><a href="#loops-5-6---the-two-3d-mesh-loops-0x405577-0x40599c"
+id="toc-loops-5-6---the-two-3d-mesh-loops-0x405577-0x40599c">Loops 5-6 -
+the two 3D-mesh loops (<code>0x405577</code>,
+<code>0x40599c</code>)</a></li>
 <li><a href="#order-3---the-mosaic-0x405e8b"
 id="toc-order-3---the-mosaic-0x405e8b">Order 3 - the mosaic
 (<code>0x405e8b</code>)</a></li>
@@ -198,6 +202,66 @@ the page flag is set:
 and never read. Both loops are one scene (<code>variant</code> 3 and 4),
 55/55 dumped frames byte for byte over 1,184 presents (789 + 395). The
 same blit is the demo's most reused routine.</p>
+<h2 id="loops-5-6---the-two-3d-mesh-loops-0x405577-0x40599c">Loops 5-6 -
+the two 3D-mesh loops (<code>0x405577</code>,
+<code>0x40599c</code>)</h2>
+<p>After loop 4 the demo runs two sibling loops that both draw a
+<strong>flat-shaded 3D object</strong> over the same warped page loop 3
+used: loop 5 (<code>0x405577</code>..<code>0x405938</code>, module
+orders 5-6, 1,578 presents, 64,981..79,970 ms) and loop 6
+(<code>0x40599c</code>..<code>0x405ce0</code>, module orders 7-8, 1,578
+presents, 79,972..94,961 ms). Each present clears the frame, warps its
+page through loop 3's two 320x200 word maps (<code>wideWarp</code>, the
+scroll byte <code>0x419958</code> advancing 2 per present), and calls
+the <strong>mesh engine</strong> (<code>0x41b623</code> in loop 5,
+<code>0x41f11b</code> in loop 6). The engine transforms a static DGROUP
+model (loop 5: 361 vertices, 604 faces; loop 6: 468 vertices, 932 faces)
+with three 16.16 rotation stages built from a 1000-entry sine table at
+<code>0x4ac238</code> (stage 2 at +1024 entries is the cosine; loop 5
+drives stages 1 and 2 with <code>trunc(8*cos t)*128 + 0x1000</code> and
+<code>trunc(8*sin t)*128 + 0x2000</code>, loop 6 fixes stage 1 and
+advances stage 2 by 0x80 per present), projects with
+<code>K = 0x03200000</code> (800.0 in 16.16, loop 6 adding
+<code>0x423eda</code> = the previous present's
+<code>trunc(sin t * 550 * 65536)</code>), projects to 320x200, culls
+back faces by the sign of the screen-space cross product, sorts the kept
+faces by the sum of their vertices' rotated <code>z</code> with a
+descending Hoare quicksort, computes each face's normal from the rotated
+integer coordinates, and paints the sorted faces from the far end down:
+three midpoint edges into two edge-x arrays (with a glint stamp at each
+edge start), then the spans between them filled from the fade table's
+shaded copy of the warped page. Loop 6 also adds a value of the
+1000-entry time table (<code>0x4028c3</code>:
+<code>trunc(sin(i/10)*4*65536)</code>) to every coordinate, six table
+reads per vertex in the order y, z, y, z, x, x (index
+<code>0x41f1dc</code>, one entry per multiply mod 1000).</p>
+<p>On top of the frame, loop 5 adds two <strong>zoom blits</strong> of
+archive entry 4 (<code>0x419a75</code>, scale <code>0x640000</code>) at
+<code>(trunc(20*sin t)+100, trunc(20*cos t)+125)</code> and
+<code>(trunc(20*sin t)+225, ...)</code>, then crossfades page 8 over the
+frame at level <code>[0x876514]</code> (set to 200 on the strip rows
+<code>{3, 0xa, 0xe, 0x13, 0x19, 0x1d, 0x23, 0x2b, 0x33, 0x3b}</code>,
+-25 per present while &gt; 0). When
+<code>[0x8764cc] != [0x876550]</code> it also crossfades page 12 at
+level 0x80 on rows
+<code>{0, 2, 0xe, 0x10, 0x12, 0x2e, 0x30, 0x32, 0x3e}</code>. Loop 6
+warps archive entry 3, crossfades entry 9 at the same level and entry 13
+at 0x80 on its flag rows (<code>{0, 2, 0xe, 0x10, 0x12}</code>,
+<code>{0x1e, 0x1f}</code> when <code>cur == pages</code>,
+<code>{0x20, 0x22, 0x2e, 0x30, 0x32, 0x3e}</code>), and resets the level
+on row 0x3d only when <code>cur == pages</code>.</p>
+<p>Port: <code>web/js/scenes/loop05.js</code>, <code>loop06.js</code> +
+<code>web/js/effects/mesh.js</code>; models
+<code>web/data/order5/mesh.bin</code>, <code>order6/mesh.bin</code>,
+pages <code>order5/{page8,flag}.bin</code>,
+<code>order6/{page3,page9,flag}.bin</code>, gear page entries 2/3/4 and
+the two word maps from loop 3. Both loops replay over the full run's
+tables (<code>scenes.inter5</code>, <code>scenes.inter6</code>): the
+level matches on all 3,156 presents and <strong>134 of 134 dumped frames
+are byte for byte</strong> (67 + 67, seam included),
+<code>FULLRUN=/tmp/ad2/fullrun node web/tools/test-fullrun.mjs</code>.
+The player's <code>loops 5-6</code> mode runs them on their measured
+clock, and the all-orders timeline is the demo's whole 271.1 s.</p>
 <h2 id="order-3---the-mosaic-0x405e8b">Order 3 - the mosaic
 (<code>0x405e8b</code>)</h2>
 <p>A wavy, tiled version of a page: <code>0x41996c</code> copies through
@@ -320,10 +384,7 @@ row not in the order-8 table takes <code>0x4087fd</code>, which displays
 reproduce</h2>
 <p>The demo's timing on a real machine, the music's mix (the module is
 only read for its position; the player plays it through libopenmpt, not
-fmod), and the two loops between order 2 and the mosaic order (loop 5
-<code>0x405577</code> and loop 6 <code>0x40599c</code>, module orders
-5-8, ~30 s of the demo's 271.1 s) on the all-orders timeline (the other
-loops are on their measured clocks). Nothing has been compared against
-DOSBox or a real PC. See the README's "what is exact / what is not".</p>
+fmod). Nothing has been compared against DOSBox or a real PC. See the
+README's "what is exact / what is not".</p>
 </body>
 </html>

@@ -10,11 +10,14 @@
 //   inter2  ret 0x40523c  loop 2 (0x4050cf), module order 2, tunnel, page 11
 //   order2  ret 0x40533d  loop 3 (0x4052b2), module order 3, blur + zoom
 //   inter4  ret 0x4054ca  loop 4 (0x4053ad), module order 4, blur + zoom (other zooms)
+//   inter5  ret 0x405938  loop 5 (0x405577), module orders 5-6, 3D mesh over the warped page
+//   inter6  ret 0x405ce0  loop 6 (0x40599c), module orders 7-8, the sibling mesh
 //
 // Each table gets: first (global present index in the run), start_ms (the harness clock of the
 // block's first present, for re/mkmusicmap.py), ms (relative to start_ms, 2 decimals), row,
 // win (the noise window 0x423fbc read for that present: `used` in the run's meta) and t
-// (0x8764b0, the frame time that moves the tunnel).
+// (0x8764b0, the frame time that moves the tunnel).  Loops 5 and 6 also record pages
+// ([0x876550], the music order) and cur ([0x8764cc]), which select their flag rows.
 import fs from 'fs';
 
 const ROOT = new URL('../../', import.meta.url).pathname;
@@ -23,6 +26,7 @@ const meta = JSON.parse(fs.readFileSync(DIR + '/meta.json', 'utf8'));
 console.log(`fullrun: ${meta.length} presents, ${meta[0].ms}..${meta.at(-1).ms} ms`);
 const BLOCKS = {
   order1: '0x405059', inter2: '0x40523c', order2: '0x40533d', inter4: '0x4054ca',
+  inter5: '0x405938', inter6: '0x405ce0',
 };
 const scenesPath = ROOT + 'web/data/scenes.json';
 const scenes = JSON.parse(fs.readFileSync(scenesPath, 'utf8'));
@@ -43,6 +47,10 @@ for (const [key, ret] of Object.entries(BLOCKS)) {
     win: hits.map((r) => r.used),
   };
   if (key !== 'order2') t.t = hits.map((r) => r.t);
+  if (key === 'inter5' || key === 'inter6') {
+    t.pages = hits.map((r) => r.pages);
+    t.cur = hits.map((r) => r.cur);
+  }
   scenes[key] = t;
   console.log(`${key}  ret ${ret}: ${hits.length} presents from n ${hits[0].n}, `
     + `${ms0}..${hits.at(-1).ms} ms (${(hits.at(-1).ms - ms0).toFixed(1)} ms), `

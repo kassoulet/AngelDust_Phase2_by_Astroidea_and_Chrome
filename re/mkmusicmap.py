@@ -40,7 +40,7 @@ import itclock                                                     # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCENE_ORDER = [                                                    # port mode -> module order
-    ('order0', 0), ('order1', 1), ('order2', 3), ('order3', 9),
+    ('order0', 0), ('order1', 1), ('order2', 3), ('loops', 5), ('order3', 9),
     ('order4', 11), ('order5', 13), ('order6', 15), ('order7', 17), ('order8', 26),
 ]
 
@@ -87,12 +87,14 @@ def main():
         if order not in start:
             raise SystemExit('module order %d never plays' % order)
         t0 = start[order]
-        if (scenes.get(scene) or {}).get('start_ms'):
+        # the 'loops' mode is the pair inter5 + inter6; its first present is inter5's
+        tbl = scenes.get(scene) or (scenes.get('inter5') if scene == 'loops' else None)
+        if (tbl or {}).get('start_ms'):
             # a run that recorded the harness clock: the first present's own module time is
             # exact (the order start can be a fraction of a row earlier)
-            t0 = scenes[scene]['start_ms'] / 1000.0
-        rows = (scenes.get(scene) or {}).get('row')
-        if rows and not (scenes.get(scene) or {}).get('start_ms'):
+            t0 = tbl['start_ms'] / 1000.0
+        rows = (tbl or {}).get('row')
+        if rows and not (tbl or {}).get('start_ms'):
             for t, o, r in clock.tl:
                 if o == order and r == rows[0]:
                     t0 = t

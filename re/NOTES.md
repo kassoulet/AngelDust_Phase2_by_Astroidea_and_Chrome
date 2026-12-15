@@ -2940,3 +2940,49 @@ the image (`objdump -D -j AUTO -j DGROUP ad2.exe`) finds only the load setup (`0
   table and counts, next step 1), `web/porting.html` (loop passages paragraph, music numbers,
   exact/not-done rows), `web/index.html` (buttons, work in progress, what is done),
   `WRITEUP-effects.md` (order 1 and order 2 sections, what is not reproduced), write-ups HTML.
+
+## Session 43 (2026-12-15): loops 5-6 - the two 3D-mesh loops ported, whole demo timeline
+
+Loop 5 (`0x405577`..`0x405938`, module orders 5-6, presents 6,840-8,417, 64,981..79,970 ms) and
+loop 6 (`0x40599c`..`0x405ce0`, module orders 7-8, presents 8,418-9,995, 79,972..94,961 ms)
+are ported as readable JS (`web/js/scenes/loop05.js`, `loop06.js`, shared engine
+`web/js/effects/mesh.js`), built from the full run's tables (`scenes.inter5`/`inter6`, now
+written by `web/tools/mkfullrun.mjs` from `re/fullrun.py`). Both loops clear the frame, warp
+their page with loop 3's maps, draw a flat-shaded 3D mesh, crossfade their pages and a 0x80
+flag layer; loop 5 adds two zoom blits of archive entry 4. Assets: `web/data/order5/
+{mesh,page8,flag}.bin` (`re/mkmesh5data.py`, archive entries 8/12) and `web/data/order6/
+{mesh,page3,page9,flag}.bin` (`re/mkmesh6data.py`, entries 3/9/13).
+
+What the original's engine needed to be exact (each measured from the dumped frames):
+- the 1000-entry sin table (`0x4028c5`) is built with the literal double `651.8986` (not
+  `4096/(2*pi)`): 5120/5120 entries match `sin.bin`;
+- `wideWarp` takes the **last** pushed argument `640*m0 + m1` (not `640*m2 + m0`);
+- the face normals are `nx=(z0-z2)(y1-y0)-(y0-y2)(z1-z0)` and siblings (signs);
+- the quicksort is a byte-offset descending Hoare partition, recursing left first, scanning
+  unbounded, pivot `(((loB+hiB)>>1)&~3)>>2`;
+- the midpoint-edge branch table is `[[1,2],[0,1],[2,0]]` (B->C left, A->B and C->A right,
+  C->A's row winning); the sort key sums the rotated `rz` values (`0x511a00`, i.e. Z3>>16).
+- loop 6: `[0x423eda]` (K offset `trunc(sin(t)*550*65536)`) is written at `0x405cbb` AFTER
+  the engine call `0x41f11b`, so each present uses the previous present's offset (0 at setup);
+  the wobble index (`0x41f1dc`) advances six table reads per vertex, mod 1000; the stage-2
+  counter advances 0x80 per present. Loop 5's scroll byte starts at 0 (k=0 fits with its +2);
+  in the full run loop 5 leaves 2*1578 = 3156 -> 84 for loop 6, and the combined scene copies
+  the scroll and level at the seam.
+- the full-run meta's `flag` field is `[0x87650c]`, not the loops' `[0x8764fc]`: per-present
+  comparison uses the level (3,156/3,156), and the flag is checked through the frames it
+  crossfades.
+
+Results: `FULLRUN=/tmp/ad2/fullrun node web/tools/test-fullrun.mjs` passes: loops 5-6 tables
+cover the run (1,578 + 1,578), level 3,156/3,156 exact, **134/134 dumped frames byte for
+byte** (67 + 67), the five page assets equal archive entries 3, 8, 9, 12, 13 and the two
+meshes equal their DGROUP tables. `re/mkmusicmap.py` gives loops offset 64,981 ms;
+`re/musicclock.py` adds `loops+inter6`: 3,156 presents, 0 differing, module orders 5..9
+(total 15 differing of 23,518 presents). Player: new `loops 5-6` mode (`m-loops`, 0:30.0)
+between order 2 and order 3; `web/tools/o12frame.mjs` has `loopsPort()`; `web/tools/
+fftest.mjs` adds loops 5-6 to the canvas-equality and music-offset checks. Docs updated: README,
+`web/index.html`, `web/porting.html`, `WRITEUP-effects.md` (loops 5-6 section, gap removed),
+write-up HTML regenerated (`bash ../tools/mkwriteups.sh . web`). The all-orders timeline is now
+the demo's whole 271.1 s. `web/tools/fftest.mjs`: **67/67** checks pass (loops 5-6: both loops
+0:30.0, seeks at 25/50/75/90 % land on presents 788/1577/2366/2840 and the canvas is identical
+to the node replay at loop A and loop B, music offset 64.981 s, all orders end in order 8,
+0 console errors).

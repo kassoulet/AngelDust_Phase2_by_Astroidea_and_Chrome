@@ -34,6 +34,9 @@ import { order7PaletteAfter } from './scenes/order07c.js';
 import { Order8Rows } from './scenes/order08.js';
 import { Order8Ending } from './scenes/ending08.js';
 import { sineTable } from './scenes/order04.js';
+import { Loop5Scene } from './scenes/loop05.js';
+import { Loop6Scene } from './scenes/loop06.js';
+import { buildSinTable, buildTimeTable } from './effects/mesh.js';
 
 const canvas = document.getElementById('screen');
 const ctx = canvas.getContext('2d');
@@ -51,6 +54,7 @@ const modeBtns = {
   order0: document.getElementById('m-order0'),
   order1: document.getElementById('m-order1'),
   order2: document.getElementById('m-order2'),
+  loops: document.getElementById('m-loops'),
   order3: document.getElementById('m-order3'),
   order4: document.getElementById('m-order4'),
   order5: document.getElementById('m-order5'),
@@ -61,8 +65,8 @@ const modeBtns = {
 };
 
 // the ported orders in the order the demo plays them; 'seq' runs them on one timeline
-const PORT_ORDERS = ['order0', 'order1', 'order2', 'order3', 'order4', 'order5', 'order6', 'order7',
-  'order8'];
+const PORT_ORDERS = ['order0', 'order1', 'order2', 'loops', 'order3', 'order4', 'order5', 'order6',
+  'order7', 'order8'];
 
 const W = 320, H = 200, NPIX = W * H;
 const PORT_PRESENT_MS = 9.5;      // the original's present clock (2 presents per 19 ms tick)
@@ -277,11 +281,41 @@ function combineTables(a, b) {
   if (!a) return null;
   if (!b) return a;
   const off = b.start_ms - a.start_ms;
+  const both = (k) => (a[k] && b[k] ? a[k].concat(b[k]) : null);
   return {
     row: a.row.concat(b.row), win: a.win.concat(b.win),
     t: a.t && b.t ? a.t.concat(b.t) : null,
+    pages: both('pages'), cur: both('cur'),
     split: a.row.length, first: a.first, start_ms: a.start_ms,
     ms: a.ms.concat(b.ms.map((m) => +(m + off).toFixed(2))),
+  };
+}
+
+// Loops 5 + 6 (music orders 5-8): the two 3D-mesh loops between the blur/zoom passage and the
+// mosaic order.  Loop 5's warped page 0x7d2a28 is order 3's source, its zoom page 0x7f2a28 is
+// order 5's source; loop 6 warps page 0x792a28 and crossfades page 0x7a2a28.  Loop 6's setup
+// does not reset the warp scroll byte 0x419958 nor the fade level 0x876514, so the first
+// loop-6 present starts with loop 5's values (the scroll byte has taken +2 per present).
+function makeLoops() {
+  const table = assets.loops;
+  const sinTable = assets.meshSin || (assets.meshSin = buildSinTable());
+  const timeTable = assets.meshTime || (assets.meshTime = buildTimeTable());
+  const sc5 = new Loop5Scene({
+    page: assets.o3source, zoomSrc: assets.o5source, fadePage: assets.l5page8,
+    flagPage: assets.l5flag, map1: assets.o3map, map2: assets.o3tab,
+    mesh: assets.l5mesh, sinTable,
+  });
+  const sc6 = new Loop6Scene({
+    page: assets.l6page3, fadePage: assets.l6page9, flagPage: assets.l6flag,
+    map1: assets.o3map, map2: assets.o3tab, mesh: assets.l6mesh, sinTable, timeTable,
+  });
+  let seam = false;
+  return {
+    render(row, win, k) {
+      if (k < table.split) return sc5.render(row, table.pages[k], table.cur[k], table.t[k]);
+      if (!seam) { sc6.scroll = sc5.scroll; sc6.level = sc5.level; seam = true; }
+      return sc6.render(row, table.pages[k], table.cur[k], table.t[k]);
+    },
   };
 }
 
@@ -610,6 +644,9 @@ function selectPort(id) {
   if (id === 'order2' && assets.blurzoom) {
     return replayPort('order 2', makeOrder2, assets.blurzoom);
   }
+  if (id === 'loops' && assets.loops) {
+    return replayPort('loops 5-6', makeLoops, assets.loops);
+  }
   if (id === 'order3' && assets.scenes.order3) {
     return replayPort('order 3', makeOrder3, assets.scenes.order3);
   }
@@ -726,13 +763,28 @@ function setPlaying(on) {
   }
 }
 
+// web/data/order{5,6}/mesh.bin (re/mkmesh5data.py): u32 nv, nv*3 i32 vertices, u32 nf, nf*3 i32
+// face vertex indices
+function meshFromBin(b) {
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const nv = dv.getUint32(0, true);
+  const verts = new Int32Array(nv * 3);
+  for (let i = 0; i < nv * 3; i++) verts[i] = dv.getInt32(4 + 4 * i, true);
+  const off = 4 + 12 * nv;
+  const nf = dv.getUint32(off, true);
+  const faces = new Int32Array(nf * 3);
+  for (let i = 0; i < nf * 3; i++) faces[i] = dv.getInt32(off + 4 + 4 * i, true);
+  return { verts, faces };
+}
+
 async function loadAssets() {
   const getBin = (url) => fetch(url).then((r) => {
     if (!r.ok) throw new Error(url + ' ' + r.status);
     return r.arrayBuffer();
   }).then((b) => new Uint8Array(b));
   const [page, palette, tex, page7, texmap, zoom, o3source, o3warp1, o3warp2, o3strip, itpos, scenes,
-    o4s15, o4s16, o4star, o4map, o5map, o5blit, o5source, o5plate, o5mcube, o2page]
+    o4s15, o4s16, o4star, o4map, o5map, o5blit, o5source, o5plate, o5mcube, o2page,
+    l5mesh, l5page8, l5flag, l6mesh, l6page3, l6page9, l6flag]
     = await Promise.all([
       getBin('data/order0/page.bin'),
       getBin('data/order0/palette.bin'),
@@ -756,6 +808,10 @@ async function loadAssets() {
       getBin('data/order5/plate.bin'),
       getBin('data/order5/mcube.bin'),
       getBin('data/order2/page.bin'),
+      getBin('data/order5/mesh.bin'), getBin('data/order5/page8.bin'),
+      getBin('data/order5/flag.bin'),
+      getBin('data/order6/mesh.bin'), getBin('data/order6/page3.bin'),
+      getBin('data/order6/page9.bin'), getBin('data/order6/flag.bin'),
     ]);
   const lut = new Uint32Array(256);            // palette as the canvas wants it (ABGR)
   for (let i = 0; i < 256; i++) {
@@ -772,6 +828,14 @@ async function loadAssets() {
   if (scenes.order2 && scenes.order2.noise) assets.noise2 = new Uint8Array(scenes.order2.noise);
   assets.tunnel1 = combineTables(scenes.order1, scenes.inter2);   // loops 1 + 2
   assets.blurzoom = combineTables(scenes.order2, scenes.inter4);  // loops 3 + 4
+  if (scenes.inter5 && scenes.inter6) assets.loops = combineTables(scenes.inter5, scenes.inter6);
+  assets.l5mesh = meshFromBin(l5mesh);
+  assets.l5page8 = l5page8;
+  assets.l5flag = l5flag;
+  assets.l6mesh = meshFromBin(l6mesh);
+  assets.l6page3 = l6page3;
+  assets.l6page9 = l6page9;
+  assets.l6flag = l6flag;
   // order 4's assets: the two crossfade pages, the four starfield tables and the 4,000-word band
   // map (re/mkorder4data.py), plus the noise table, which is the demo's Watcom rand() from 1
   assets.o4s15 = o4s15;
@@ -903,6 +967,7 @@ modeBtns.capture.addEventListener('click', () => setMode('capture'));
 modeBtns.order0.addEventListener('click', () => setMode('order0'));
 modeBtns.order1.addEventListener('click', () => setMode('order1'));
 modeBtns.order2.addEventListener('click', () => setMode('order2'));
+modeBtns.loops.addEventListener('click', () => setMode('loops'));
 modeBtns.order3.addEventListener('click', () => setMode('order3'));
 modeBtns.order4.addEventListener('click', () => setMode('order4'));
 modeBtns.order5.addEventListener('click', () => setMode('order5'));

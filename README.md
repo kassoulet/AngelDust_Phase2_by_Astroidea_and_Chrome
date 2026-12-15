@@ -14,12 +14,11 @@ builds it from `web/` with `.github/workflows/pages.yml` on every push to `main`
 > calls a palette API), the whole frame path is mapped, and **every music order (0 to 8, the
 > ending) is a readable JS port** (`web/js/scenes/`, one module per order, shared effects in
 > `web/js/effects/`), each checked byte for byte against frames the demo itself presented.
-> The demo's main function is one loop per tracker order: the ported orders 1 and 2 each cover
-> **two** consecutive loops (the tunnel 1+2 and the blur/zoom 3+4, measured from one continuous
-> run of the demo, `re/fullrun.py`), while the two loops between order 2 and the mosaic order
-> (module orders 5-8, ~30 s) are not ported yet. The site player switches between the captured
-> frames and the ports, and an `all orders` mode runs the ported parts in sequence on one
-> timeline (241.1 s) with pause and seek. The music plays through
+> The demo's main function is one loop per tracker order: the ported orders 1, 2 and the two
+> 3D-mesh loops 5-6 cover the loops between order 0 and the mosaic order exactly as the
+> original runs them (measured from one continuous run of the demo, `re/fullrun.py`). The site
+> player switches between the captured frames and the ports, and an `all orders` mode runs the
+> whole demo on one timeline (271.1 s) with pause and seek. The music plays through
 > libopenmpt (see [Music](#music-the-module-through-libopenmpt)). Everything below marked
 > *measured* was run; everything else is a plan.
 
@@ -287,15 +286,43 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   presents, run has 1184` and `ok   blur/zoom: dumped frames byte for byte (loop 3 + loop 4) -
   55/55 exact`.  Both passages are also checked in the browser: `web/tools/fftest.mjs` replays
   them in node (`web/tools/o12frame.mjs`) and the canvas is identical at four seeks per mode.
+- **Exact, the two mesh loops 5-6** (loop 5 `0x405577`..`0x405938`, module orders 5-6,
+  presents 6,840-8,417, 64,981..79,970 ms; loop 6 `0x40599c`..`0x405ce0`, module orders 7-8,
+  presents 8,418-9,995, 79,972..94,961 ms; session 43): a flat-shaded **3D mesh** over the
+  warped page. Per present the shell clears the frame, warps the page with loop 3's map
+  (`0x4198cc` / `0x41b4a0` with the scroll byte `0x419958` += 2), runs the shared mesh engine
+  (`0x41b623` loop 5, `0x41f11b` loop 6: three 16.16 rotation stages from the 1000-entry sin
+  table `0x4ac238`, perspective projection with K = 0x03200000 plus loop 6's 0x423eda,
+  backface culling, Hoare quicksort of the kept faces by rotated z-sum, face normals,
+  midpoint-edge scanline fill with the shaded warped page), then crossfades a page over the
+  frame at level `[0x876514]` (reset to 200 on ten trigger rows, -25 per present) and another
+  at 0x80 on the strip's flag rows. Loop 5 also adds two zoom blits of archive entry 4 at
+  `(trunc(20*sin t)+100/225, trunc(20*cos t)+125)` zoom `0x640000`; its pages are entry 2
+  (warp source), 8 (fade) and 12 (flag). Loop 6 warps entry 3 and crossfades entries 9 and
+  13, adds the 1000-entry time table (`0x4028c3`: `trunc(sin(i/10)*4*65536)`) to every
+  coordinate six times per vertex (index `0x41f1dc` advancing mod 1000), advances its stage-2
+  counter 0x80 per present, and projects with the previous present's `trunc(sin t * 550 *
+  65536)`. Ports: `web/js/scenes/loop05.js`, `loop06.js` + `web/js/effects/mesh.js` (models
+  `web/data/order5/mesh.bin`, `order6/mesh.bin` from `re/mkmesh5data.py`/`mkmesh6data.py`,
+  pages `order5/{page8,flag}.bin`, `order6/{page3,page9,flag}.bin`), driven by the run's
+  tables `scenes.inter5`/`scenes.inter6` (`web/tools/mkfullrun.mjs`). `FULLRUN=/tmp/ad2/fullrun
+  node web/tools/test-fullrun.mjs` replays both loops from loop 5's first present: the level
+  matches the run on all 3,156 presents and **134 of 134 dumped frames are byte for byte**
+  (67 + 67, seam included); the five page assets equal archive entries 3, 8, 9, 12, 13 and
+  the two meshes equal their DGROUP tables. The player's `loops 5-6` mode runs them on their
+  measured clock (0:30.0) and the all-orders timeline is now the whole demo, 271.1 s. Two
+  engine details only a full loop exposed: the sin table is built with the literal constant
+  `651.8986` (not `4096/(2*pi)`), and the warp's first argument is the last pushed one.
 - **Not exact, the rest**: the DirectDraw surface the demo locks (`0x864d80` -> buffer
   `0x2002d000`) is **blank** at Lock, Unlock and Blt, and a 12 M instruction write histogram
   shows no writes into either surface buffer, so the surface path is not the one that gets the
   picture. The Win32 port's frame timing against a real machine is not measured at all.
   Nothing has been compared against DOSBox or a real PC. `AD2.IT` is played through
   libopenmpt in the player, but not compared with fmod's mix (fmod is not run). Orders 0-8
-  are ported and exact against the harness, with one gap: the two loops between order 2's blur
-  (loop 4 ends at 64,979 ms) and the mosaic order (loop 7 = ported "order 3", first present
-  94,963 ms), module orders 5-8, ~30 s, are not ported. The sprite/mosaic order (`0x405e8b`) is complete: its warp copy `0x41996c` (a
+  are ported and exact against the harness, the main loop chain included: loops 5 and 6
+  (module orders 5-8, 64,981..94,961 ms, the two 3D-mesh loops) replay the level on all 3,156
+  presents and 134/134 dumped frames byte for byte, so the all-orders timeline is the demo's
+  whole 271.1 s. The sprite/mosaic order (`0x405e8b`) is complete: its warp copy `0x41996c` (a
   640x400 word map at `0x5885f8`, archive entry 0 as the second table at `0x6055f8`, and the two
   scroll bytes from the loop's sine/cosine block), the mode-3 dither of the warped page into the
   frame, the 13 gated 80x50 sprite adds, the end-of-order brightness add (`0x418781`) and the
@@ -369,7 +396,7 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   the order's first present, each with a scene seek, plus the all-orders timeline). That Chrome run
   predates the order-7 block added to it, and **it has not been run with it** (this machine has no
   Chrome). The same checks were run in headless Firefox over WebDriver BiDi
-  (`node web/tools/fftest.mjs`, which serves `web/` itself): **39 of 39 checks pass**, including
+  (`node web/tools/fftest.mjs`, which serves `web/` itself): **67 of 67 checks pass**, including
   order 7. The canvas is compared with the port itself replayed in node from the shipped data
   (`web/tools/o7frame.mjs`, the same asset list as the player): at present 1775, 3543 and 5319
   the 256,000 RGBA bytes are **identical**, so the browser is drawing exactly the port's frame
@@ -503,8 +530,7 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   The entry state (camera `ec`/`f0`/`g104`, the rotozoom's scan knobs 110/120, the metaball's
   0/20, the tunnel ramp, the bytes of `[0x8764f4]` outside the setup's copy) is what phases A/B
   and orders 0-6 leave; the probe starts from the *load*, so the port's dumps carry that state
-  rather than a real order 7's. Order 3's, 4's and 5's phase-C-scale loops and the following
-  orders are not ported.
+  rather than a real order 7's.
 
 - **Order 7 as one sequence** (session 27): the three phases and the fall-throughs between them
   are one order (`web/js/scenes/order07order.js`). The demo joins them itself: phase A's loop
@@ -715,10 +741,11 @@ is not reproduced.
   peak is 0.8334 at unity, so the default is full scale and does not clip.
 - **Checked, the position**: `re/musicclock.py` asks libopenmpt for the row at the player's
   module time for every present of every ported order and compares it with the harness's row.
-  **15 of 20,362 presents differ**, each by one row at a row boundary: order 0 **64/64**,
+  **15 of 23,518 presents differ**, each by one row at a row boundary: order 0 **64/64**,
   order 1 + its loop 2 **3/3,550** (the first present and the two seam rows), order 2 + its
-  loop 4 **0/1,184**, orders 3-6 **exact** (1,578/1,578, 448/448, 448/448, 856/856),
-  order 7 **7,095/7,103** and order 8 **5,127/5,131**; the module order matches every present.
+  loop 4 **0/1,184**, loops 5-6 **0/3,156**, orders 3-6 **exact** (1,578/1,578, 448/448,
+  448/448, 856/856), order 7 **7,095/7,103** and order 8 **5,127/5,131**; the module order
+  matches every present.
   Orders 2-6 used to fake their clock with `present x 9.5 ms`; session 39's one-pass
   `re/clockrun.py` recorded the harness clock of every present (13,326 of them to the end of
   order 6), and `web/tools/mkscenes.mjs` now takes each table's `ms`/`start_ms` from it after
@@ -733,14 +760,13 @@ is not reproduced.
 
 ## Next steps
 
-1. The whole-demo chain still has one gap.  Session 42's continuous run (`re/fullrun.py`)
-   mapped the demo's loops (one per tracker order) up to the mosaic order: loop 1 + loop 2 are
-   the ported "order 1" (orders 1-2), loop 3 + loop 4 the ported "order 2" (orders 3-4); then
-   the original runs **loop 5** (`0x405577`..`0x405938`, module orders 5-6, from 64,981 ms) and
-   **loop 6** (`0x40599c`..`0x405ce0`, module orders 7-8, from 79,972 ms) before loop 7 = ported
-   "order 3" starts at 94,963 ms.  Those two loops (~30 s of the demo's 271.1 s) are not
-   ported: they use routines not seen elsewhere (`0x41b61d`/`0x41b623`, `0x4198cc`, the
-   `0x4028c5`/`0x402875` table builders).  The ported all-orders timeline is 241.1 s.
+1. The whole-demo chain has no gap any more.  Session 42's continuous run (`re/fullrun.py`)
+   mapped the demo's loops (one per tracker order): loop 1 + loop 2 are the ported "order 1"
+   (orders 1-2), loop 3 + loop 4 the ported "order 2" (orders 3-4), **loop 5** (`0x405577`..
+   `0x405938`, module orders 5-6, from 64,981 ms) and **loop 6** (`0x40599c`..`0x405ce0`,
+   module orders 7-8, from 79,972 ms) are the ported `loops 5-6` mode (session 43), and loop 7
+   = ported "order 3" starts at 94,963 ms.  The all-orders timeline is the demo's whole
+   271.1 s.
 2. The probe dumps live under `/tmp/ad2` and are not in the repo; after a wipe the order
    tests need their dump regenerated (`re/o1probe.py`, `re/o2probe.py`, `re/o3probe.py`,
    `re/o4run.py`, `re/o5stages.py`, `re/o6run.py`, `re/o7seq.py`, `re/o8probe.py`,

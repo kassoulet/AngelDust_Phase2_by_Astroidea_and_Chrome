@@ -90,8 +90,9 @@ def main():
     # two music orders each: the player's combined table moves the second loop's measured
     # clock onto the first loop's clock (its start_ms delta), so the same sum is checked here.
     for key, partner in (('order1', 'inter2'), ('order2', 'inter4'),
+                         ('loops', 'inter6'),
                          ('order3', None), ('order4', None), ('order5', None), ('order6', None)):
-        t = scenes.get(key)
+        t = scenes.get(key) or (scenes.get('inter5') if key == 'loops' else None)
         if not t:
             continue
         rows = list(t['row'])
