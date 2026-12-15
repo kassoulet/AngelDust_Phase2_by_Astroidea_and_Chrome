@@ -60,12 +60,16 @@ shares</a></li>
 <li><a href="#order-0---the-lies-page-0x404d3f"
 id="toc-order-0---the-lies-page-0x404d3f">Order 0 - the LIES page
 (<code>0x404d3f</code>)</a></li>
-<li><a href="#order-1---the-tunnel-0x404efe"
-id="toc-order-1---the-tunnel-0x404efe">Order 1 - the tunnel
-(<code>0x404efe</code>)</a></li>
-<li><a href="#order-2---blur-and-zoom-0x4052b2"
-id="toc-order-2---blur-and-zoom-0x4052b2">Order 2 - blur and zoom
-(<code>0x4052b2</code>)</a></li>
+<li><a
+href="#order-1---the-tunnel-0x404efe-and-its-second-loop-0x4050cf"
+id="toc-order-1---the-tunnel-0x404efe-and-its-second-loop-0x4050cf">Order
+1 - the tunnel (<code>0x404efe</code>) and its second loop
+(<code>0x4050cf</code>)</a></li>
+<li><a
+href="#order-2---blur-and-zoom-0x4052b2-and-its-second-loop-0x4053ad"
+id="toc-order-2---blur-and-zoom-0x4052b2-and-its-second-loop-0x4053ad">Order
+2 - blur and zoom (<code>0x4052b2</code>) and its second loop
+(<code>0x4053ad</code>)</a></li>
 <li><a href="#order-3---the-mosaic-0x405e8b"
 id="toc-order-3---the-mosaic-0x405e8b">Order 3 - the mosaic
 (<code>0x405e8b</code>)</a></li>
@@ -145,8 +149,10 @@ clamped to 255, and the present shows the result. So the picture "boils"
 with the noise and fades in over each pattern of the module. Port:
 <code>web/js/scenes/order00.js</code>, exact on the 50 sampled presents
 and 120 consecutive ones.</p>
-<h2 id="order-1---the-tunnel-0x404efe">Order 1 - the tunnel
-(<code>0x404efe</code>)</h2>
+<h2
+id="order-1---the-tunnel-0x404efe-and-its-second-loop-0x4050cf">Order 1
+- the tunnel (<code>0x404efe</code>) and its second loop
+(<code>0x4050cf</code>)</h2>
 <p>The first real effect: a circular texture (order 1's page 7 is
 <em>not</em> the background) with a <strong>rotozoomed band</strong>
 drawn over it every frame (<code>0x41a0e0</code>: copy 64,000 bytes of
@@ -159,21 +165,39 @@ the 16.16 tables at <code>0x842928</code>/<code>0x863a28</code>), then
 <code>v</code>, and a 256x256 dword table (<code>0x5466b8</code>) turns
 <code>(u,v)</code> into a source offset. The tunnel frame is then
 crossfaded with the dithered LIES page at
-<code>4*row + trunc(30*sin(t))</code> with <code>t</code> frozen at
-421.2073. The band's first 33 rows move with the carry described in the
-asm write-up.</p>
-<h2 id="order-2---blur-and-zoom-0x4052b2">Order 2 - blur and zoom
-(<code>0x4052b2</code>)</h2>
-<p>A softer one: the page at <code>0x7b2a28</code> is <strong>blurred in
-place</strong> (<code>0x41a454</code>, the four-neighbour average
-<code>(p[-1]+p[1]+p[-320]+p[320])&gt;&gt;2</code> walked forward),
-dithered into the frame (<code>0x401180</code>), and a texture (archive
-entry 14) is <strong>added zoomed</strong> on top
+<code>4*row + trunc(30*sin(t))</code>. The frame time <code>t</code>
+(<code>0x8764b0</code>) moves: the 16 ms timer adds 0.1 per tick from
+loop 1's entry. The next loop
+(<code>0x4050cf</code>..<code>0x405287</code>, module order 2) is the
+<strong>same code again</strong>: it dithers page 11
+(<code>0x7b2a28</code>, the page order 2 blurs) and crossfades at
+<code>0xff - 4*row + trunc(30*sin(2t))</code> clamped to [0, 255], with
+the rotozoom knobs, the scratch frame and the scroll carried over. Both
+loops are one readable scene (<code>variant</code> 1 and 2): the level
+matches the demo's run on all 3,550 presents and 150/150 dumped frames
+are byte for byte. The band's first 33 rows move with the carry
+described in the asm write-up.</p>
+<h2
+id="order-2---blur-and-zoom-0x4052b2-and-its-second-loop-0x4053ad">Order
+2 - blur and zoom (<code>0x4052b2</code>) and its second loop
+(<code>0x4053ad</code>)</h2>
+<p>A softer one: the page at <code>0x7b2a28</code> (archive entry 11) is
+<strong>blurred in place</strong> (<code>0x41a454</code>, the
+four-neighbour average <code>(p[-1]+p[1]+p[-320]+p[320])&gt;&gt;2</code>
+walked forward), dithered into the frame (<code>0x401180</code>), and a
+texture (archive entry 14) is <strong>added zoomed</strong> on top
 (<code>0x419a75</code>, the self-patching blit) at
-<code>(160,100)</code> with <code>zoom = 0xfac80000</code> on the
-order's first row and
-<code>((row &lt;&lt; 6) - 0x538) &lt;&lt; 16</code> after, so the
-picture zooms in. The same blit is the demo's most reused routine.</p>
+<code>(160,100)</code> with <code>zoom = 0xfac80000</code> on a row 0
+after the first row and <code>(200 - 24*row) &lt;&lt; 16</code>
+otherwise, so the picture zooms in. The loop after it
+(<code>0x4053ad</code>..<code>0x40550f</code>) clears, blurs and dithers
+the same page (the noise window runs on from loop 3) and zooms only when
+the page flag is set:
+<code>((row &lt;&lt; 6) - 0x538) &lt;&lt; 16</code> on rows &gt; 0 and
+<code>0x0ac80000</code> on a row 0 after a row 0; its level is computed
+and never read. Both loops are one scene (<code>variant</code> 3 and 4),
+55/55 dumped frames byte for byte over 1,184 presents (789 + 395). The
+same blit is the demo's most reused routine.</p>
 <h2 id="order-3---the-mosaic-0x405e8b">Order 3 - the mosaic
 (<code>0x405e8b</code>)</h2>
 <p>A wavy, tiled version of a page: <code>0x41996c</code> copies through
@@ -296,10 +320,10 @@ row not in the order-8 table takes <code>0x4087fd</code>, which displays
 reproduce</h2>
 <p>The demo's timing on a real machine, the music's mix (the module is
 only read for its position; the player plays it through libopenmpt, not
-fmod), and the frames the demo presents through the tracker orders
-between two scenes on the all-orders timeline (the port runs the scenes
-back to back, each on its measured present clock). Nothing has been
-compared against DOSBox or a real PC. See the README's "what is exact /
-what is not".</p>
+fmod), and the two loops between order 2 and the mosaic order (loop 5
+<code>0x405577</code> and loop 6 <code>0x40599c</code>, module orders
+5-8, ~30 s of the demo's 271.1 s) on the all-orders timeline (the other
+loops are on their measured clocks). Nothing has been compared against
+DOSBox or a real PC. See the README's "what is exact / what is not".</p>
 </body>
 </html>

@@ -271,22 +271,47 @@ function replayPort(id, makeScene, table) {
   return p;
 }
 
-function makeOrder1() {
-  return new Order1Scene({
-    page: assets.page, page7: assets.page7, tex: assets.tex, texmap: assets.texmap,
-    palette: assets.palette,
-  });
+// A passage made of two demo loops (two music orders): the second table's measured times are
+// moved onto the first table's clock, and `split` says where the loop changes.
+function combineTables(a, b) {
+  if (!a) return null;
+  if (!b) return a;
+  const off = b.start_ms - a.start_ms;
+  return {
+    row: a.row.concat(b.row), win: a.win.concat(b.win),
+    t: a.t && b.t ? a.t.concat(b.t) : null,
+    split: a.row.length, first: a.first, start_ms: a.start_ms,
+    ms: a.ms.concat(b.ms.map((m) => +(m + off).toFixed(2))),
+  };
 }
 
-function makeOrder2() {
-  // the blur at 0x41a454 rewrites the page in place, so every replay needs its own copy
-  const sc = new Order2Scene({ page: assets.page.slice(), zoomSrc: assets.zoom, noise: assets.noise2 });
-  let started = false;
-  // Order2Scene keeps its own noise window and the 0x87650c flag; adapt it to render(row).
+// The tunnel passage: loop 1 (order1, 0x404efe) then loop 2 (inter2, 0x4050cf).  One scene
+// carries the rotozoom knobs, the scratch frame and the scroll value across the seam; loop 2
+// dithers page 11 and uses the other level formula (variant 2).
+function makeOrder1() {
+  const table = assets.tunnel1;
+  const sc = new Order1Scene({
+    page: assets.page, page2: assets.o2page, page7: assets.page7, tex: assets.tex,
+    texmap: assets.texmap, palette: assets.palette,
+  });
   return {
-    render(row) {
-      if (row > 0) started = true;
-      return { pixels: sc.frame(row, started) };
+    render(row, win, k) {
+      return sc.render(row, win, table.t ? table.t[k] : 0, k < table.split ? 1 : 2);
+    },
+  };
+}
+
+// The blur/zoom passage: loop 3 (order2, 0x4052b2) then loop 4 (inter4, 0x4053ad).  The page at
+// 0x7b2a28 (archive entry 11) is blurred in place across both loops, so every replay needs its
+// own copy; the noise window comes from the table (the demo's 0x87646c runs through both).
+function makeOrder2() {
+  const table = assets.blurzoom;
+  const sc = new Order2Scene({
+    page: assets.o2page.slice(), zoomSrc: assets.zoom, noise: assets.noise2,
+  });
+  return {
+    render(row, win, k) {
+      return { pixels: sc.frame(row, null, win, k < table.split ? 3 : 4) };
     },
   };
 }
@@ -579,11 +604,11 @@ function selectPort(id) {
   if (!assets) return null;
   if (id === 'seq') return sequencePort();
   if (id === 'order0') return order0Port();
-  if (id === 'order1' && assets.scenes.order1) {
-    return replayPort('order 1', makeOrder1, assets.scenes.order1);
+  if (id === 'order1' && assets.tunnel1) {
+    return replayPort('order 1', makeOrder1, assets.tunnel1);
   }
-  if (id === 'order2' && assets.scenes.order2) {
-    return replayPort('order 2', makeOrder2, assets.scenes.order2);
+  if (id === 'order2' && assets.blurzoom) {
+    return replayPort('order 2', makeOrder2, assets.blurzoom);
   }
   if (id === 'order3' && assets.scenes.order3) {
     return replayPort('order 3', makeOrder3, assets.scenes.order3);
@@ -707,7 +732,7 @@ async function loadAssets() {
     return r.arrayBuffer();
   }).then((b) => new Uint8Array(b));
   const [page, palette, tex, page7, texmap, zoom, o3source, o3warp1, o3warp2, o3strip, itpos, scenes,
-    o4s15, o4s16, o4star, o4map, o5map, o5blit, o5source, o5plate, o5mcube]
+    o4s15, o4s16, o4star, o4map, o5map, o5blit, o5source, o5plate, o5mcube, o2page]
     = await Promise.all([
       getBin('data/order0/page.bin'),
       getBin('data/order0/palette.bin'),
@@ -730,6 +755,7 @@ async function loadAssets() {
       getBin('data/order5/source.bin'),
       getBin('data/order5/plate.bin'),
       getBin('data/order5/mcube.bin'),
+      getBin('data/order2/page.bin'),
     ]);
   const lut = new Uint32Array(256);            // palette as the canvas wants it (ABGR)
   for (let i = 0; i < 256; i++) {
@@ -739,11 +765,13 @@ async function loadAssets() {
   assets = {
     page, palette, tex, page7, texmap, zoom, rows: itpos.rows, scenes, lut, img,
     rgba: new Uint32Array(img.data.buffer), noise2: null, noise3: null,
-    o3source, o3strip,
+    o3source, o3strip, o2page,
     o3map: new Uint16Array(o3warp1.buffer, o3warp1.byteOffset, o3warp1.length >> 1),
     o3tab: new Uint16Array(o3warp2.buffer, o3warp2.byteOffset, o3warp2.length >> 1),
   };
   if (scenes.order2 && scenes.order2.noise) assets.noise2 = new Uint8Array(scenes.order2.noise);
+  assets.tunnel1 = combineTables(scenes.order1, scenes.inter2);   // loops 1 + 2
+  assets.blurzoom = combineTables(scenes.order2, scenes.inter4);  // loops 3 + 4
   // order 4's assets: the two crossfade pages, the four starfield tables and the 4,000-word band
   // map (re/mkorder4data.py), plus the noise table, which is the demo's Watcom rand() from 1
   assets.o4s15 = o4s15;

@@ -20,8 +20,8 @@
   <div class="bar modes">
     <button id="m-capture" class="on" title="Frames captured from the original under the Unicorn harness">Captured frames</button>
     <button id="m-order0" title="Readable JavaScript port of the opening scene (music order 0)">JS port &middot; order 0</button>
-    <button id="m-order1" title="Readable JavaScript port of the rotozoom/warp scene (music order 1)">JS port &middot; order 1</button>
-    <button id="m-order2" title="Readable JavaScript port of the zoom-blit scene (music order 2)">JS port &middot; order 2</button>
+    <button id="m-order1" title="Readable JavaScript port of the tunnel passage, both loops (music orders 1-2)">JS port &middot; order 1</button>
+    <button id="m-order2" title="Readable JavaScript port of the blur/zoom passage, both loops (music orders 3-4)">JS port &middot; order 2</button>
     <button id="m-order3" title="Readable JavaScript port of the sprite/mosaic scene (music order 3)">JS port &middot; order 3</button>
     <button id="m-order4" title="Readable JavaScript port of the starfield/band scene (music order 4)" hidden>JS port &middot; order 4</button>
     <button id="m-order5" title="Readable JavaScript port of the warp/metaball scene (music order 5)" hidden>JS port &middot; order 5</button>
@@ -57,7 +57,11 @@
   the pass the demo was in then, and the timeline label reads that pass's phase, row and number.
   A seek backwards replays the order from its first pass (a few seconds of work); it runs in
   slices, so the page stays responsive and the label reads <b>seeking...</b> until the target
-  frame is drawn.</p>
+  frame is drawn. Orders 1 and 2 each cover <em>two</em> consecutive loops of the original's
+  main loop chain: order 1 is the tunnel (music orders 1 and 2, 3,550 presents, 0:33.7) and
+  order 2 the blur/zoom (music orders 3 and 4, 1,184 presents, 0:11.2), both on their measured
+  per-present clocks. The two loops between order 2 and the mosaic order (music orders 5-8,
+  about 30 s) are not ported yet, so the all-orders timeline is 241.1 s of the demo's 271.1 s.</p>
 
   <p class="note">The <b>JS port</b> button draws order 0 with <code>web/js/scenes/order00.js</code>,
   the code <code>web/tools/test-scene0.mjs</code> diffs against the harness frames. Its only assets
@@ -70,7 +74,7 @@
 
   <h2>What is done</h2>
   <table>
-    <tr><th>Orders</th><td>all nine music orders (0-8) ported to readable JavaScript in <code>web/js/scenes/</code>, the ending included: order 0 50/50 sampled and 120/120 consecutive frames, order 1 486/488 consecutive presents, order 2 19/19, order 3 1,578/1,578 (the whole order), orders 4 and 5 the whole order (448 presents each, 40/40 and 50/50 dumped frames), order 6 856/856, order 7 7,103 passes / 7,089 presents with 307/307 sampled frames, order 8 5,131 passes with the rows 162/162 and the ending 367/367 sampled frames. The all-orders mode runs them back to back with pause and seek.</td></tr>
+    <tr><th>Orders</th><td>all nine music orders (0-8) ported to readable JavaScript in <code>web/js/scenes/</code>, the ending included: order 0 50/50 sampled and 120/120 consecutive frames, order 1 both tunnel loops (3,550 presents, level 3,550/3,550, 150/150 dumped frames), order 2 both blur/zoom loops (1,184 presents, 55/55 dumped frames), order 3 1,578/1,578 (the whole order), orders 4 and 5 the whole order (448 presents each, 40/40 and 50/50 dumped frames), order 6 856/856, order 7 7,103 passes / 7,089 presents with 307/307 sampled frames, order 8 5,131 passes with the rows 162/162 and the ending 367/367 sampled frames. The all-orders mode runs them back to back with pause and seek (241.1 s; the 30 s of the demo's loops 5-6 between order 2 and order 3 are not ported).</td></tr>
     <tr><th>Archive decoder</th><td>readable JS (<code>web/js/data/ovl.js</code>), byte-exact on all 38 decoder calls of <code>ad2.dat</code> against dumps from the demo's own code</td></tr>
     <tr><th>Harness</th><td><code>re/emu.py</code>: Win32 + DirectDraw + fmod stubs, virtual clock, frame capture</td></tr>
     <tr><th>Frames</th><td>150 frames of the intro (ms 0&ndash;20730, ~133 ms apart) from the buffer the demo presents, <code>[0x864d7c]</code>, in its palette at <code>0x864a68</code></td></tr>

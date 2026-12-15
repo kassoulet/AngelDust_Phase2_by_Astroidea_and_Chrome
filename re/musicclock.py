@@ -86,14 +86,23 @@ def main():
     got = [module_ms(at, ms + 0.2)[1] for ms, _r in itpos['rows']]
     bad += report('order 0', got, rows)
 
-    # orders 1-6
-    for key in ('order1', 'order2', 'order3', 'order4', 'order5', 'order6'):
+    # orders 1-6.  The tunnel (order1 + inter2) and blur/zoom (order2 + inter4) passages are
+    # two music orders each: the player's combined table moves the second loop's measured
+    # clock onto the first loop's clock (its start_ms delta), so the same sum is checked here.
+    for key, partner in (('order1', 'inter2'), ('order2', 'inter4'),
+                         ('order3', None), ('order4', None), ('order5', None), ('order6', None)):
         t = scenes.get(key)
         if not t:
             continue
+        rows = list(t['row'])
+        ms = list(t['ms']) if t.get('ms') else None
+        u = scenes.get(partner) if partner else None
+        if u:
+            off2 = u['start_ms'] - t['start_ms']
+            rows += u['row']
+            ms = ms + [m + off2 for m in u['ms']]
         off = offsets[key]
-        ms = t.get('ms')
-        local = ms if ms else [i * 9.5 for i in range(len(t['row']))]
+        local = ms if ms else [i * 9.5 for i in range(len(rows))]
         got, orders = [], []
         for lm in local:
             o, r, _t = module_ms(at, off + lm + 0.001)
@@ -106,9 +115,10 @@ def main():
             note = ('the scene table has no measured clock: its ms is present * 9.5, so these '
                     'rows are not the harness\'s; the music starts on the right row but the '
                     'synthetic clock drifts from the tracker')
-        elif got and t['row'] and got[0] != t['row'][0]:
-            note = 'the music starts on row %d, the table on %d' % (got[0], t['row'][0])
-        bad += report(key, got, [min(r, 255) for r in t['row']], extra, note)
+        elif got and rows and got[0] != rows[0]:
+            note = 'the music starts on row %d, the table on %d' % (got[0], rows[0])
+        bad += report(key + ('+' + partner if u else ''), got, [min(r, 255) for r in rows],
+                      extra, note)
 
     # orders 7 and 8: their timeline's `ms` is the virtual clock of a continuous run whose
     # first present is the offset; the player's local clock is ms - ms[0]

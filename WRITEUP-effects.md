@@ -29,23 +29,32 @@ at `level = 256 - 4*row + trunc(10*sin(t/2))` clamped to 255, and the present sh
 "boils" with the noise and fades in over each pattern of the module. Port: `web/js/scenes/order00.js`, exact on the
 50 sampled presents and 120 consecutive ones.
 
-## Order 1 - the tunnel (`0x404efe`)
+## Order 1 - the tunnel (`0x404efe`) and its second loop (`0x4050cf`)
 
 The first real effect: a circular texture (order 1's page 7 is *not* the background) with a **rotozoomed band**
 drawn over it every frame (`0x41a0e0`: copy 64,000 bytes of the circular 128,000-byte texture, then `0x41a1ba`
 draws the band from texture 6 - 320 columns x 5 scanlines per texel row through the 16.16 tables at
 `0x842928`/`0x863a28`), then `0x41b4a0` **warps it polar**: a 320x200x3 map (`0x5178b8`: angle, radius, third byte)
 gives `u`/`v`, the row table `0x5177b8` bends `v`, and a 256x256 dword table (`0x5466b8`) turns `(u,v)` into a
-source offset. The tunnel frame is then crossfaded with the dithered LIES page at `4*row + trunc(30*sin(t))` with
-`t` frozen at 421.2073. The band's first 33 rows move with the carry described in the asm write-up.
+source offset. The tunnel frame is then crossfaded with the dithered LIES page at `4*row + trunc(30*sin(t))`.
+The frame time `t` (`0x8764b0`) moves: the 16 ms timer adds 0.1 per tick from loop 1's entry. The next loop
+(`0x4050cf`..`0x405287`, module order 2) is the **same code again**: it dithers page 11 (`0x7b2a28`, the page
+order 2 blurs) and crossfades at `0xff - 4*row + trunc(30*sin(2t))` clamped to [0, 255], with the rotozoom
+knobs, the scratch frame and the scroll carried over. Both loops are one readable scene (`variant` 1 and 2):
+the level matches the demo's run on all 3,550 presents and 150/150 dumped frames are byte for byte. The band's
+first 33 rows move with the carry described in the asm write-up.
 
-## Order 2 - blur and zoom (`0x4052b2`)
+## Order 2 - blur and zoom (`0x4052b2`) and its second loop (`0x4053ad`)
 
-A softer one: the page at `0x7b2a28` is **blurred in place** (`0x41a454`, the four-neighbour average
-`(p[-1]+p[1]+p[-320]+p[320])>>2` walked forward), dithered into the frame (`0x401180`), and a texture
+A softer one: the page at `0x7b2a28` (archive entry 11) is **blurred in place** (`0x41a454`, the four-neighbour
+average `(p[-1]+p[1]+p[-320]+p[320])>>2` walked forward), dithered into the frame (`0x401180`), and a texture
 (archive entry 14) is **added zoomed** on top (`0x419a75`, the self-patching blit) at `(160,100)` with
-`zoom = 0xfac80000` on the order's first row and `((row << 6) - 0x538) << 16` after, so the picture zooms in.
-The same blit is the demo's most reused routine.
+`zoom = 0xfac80000` on a row 0 after the first row and `(200 - 24*row) << 16` otherwise, so the picture zooms in.
+The loop after it (`0x4053ad`..`0x40550f`) clears, blurs and dithers the same page (the noise window runs on
+from loop 3) and zooms only when the page flag is set: `((row << 6) - 0x538) << 16` on rows > 0 and
+`0x0ac80000` on a row 0 after a row 0; its level is computed and never read. Both loops are one scene
+(`variant` 3 and 4), 55/55 dumped frames byte for byte over 1,184 presents (789 + 395). The same blit is the
+demo's most reused routine.
 
 ## Order 3 - the mosaic (`0x405e8b`)
 
@@ -122,6 +131,7 @@ passes (`re/o8join.py`, `web/tools/test-o8join.mjs`). A row not in the order-8 t
 ## What the ports do not reproduce
 
 The demo's timing on a real machine, the music's mix (the module is only read for its position; the player plays it
-through libopenmpt, not fmod), and the frames the demo presents through the tracker orders between two scenes on the
-all-orders timeline (the port runs the scenes back to back, each on its measured present clock). Nothing has been
-compared against DOSBox or a real PC. See the README's "what is exact / what is not".
+through libopenmpt, not fmod), and the two loops between order 2 and the mosaic order (loop 5 `0x405577` and loop 6
+`0x40599c`, module orders 5-8, ~30 s of the demo's 271.1 s) on the all-orders timeline (the other loops are on
+their measured clocks). Nothing has been compared against DOSBox or a real PC. See the README's "what is exact /
+what is not".

@@ -292,6 +292,23 @@ one timeline (<b>JS port &middot; all orders</b>), with the same seek.</p>
   row over 256 rows, so it reads all 65,536 bytes of entry 14 - a 64,000-byte dump looks like a
   different source, and that is what hid the answer for a while. Off the zoom square the frame
   is exactly <code>blur(page) + noise(window) &gt;&gt; 1</code>.</p>
+  <p>Session 42 ran the demo's whole main chain from its first present
+  (<code>re/fullrun.py</code>) and mapped the loops: each tracker order has its own hand-written
+  loop, and the ported "order 1" and "order 2" are each <b>two</b> of them. After loop 1
+  (<code>0x404efe</code>) the original runs loop 2 (<code>0x4050cf</code>), the same tunnel
+  with page 11 and level <code>0xff - 4*row + trunc(30*sin(2t))</code> clamped, and its timer
+  moves <code>t</code> (the port had frozen it); after loop 3 (<code>0x4052b2</code>) loop 4
+  (<code>0x4053ad</code>) clears, blurs and dithers the same page and zooms only when the page
+  flag is set. Both passages are now one scene and one mode each, on the per-present tables
+  <code>web/tools/mkfullrun.mjs</code> writes from the run (<code>scenes.order1</code> +
+  <code>scenes.inter2</code>, <code>scenes.order2</code> + <code>scenes.inter4</code>): the
+  tunnel's level matches on all 3,550 presents and <b>150 of 150 dumped frames</b> are byte for
+  byte (loop 1 2,104 + loop 2 1,446, the seam included), the blur/zoom's <b>55 of 55</b>
+  (789 + 395). The player's order 2 page is archive entry 11
+  (<code>data/order2/page.bin</code>, the page the demo really blurs) and its noise window
+  starts at 27,872 (<code>0x6ce0</code>) where the tunnel hands it over. The next two loops,
+  loop 5 (<code>0x405577</code>) and loop 6 (<code>0x40599c</code>, module orders 5-8, ~30 s)
+  are not ported yet.</p>
 
   <h2>The music</h2>
   <p>The player ships the demo's own <code>AD2.IT</code> and plays it with <b>libopenmpt</b>
@@ -303,13 +320,14 @@ one timeline (<b>JS port &middot; all orders</b>), with the same seek.</p>
   scene on; <code>re/mkmusicmap.py</code> measures those positions with libopenmpt and writes
   <code>web/data/music.json</code> (order 0 at 0 s, order 2 at 53.7 s, order 8 at 222.4 s). The
   all-orders sequence uses each part's own offset, so the music jumps where the picture cuts
-  (the gaps between the orders are still not modelled). fmod's mix is not reproduced, and no
+  (the one remaining gap, the loops 5-6 between order 2 and order 3, is still not modelled). fmod's mix is not reproduced, and no
   comparison of the two renderings has been made.</p>
   <p>A mute button and a volume slider (<code>M</code>) scale the module's gain; the measured
   peak is 0.833, so unity does not clip. <code>re/musicclock.py</code> checks the position
-  against the harness rows for every present: **13 of 16,905 presents differ**, each by one row
-  at a row boundary (order 0 64/64, order 1 487/488, orders 2-6 exact, order 7 7,095/7,103,
-  order 8 5,127/5,131), and the module order matches every present. Orders 2-6's scene tables
+  against the harness rows for every present: <b>15 of 20,362 presents differ</b>, each by one row
+  at a row boundary (order 0 64/64, order 1 + loop 2 3/3,550, order 2 + loop 4 0/1,184,
+  orders 3-6 exact (1,578 + 448 + 448 + 856), order 7 7,095/7,103, order 8 5,127/5,131), and
+  the module order matches every present. Orders 2-6's scene tables
   used to fake the clock with <code>present x 9.5 ms</code>; <code>re/clockrun.py</code> recorded
   the harness clock of every present (13,326 to the end of order 6) and
   <code>web/tools/mkscenes.mjs</code> now takes each table's <code>ms</code> and
@@ -318,18 +336,20 @@ one timeline (<b>JS port &middot; all orders</b>), with the same seek.</p>
 
   <h2>What is exact / what is not</h2>
   <table>
-    <tr><th>Exact</th><td>the archive layout; the decoder in Python and in JS, all 38 calls byte for byte; the colour table as the demo expands it; the noise LCG, the fade table and the first scene's frames; order 1's tables and 486/488 of its presents; order 2's chain (19/19 dumped presents); order 3's whole chain (1,578/1,578 dumped presents, rows 0-63, the whole order); the sprite routines <code>0x41a4b6</code>/<code>0x41a487</code> (0 bytes differ on direct calls); order 4's starfield <code>0x4240e7</code>, band <code>0x4251f0</code>, crossfade <code>0x418abf</code> with entries 15 and 16,   sine table <code>0x402439</code>, its whole frame chain on 8 presents with the counters set (0 bytes differ on direct calls of the demo's own code) and 40 of the order's own 448 presents from the demo's timeline, replayed from its first; order 5's six zoom blits (96/96 arguments, 16/16 frames), its warp <code>0x4252d0</code> (3 maps, 0 bytes differ), its shade <code>0x42580d</code> and plate <code>0x4257be</code> (0 bytes differ, 3 scrolls), the line drawer <code>0x426634</code> (15/15 direct calls, and the 2,442 calls of one metaball present replay to the demo's frame), and order 5's metaball <code>0x4040e8</code> with its helpers <code>0x40394d</code>, <code>0x403a73</code>, <code>0x403bf5</code>, <code>0x403556</code> (411 meshes, 2,442 line calls in the same order, 9,768/9,768 arguments and 5/5 frames equal; the lazy field's computed cells are exact, 305 values differ in the last bit only), and order 5's whole chain on 5 presents from the demo's own timeline (from the six blits through warp, metaball, shade and plate to the presented frame, whole frames) and order 5's whole order (448 presents over 15.0 s, 50/50 dumped frames byte for byte); order 6's three drawing routines <code>0x425776</code>, <code>0x4250f8</code> and <code>0x425350</code> with its helpers <code>0x425464</code>, <code>0x425414</code>, <code>0x425442</code> and <code>0x42571d</code> (0 bytes differ on 4 direct cases each: frames, tables, ramp, source buffer), and the saturated add <code>0x41873d</code> with entries 20 and 21 (4 direct cases and the loop's three-call block on 4 glow/page combinations, 0 bytes differ), and order 6's whole order (856/856 presents of the demo's own timeline, from its setup through the strip, tunnel, band and adds, with the tunnel page and the band's sine table); order 3's warp with the timer's moving <code>t</code> (1,578/1,578 presents); order 7's three phases as one sequence (7,103 passes / 7,089 presents, every pass's phase and <code>cur</code> and present count exact, 307/307 sampled frames byte for byte); order 8's row/credits phase (1,579 passes, flag and row history 1,579/1,579, 162/162 sampled frames and palettes byte for byte)</td></tr>
+    <tr><th>Exact</th><td>the archive layout; the decoder in Python and in JS, all 38 calls byte for byte; the colour table as the demo expands it; the noise LCG, the fade table and the first scene's frames; order 1's tables and the tunnel passage (loops 1 + 2: level 3,550/3,550, 150/150 dumped frames over 3,550 presents); order 2's chain and loop 4 (55/55 dumped frames over 789 + 395 presents); order 3's whole chain (1,578/1,578 dumped presents, rows 0-63, the whole order); the sprite routines <code>0x41a4b6</code>/<code>0x41a487</code> (0 bytes differ on direct calls); order 4's starfield <code>0x4240e7</code>, band <code>0x4251f0</code>, crossfade <code>0x418abf</code> with entries 15 and 16,   sine table <code>0x402439</code>, its whole frame chain on 8 presents with the counters set (0 bytes differ on direct calls of the demo's own code) and 40 of the order's own 448 presents from the demo's timeline, replayed from its first; order 5's six zoom blits (96/96 arguments, 16/16 frames), its warp <code>0x4252d0</code> (3 maps, 0 bytes differ), its shade <code>0x42580d</code> and plate <code>0x4257be</code> (0 bytes differ, 3 scrolls), the line drawer <code>0x426634</code> (15/15 direct calls, and the 2,442 calls of one metaball present replay to the demo's frame), and order 5's metaball <code>0x4040e8</code> with its helpers <code>0x40394d</code>, <code>0x403a73</code>, <code>0x403bf5</code>, <code>0x403556</code> (411 meshes, 2,442 line calls in the same order, 9,768/9,768 arguments and 5/5 frames equal; the lazy field's computed cells are exact, 305 values differ in the last bit only), and order 5's whole chain on 5 presents from the demo's own timeline (from the six blits through warp, metaball, shade and plate to the presented frame, whole frames) and order 5's whole order (448 presents over 15.0 s, 50/50 dumped frames byte for byte); order 6's three drawing routines <code>0x425776</code>, <code>0x4250f8</code> and <code>0x425350</code> with its helpers <code>0x425464</code>, <code>0x425414</code>, <code>0x425442</code> and <code>0x42571d</code> (0 bytes differ on 4 direct cases each: frames, tables, ramp, source buffer), and the saturated add <code>0x41873d</code> with entries 20 and 21 (4 direct cases and the loop's three-call block on 4 glow/page combinations, 0 bytes differ), and order 6's whole order (856/856 presents of the demo's own timeline, from its setup through the strip, tunnel, band and adds, with the tunnel page and the band's sine table); order 3's warp with the timer's moving <code>t</code> (1,578/1,578 presents); order 7's three phases as one sequence (7,103 passes / 7,089 presents, every pass's phase and <code>cur</code> and present count exact, 307/307 sampled frames byte for byte); order 8's row/credits phase (1,579 passes, flag and row history 1,579/1,579, 162/162 sampled frames and palettes byte for byte)</td></tr>
     <tr><th>Measured, not exact</th><td>the captured frames and the sampled scene frames: one valid run of the demo under a virtual clock, not what a real PC interleaves; the tracker position is libopenmpt's, not fmod's</td></tr>
-    <tr><th>Not done</th><td>nothing after order 8 (it is the demo's last scene: after its <code>ret</code> at <code>0x4087fc</code> the program shuts down and exits); timeline and seek over the whole demo (the ported orders run in sequence on one timeline, each on its measured present clock, but the frames the original presents through the tracker orders between two scenes are not modelled, so the music jumps at each cut)</td></tr>
+    <tr><th>Not done</th><td>nothing after order 8 (it is the demo's last scene: after its <code>ret</code> at <code>0x4087fc</code> the program shuts down and exits); the two loops between order 2 and the mosaic order (loop 5 <code>0x405577</code> and loop 6 <code>0x40599c</code>, module orders 5-8, ~30 s of the demo's 271.1 s) are not ported, so the all-orders timeline is 241.1 s and jumps from order 2's blur passage to the mosaic order</td></tr>
   </table>
   <p>Nothing here has been compared against DOSBox or a real machine. The player was checked in
   headless Chrome (<code>web/tools/test-player.mjs</code>): it loads, plays, pauses, seeks, keeps
   the 4:3 aspect and runs the port modes without console errors. This machine has no Chrome, so
   that script's new order-7 block has not been run; the checks were run instead in headless
-  Firefox over WebDriver BiDi (<code>web/tools/fftest.mjs</code>: 39/39, including orders 5, 7 and 8, the music and the mute/volume controls).
+  Firefox over WebDriver BiDi (<code>web/tools/fftest.mjs</code>: 57/57, including orders 1, 2,
+  5, 7 and 8, the music and the mute/volume controls).
   That run also compares the canvas with the port replayed in node from the shipped data
-  (<code>web/tools/o7frame.mjs</code>): at presents 1775, 3543 and 5319 all 256,000 RGBA bytes
-  are identical. Replaying order 7 costs 0.3-1.1 ms per pass, so a seek from its first pass to
+  (<code>web/tools/o7frame.mjs</code>, <code>o12frame.mjs</code> for orders 1 and 2): at order
+  7's presents 1775, 3543 and 5319 all 256,000 RGBA bytes are identical, and so are order 1's
+  and order 2's at four seeks each (one per loop and both sides of the seam). Replaying order 7 costs 0.3-1.1 ms per pass, so a seek from its first pass to
   50 % is about 3.5 s of work; it now runs in ~8 ms slices (the page answered 20 ms timers
   within 32 ms over a second of polling during a seek, and the label reads
   <code>seeking...</code> until the frame is drawn), and the slider is debounced by 80 ms in

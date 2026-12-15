@@ -14,8 +14,12 @@ builds it from `web/` with `.github/workflows/pages.yml` on every push to `main`
 > calls a palette API), the whole frame path is mapped, and **every music order (0 to 8, the
 > ending) is a readable JS port** (`web/js/scenes/`, one module per order, shared effects in
 > `web/js/effects/`), each checked byte for byte against frames the demo itself presented.
-> The site player switches between the captured frames and the ports, and an `all orders`
-> mode runs them in sequence on one timeline with pause and seek. The music plays through
+> The demo's main function is one loop per tracker order: the ported orders 1 and 2 each cover
+> **two** consecutive loops (the tunnel 1+2 and the blur/zoom 3+4, measured from one continuous
+> run of the demo, `re/fullrun.py`), while the two loops between order 2 and the mosaic order
+> (module orders 5-8, ~30 s) are not ported yet. The site player switches between the captured
+> frames and the ports, and an `all orders` mode runs the ported parts in sequence on one
+> timeline (241.1 s) with pause and seek. The music plays through
 > libopenmpt (see [Music](#music-the-module-through-libopenmpt)). Everything below marked
 > *measured* was run; everything else is a plan.
 
@@ -192,8 +196,9 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   rebuilds the 256-byte row-offset table at `0x5177b8` (`0x4027e6`), warps the scratch through
   the polar tables (`0x41b4a0`: per pixel `u = uv[3i]`,
   `v = uv[3i+1] + rowtab[uv[3i+1]]`, `dst[i] = src[W[((v&0xff)<<8) | u]]`), and crossfades that
-  tunnel frame with the dithered LIES page at `level = 4*row + trunc(30*sin(t))` with `t`
-  frozen at 421.2073 (`0x8764b0` stops advancing in this order).  The port
+  tunnel frame with the dithered LIES page at `level = 4*row + trunc(30*sin(t))`.  (The earlier
+  port froze `t` at 421.2073 because the pre-session-22 harness dumps had no running timer;
+  the demo's 16 ms timer moves it - see the session-42 bullet below.)  The port
   (`web/js/scenes/order01.js`, `web/js/effects/polar.js`) builds the polar map, the warp table,
   the sine tables, the row table and the 65,536-word column table in JS from archive entries 4,
   5, 6 and 7 - no dumped tables - and every one of them is byte-identical to the original's:
@@ -225,6 +230,26 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   checked row by row: `re/rowprobe3.py` records 30,400 registers (all 95 drawn rows x 320
   columns) and the port reproduces every one, and `re/rowdump.py`'s after-row frames are 0
   bytes different from the port's.
+- **Exact, the tunnel passage is two loops (orders 1 + 2, session 42)**: the demo's main
+  function is a chain of one loop per tracker order (`0x40488f`..`0x4087fc`, 24 present call
+  sites).  A continuous run from the demo's own start (`re/fullrun.py`) records every present
+  and dumps its frame; it shows the present after order 1's loop is **loop 2**
+  (`0x4050cf`..`0x405287`, module order 2, 1,446 presents, 39,996..53,731 ms on the harness
+  clock): the same tunnel code (rotozoom knobs, scratch and scroll carried over) with dithered
+  page 11 (`0x7b2a28`) and level `0xff - 4*row + trunc(30*sin(2*t))` clamped to [0, 255].  The
+  order-1 port had frozen `t` (the 16 ms timer sets `[0x8764ac]` = 0.1 at loop 1's entry, so
+  `t` moves from 421.207 at 20,008 ms to 546.104 by 39,994 ms) and stopped at loop 1.
+  `Order1Scene.render(row, window, t, variant)` now takes the measured `t` per present and
+  draws both loops: **the level matches the run on all 3,550 presents and 150 of 150 dumped
+  frames are byte for byte** (loop 1 2,104 + loop 2 1,446 presents, the seam 4209/4210
+  included); the old first-present scratch misses are gone (the scratch allocation is zero at
+  loop 1's entry from the demo's own start).  `FULLRUN=/tmp/ad2/fullrun node
+  web/tools/test-fullrun.mjs` prints `ok   tunnel tables cover the run - 2104 + 1446 presents,
+  run has 3550`, `ok   tunnel: level matches the run on every present - 3550 presents, 0
+  differ`, `ok   tunnel: dumped frames byte for byte (loop 1 2104 + loop 2 1446) - 150/150
+  exact`.  `web/tools/mkfullrun.mjs` writes the two tables (`scenes.order1`, `scenes.inter2`)
+  from the run's meta; the player's `order 1` mode runs both loops (3,550 presents, 0:33.7) on
+  the measured clock, one scene across the seam.
 - **Exact, order 2's chain** (loop `0x4052b2`, sessions 10-11): per present `0x41872a` clears
   the frame (`rep stosd`), `0x41a454` blurs the page at `0x7b2a28` in place, `0x401180` dithers
   it into the frame, and `0x419a75` adds archive entry 14 zoomed **on every frame** - with
@@ -248,14 +273,29 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   and `0x401187` adds `0x367` per pass, wrapping to 0 at `0xfa00`; the test takes the value
   `re/o2probe.py` dumped at the first present and walks the chain from there.  The sprite
   routines `0x41a4b6` / `0x41a487` are exact too, called directly in the harness
-  (`re/spriteProbe.py`): 0/4000 and 0/64000 bytes differ.
+  (`re/spriteProbe.py`): 0/4000 and 0/64000 bytes differ.  **Session 42:** the present after
+  loop 3 is **loop 4** (`0x4053ad`..`0x40550f`, module order 4, 395 presents, 61,236..64,979 ms):
+  clear, blur the same page, dither, then the zoom gated by the page flag (`zoomForRow4`: row 0
+  flag 0 `0xfac80000`, row 0 flag 1 `0x0ac80000`, row > 0 flag 1 `((row << 6) - 0x538) << 16`,
+  row > 0 flag 0 none - its level is computed and never read).  The player's `order 2` mode had
+  been given order 0's page (entry 10) and a window chain starting at 0; the real page is entry
+  11 (`data/order2/page.bin`) and the window at the tunnel's exit is 27,872 (`0x6ce0`, the value
+  `re/o2probe.py` had dumped).  With `Order2Scene.frame(row, started, window, variant)`
+  (`variant` 3 = loop 3, 4 = loop 4) the two loops are **55 of 55 dumped frames byte for byte**
+  over 789 + 395 presents (seam 6444/6445 included), and the mode is the whole passage (1,184
+  presents, 0:11.2); the same test prints `ok   blur/zoom tables cover the run - 789 + 395
+  presents, run has 1184` and `ok   blur/zoom: dumped frames byte for byte (loop 3 + loop 4) -
+  55/55 exact`.  Both passages are also checked in the browser: `web/tools/fftest.mjs` replays
+  them in node (`web/tools/o12frame.mjs`) and the canvas is identical at four seeks per mode.
 - **Not exact, the rest**: the DirectDraw surface the demo locks (`0x864d80` -> buffer
   `0x2002d000`) is **blank** at Lock, Unlock and Blt, and a 12 M instruction write histogram
   shows no writes into either surface buffer, so the surface path is not the one that gets the
   picture. The Win32 port's frame timing against a real machine is not measured at all.
   Nothing has been compared against DOSBox or a real PC. `AD2.IT` is played through
-  libopenmpt in the player, but not compared with fmod's mix (fmod is not run). Orders 0, 1, 2 and 3 are ported and exact against the
-  harness. The sprite/mosaic order (`0x405e8b`) is complete: its warp copy `0x41996c` (a
+  libopenmpt in the player, but not compared with fmod's mix (fmod is not run). Orders 0-8
+  are ported and exact against the harness, with one gap: the two loops between order 2's blur
+  (loop 4 ends at 64,979 ms) and the mosaic order (loop 7 = ported "order 3", first present
+  94,963 ms), module orders 5-8, ~30 s, are not ported. The sprite/mosaic order (`0x405e8b`) is complete: its warp copy `0x41996c` (a
   640x400 word map at `0x5885f8`, archive entry 0 as the second table at `0x6055f8`, and the two
   scroll bytes from the loop's sine/cosine block), the mode-3 dither of the warped page into the
   frame, the 13 gated 80x50 sprite adds, the end-of-order brightness add (`0x418781`) and the
@@ -656,7 +696,7 @@ is not reproduced.
   | mode | module order | offset (ms) |
   |---|---|---|
   | order 0 | 0 | 0 |
-  | order 1 | 1 | 20,006.0 |
+  | order 1 | 1 | 20,008.0 |
   | order 2 | 3 | 53,733.0 |
   | order 3 | 9 | 94,963.0 |
   | order 4 | 11 | 109,954.0 |
@@ -666,7 +706,8 @@ is not reproduced.
   | order 8 | 26 | 222,383.0 |
 
   Orders 1-6 use the harness clock of the scene's **first present** (`start_ms` in
-  `scenes.json`, recorded by `re/clockrun.py`), and orders 7 and 8 use their continuous runs'
+  `scenes.json`, recorded by `re/clockrun.py`; order 1's 20,008.0 ms is from session 42's
+  continuous run `re/fullrun.py`), and orders 7 and 8 use their continuous runs'
   own first-present time (154,919 and 222,383 ms); the offset is that time, rounded up to
   0.1 ms. The all-orders sequence takes each part's offset, so the music jumps where the
   picture cuts.
@@ -674,8 +715,9 @@ is not reproduced.
   peak is 0.8334 at unity, so the default is full scale and does not clip.
 - **Checked, the position**: `re/musicclock.py` asks libopenmpt for the row at the player's
   module time for every present of every ported order and compares it with the harness's row.
-  **13 of 16,905 presents differ**, each by one row at a row boundary: order 0 **64/64**,
-  order 1 **487/488**, orders 2-6 **exact** (789/789, 1,578/1,578, 448/448, 448/448, 856/856),
+  **15 of 20,362 presents differ**, each by one row at a row boundary: order 0 **64/64**,
+  order 1 + its loop 2 **3/3,550** (the first present and the two seam rows), order 2 + its
+  loop 4 **0/1,184**, orders 3-6 **exact** (1,578/1,578, 448/448, 448/448, 856/856),
   order 7 **7,095/7,103** and order 8 **5,127/5,131**; the module order matches every present.
   Orders 2-6 used to fake their clock with `present x 9.5 ms`; session 39's one-pass
   `re/clockrun.py` recorded the harness clock of every present (13,326 of them to the end of
@@ -691,11 +733,14 @@ is not reproduced.
 
 ## Next steps
 
-1. The demo's own timeline between the scenes is not modelled: the port runs the orders back
-   to back, each on its measured present clock, while the original keeps presenting frames
-   through the tracker orders between two scenes and jumps the music to the next scene's
-   section at each cut.  A timeline over the whole demo (271.1 s) needs those interludes
-   measured and ported.
+1. The whole-demo chain still has one gap.  Session 42's continuous run (`re/fullrun.py`)
+   mapped the demo's loops (one per tracker order) up to the mosaic order: loop 1 + loop 2 are
+   the ported "order 1" (orders 1-2), loop 3 + loop 4 the ported "order 2" (orders 3-4); then
+   the original runs **loop 5** (`0x405577`..`0x405938`, module orders 5-6, from 64,981 ms) and
+   **loop 6** (`0x40599c`..`0x405ce0`, module orders 7-8, from 79,972 ms) before loop 7 = ported
+   "order 3" starts at 94,963 ms.  Those two loops (~30 s of the demo's 271.1 s) are not
+   ported: they use routines not seen elsewhere (`0x41b61d`/`0x41b623`, `0x4198cc`, the
+   `0x4028c5`/`0x402875` table builders).  The ported all-orders timeline is 241.1 s.
 2. The probe dumps live under `/tmp/ad2` and are not in the repo; after a wipe the order
    tests need their dump regenerated (`re/o1probe.py`, `re/o2probe.py`, `re/o3probe.py`,
    `re/o4run.py`, `re/o5stages.py`, `re/o6run.py`, `re/o7seq.py`, `re/o8probe.py`,

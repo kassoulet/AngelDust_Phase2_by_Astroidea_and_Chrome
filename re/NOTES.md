@@ -2843,3 +2843,79 @@ the image (`objdump -D -j AUTO -j DGROUP ad2.exe`) finds only the load setup (`0
   steps; `web/porting.html` (order 1 line, order 3 1,578/1,578, hand-off, "Not done");
   `web/index.html` (all nine orders, what is done); `WRITEUP-effects.md` (order 3 count,
   order 8 hand-off, what is not reproduced); write-ups HTML regenerated.
+
+## Session 42 (2026-12-15): the main chain of loops, and the two loops behind "order 1" and "order 2"
+
+- **The chain.** The demo's main function (`0x40488f`..`0x4087fc`) is a chain of hand-written
+  loops, one per tracker order, with 24 present call sites.  A new continuous probe,
+  `re/fullrun.py`, runs the demo from its first present - no jump, no seeded state: the archive
+  decode, the palette, the noise table and the 16 ms timer are the demo's own - and records
+  every present: `{n, ret (the present call's return address), row, pages, cur (tracker order),
+  win ([0x87646c] after the advance), used (the window at 0x423fbc when the frame was dithered),
+  t ([0x8764b0]), level, flag, ms (harness clock)}`.  `meta.json` is rewritten every 200
+  presents; the presented buffer is dumped every 25th present plus the first 4 of each `ret`
+  block (`pNNNNN.bin`).  Run: `cd re && ~/venv/bin/python3 fullrun.py /tmp/ad2/fullrun` (~50 min
+  for the whole demo).  Measured blocks at commit time (n is the global present index):
+
+  | ret | loop | module orders | presents | ms | port |
+  |---|---|---|---|---|---|
+  | `0x404e78` | 0 (`0x404d3c`) | 0 | 0..2105 (2,106) | 0..20,006 | order 0 |
+  | `0x405059` | 1 (`0x404efe`) | 1 | 2106..4209 (2,104) | 20,008..39,994 | order 1, variant 1 |
+  | `0x40523c` | 2 (`0x4050cf`) | 2 | 4210..5655 (1,446) | 39,996..53,731 | order 1, variant 2 |
+  | `0x40533d` | 3 (`0x4052b2`) | 3 | 5656..6444 (789) | 53,733..61,219 | order 2, variant 3 |
+  | `0x4054ca` | 4 (`0x4053ad`) | 4 | 6445..6839 (395) | 61,236..64,979 | order 2, variant 4 |
+  | `0x405938` | 5 (`0x405577`) | 5-6 | 6840..8417 (1,578) | 64,981..79,970 | not ported |
+  | `0x405ce0` | 6 (`0x40599c`) | 7-8 | 8418..9995 (1,578) | 79,972..94,961 | not ported |
+  | `0x406081` | 7 (`0x405d36`) | 9-11 | 9996.. | 94,963.. | order 3 |
+
+  (The run went on to the end of the demo after this commit; the log below has the final
+  totals.)  The noise mode is 1 from load and the window never resets between loops 0-4: at
+  loop 3's first present it is 27,872 (`0x6ce0`), the value `re/o2probe.py` had dumped, and
+  loop 4's first present uses 6,097.
+- **Loop 2 is loop 1 again.**  `0x4050cf`..`0x405287`: the same tunnel (rotozoom `0x41a0e0`,
+  row table `0x4027e6`, warp `0x41b4a0`, crossfade `0x418abf`) with the scratch allocation,
+  the scan knobs and the scroll (`0x86510c`) carried over from loop 1, the dithered page 11
+  (`0x7b2a28`, not loop 1's entry 10) and `level = 0xff - 4*row + trunc(30*sin(2t))` with the
+  row-0-after-row-0 base set to 0 and clamped to [0, 255].  The earlier session-21/22 loop map
+  already showed this; what was missing was measuring it from the demo's own state.
+- **Order 1's frozen `t`.**  The port had frozen `t` at 421.2073 because the pre-session-22
+  dumps did not run the timer.  The real `t` runs: `[0x8764ac]` = 0.1 per 16 ms tick from
+  loop 1's entry (timer set at the loop 0 exit `0x404ecf`), 421.207 at n 2106 and 546.104 by
+  n 4209.  `Order1Scene.render(row, window, t, variant)` takes it per present; recomputing the
+  old dumps with their frozen `t` still matches, and against the full run the level matches
+  on all 3,550 presents and 150/150 dumped frames are byte for byte (the old two first-present
+  misses are gone: from the demo's own start the scratch allocation is zero at loop 1's
+  entry).
+- **Loop 4 is loop 3's sibling.**  `0x4053ad`..`0x40550f`: clear, blur page 11, dither, then
+  the zoom gated by the page flag: row 0 flag 0 -> `0xfac80000`, row 0 flag 1 -> `0x0ac80000`,
+  row > 0 flag 1 -> `((row << 6) - 0x538) << 16`, row > 0 flag 0 -> none (its level computation
+  `0x4053c5..0x40541a` is stored at `0x876514` and never read).  `Order2Scene.frame(row,
+  started, window, variant)` takes the real window and `variant` 4; one bug caught by the
+  rows > 0 frames: `zoomForRow4` compared `started === 1` while the caller passed a boolean.
+  Result: 55/55 dumped frames byte for byte over 789 + 395 presents.
+- **The player had the wrong page and window for order 2.**  `makeOrder2` passed order 0's page
+  (entry 10) where the demo blurs entry 11 (`0x7b2a28`), and `scenes.order2.win` was a chain
+  from 0 instead of the real one.  Now: `web/data/order2/page.bin` = archive entry 11 (written
+  by `web/tools/mkscenes.mjs`), tables from `web/tools/mkfullrun.mjs` (`scenes.order1`,
+  `scenes.inter2`, `scenes.order2`, `scenes.inter4`), and the player combines 1+2 and 3+4 into
+  one mode each (`combineTables`; one scene across the seam): order 1 is 3,550 presents /
+  0:33.7, order 2 1,184 presents / 0:11.2.  The blur's 320-byte halos read the 1,536-byte gaps
+  between the archive pages in the demo's memory, which are zero (entry 9's tail is not
+  adjacent: `0x7a2a28 + 0xfa00 = 0x7b2428`, the page sits at `0x7b2a28`), so the zero halo
+  stays exact.
+- **Tools and numbers.**  `web/tools/mkfullrun.mjs` writes the four tables (first, start_ms,
+  ms relative to start_ms, row, win = used, t); `web/tools/test-fullrun.mjs` replays the two
+  passages against the run (`FULLRUN=/tmp/ad2/fullrun node web/tools/test-fullrun.mjs`: tunnel
+  3,550 presents level exact, 150/150 frames; blur/zoom 1,184 presents, 55/55 frames);
+  `web/tools/o12frame.mjs` replays them in node as the player builds them and `web/tools/
+  fftest.mjs` compares the canvas at four seeks per mode (all identical) - 57/57 checks pass
+  in headless Firefox.  `re/musicclock.py` now checks the combined passages: order 1 + loop 2
+  3/3,550 differ (one row at boundaries), order 2 + loop 4 0/1,184; total 15/20,362 presents
+  differ (was 13/16,905).  `re/mkmusicmap.py`: order 1 offset 20,008.0 ms (was 20,006.0).
+  Ported sequence total: 241.1 s of the demo's 271.1 s; the gap is loops 5-6 (64,981..94,963 ms,
+  ~30 s), which use routines not ported yet (`0x41b61d`/`0x41b623`, `0x4198cc`, the
+  `0x402875`/`0x4028c5` table builders).
+- **Docs**: README (work-in-progress block, order 1 and order 2 bullets, exactness, music
+  table and counts, next step 1), `web/porting.html` (loop passages paragraph, music numbers,
+  exact/not-done rows), `web/index.html` (buttons, work in progress, what is done),
+  `WRITEUP-effects.md` (order 1 and order 2 sections, what is not reproduced), write-ups HTML.

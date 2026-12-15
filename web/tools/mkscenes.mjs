@@ -4,6 +4,8 @@
 //   data/order1/page7.bin    archive call 7  (page 7, what the copy slides through the scratch)
 //   data/order1/texmap.bin   archive call 5  (block 0x4045da turns into the column-offset table)
 //   data/order2/zoom.bin     archive entry 14 (source of the zoom blit at 0x812a28)
+//   data/order2/page.bin     archive entry 11 (the page at 0x7b2a28 that loops 2-4 dither and
+//                            order 2 / loop 4 blur in place)
 //   data/order3/source.bin   archive entry 2 (the sprite/mosaic order's warp source, 0x7d2a28)
 //   data/order4/source15.bin archive entry 15 (order 4's first crossfade source, 0x822a28)
 //   data/order4/source16.bin archive entry 16 (order 4's second crossfade source, 0x802a28)
@@ -39,6 +41,7 @@ put('order1/tex.bin', archive.decode(TEX_CALL));
 put('order1/page7.bin', archive.decode(SCROLL_CALL));
 put('order1/texmap.bin', archive.decode(TEXMAP_CALL));
 put('order2/zoom.bin', archive.decode(ZOOM_CALL));
+put('order2/page.bin', archive.decode(11));   // the page 0x7b2a28 loops 2-4 dither and blur
 put('order3/source.bin', archive.decode(2));
 put('order4/source15.bin', archive.decode(15));
 put('order4/source16.bin', archive.decode(16));

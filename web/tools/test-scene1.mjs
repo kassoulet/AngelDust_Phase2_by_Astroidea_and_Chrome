@@ -128,7 +128,10 @@ if (fs.existsSync(FRAMEDIR + '/frames.json')) {
   for (let i = 0; i < meta.length; i++) {
     // frame_oracle records the window this present actually used; fall back to the advance chain
     const win = meta[i].used !== undefined ? meta[i].used : wins[FIRST + i];
-    const { pixels } = scene.render(meta[i].row, win);
+    // the frame time 0x8764b0: the pre-session-22 dumps have it frozen; a dump that recorded
+    // the moving timer has its own t per present
+    const { pixels } = scene.render(meta[i].row, win,
+      meta[i].t !== undefined ? meta[i].t : T_FROZEN);
     const want = fs.readFileSync(`${FRAMEDIR}/${meta[i].file}`);
     if (Buffer.from(pixels).equals(want)) found++;
     else {

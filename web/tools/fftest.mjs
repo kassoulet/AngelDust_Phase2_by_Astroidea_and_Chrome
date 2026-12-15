@@ -18,6 +18,7 @@ import path from 'path';
 import http from 'http';
 import { loadTimeline, kAt as nodeKAt, replayFrames, paletteRGBA, frameRGBA } from './o7frame.mjs';
 import { loadOrder8, kAt as o8kAt, replayOrder8, frameRGBA as o8frameRGBA } from './o8frame.mjs';
+import { tunnelPort, blurzoomPort, kAt as o12kAt } from './o12frame.mjs';
 
 const ROOT = new URL('../', import.meta.url).pathname;
 const MIME = {
@@ -344,6 +345,40 @@ if (await waitFor("!document.getElementById('m-order8').hidden", 30)) {
   check(h1.s === h2.s && h1.n === h2.n, 'order 8 replay is a pure function of the time');
 } else {
   console.log('skip order 8: its button is hidden');
+}
+// ---- orders 1 and 2: the two-loop passages (tunnel 1+2, blur/zoom 3+4) -------------
+// The measured tables carry every present of both loops (re/fullrun.py); a seek must land on
+// the table's present and the canvas must be the node replay of that present.
+for (const [mode, label, makePort] of [
+  ['order1', 'order 1', tunnelPort], ['order2', 'order 2', blurzoomPort],
+]) {
+  if (!(await waitFor(`!document.getElementById('m-${mode}').hidden`, 10))) {
+    console.log(`skip ${label}: its button is hidden`); continue;
+  }
+  const port = makePort();
+  const n = port.table.row.length;
+  const endMs = port.table.ms[n - 1];
+  await ev(`document.getElementById('m-${mode}').click()`);
+  await waitFor(`/^${label},/.test(document.getElementById('modenote').textContent)`, 60);
+  const tEnd = await ev('document.getElementById("tend").textContent');
+  check(Math.abs(secs(tEnd) - endMs / 1000) < 0.1,
+    `${label} is both loops: ${tEnd} (table ${(endMs / 1000).toFixed(1)} s, ${n} presents)`);
+  for (const frac of [0.25, 0.5, 0.75, 0.9]) {
+    const v = Math.round(frac * 1000);
+    const k = o12kAt(port.table, (v / 1000) * endMs);
+    await seekTo(v);
+    await settled();
+    const got = await note();
+    const want = `${label}, present ${k}, row ${port.table.row[k]}`;
+    check(got.startsWith(want), `${label} seek ${(frac * 100).toFixed(0)} %: want "${want}", got "${got}"`);
+    const exp = frameRGBA(port.render(k), LUT);
+    const gotB = await canvasBytes();
+    let d = 0, first = -1;
+    for (let i = 0; i < exp.length; i++) if (gotB[i] !== exp[i]) { d++; if (first < 0) first = i; }
+    check(gotB.length === exp.length && d === 0,
+      `${label} seek ${(frac * 100).toFixed(0)} % (present ${k}${k < port.table.split ? ', loop A' : ', loop B'}):`
+      + ` canvas vs the node frame - ${d === 0 ? 'identical' : d + ' bytes differ, first ' + first}`);
+  }
 }
 // order 5's whole order: 448 presents over 15.0 s (re/o5run.py's continuous run)
 if (await waitFor("!document.getElementById('m-order5').hidden", 10)) {
