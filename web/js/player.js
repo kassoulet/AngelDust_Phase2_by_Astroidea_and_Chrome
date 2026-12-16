@@ -81,8 +81,8 @@ const fmt = (ms) => {
 // Each mode has an offset into the module (data/music.json, re/mkmusicmap.py): the position of
 // the music order the demo is on when that scene begins, measured from the module through
 // libopenmpt.  The all-orders sequence takes each part's own offset, so the music jumps where
-// the picture cuts.  While playing, the module is the master clock: if it drifts more than
-// 0.15 s from the player's clock, the player re-anchors to the module.
+// the picture cuts.  The picture clock (below) never follows the module; the module is
+// re-seeked when it drifts more than 0.4 s from its own baseline.
 let musicMap = null;             // data/music.json
 let music = null;                // {cp, ac, buf, ended, part, seekAt, bias}
 let musicLoading = null;
@@ -200,6 +200,8 @@ function musicFollowPart() {
   music.part = id;
   if (playing) musicSeek();
 }
+// for the tests: the all-orders timeline's parts ({id, start, dur} in ms)
+window.__seqParts = () => (port && port.parts) || null;
 window.__music = () => music && {
   duration: music.cp.duration, pos: music.cp.currentTime, state: music.ac.state,
   target: musicTarget(), offset: musicOffset(), mode, part: partAt(pos).id,
@@ -263,20 +265,40 @@ function replayPort(id, makeScene, table) {
       }
       return lo;
     },
-    seek(k) {
-      if (!scene || k < this.k) {                    // replay from the order's first present
-        scene = makeScene();
-        this.scene = scene;
-        this.k = -1;
-      }
-      while (this.k < k) {
-        this.k++;
-        const win = table.win ? table.win[this.k] : 0;
-        const r = scene.render(table.row[this.k], win, this.k);
-        this.pixels = r.pixels;
-      }
-      this.note = id + ', present ' + k + ', row ' + table.row[k];
+    seek(k) {                                        // synchronous: forward steps are cheap
+      token++;
+      if (!scene || k < p.k) restart();              // replay from the order's first present
+      advance(k, 0);
+      p.note = id + ', present ' + k + ', row ' + table.row[k];
     },
+    // a replay costs 1.3-1.5 ms per present (up to ~5 s for the tunnel passage, node), so a
+    // backward or long forward seek runs in ~8 ms slices and a newer seek cancels this one
+    async seekSlow(k) {
+      const my = ++token;
+      if (!scene || k < p.k) restart();
+      while (p.k < k) {
+        advance(k, performance.now() + 8);
+        if (my !== token) return false;
+        if (p.k < k) {
+          p.note = id + ', seeking to present ' + (k + 1) + ' of ' + p.total + '...';
+          await new Promise((r) => setTimeout(r, 0));
+        }
+      }
+      p.note = id + ', present ' + k + ', row ' + table.row[k];
+      return my === token;
+    },
+  };
+  let token = 0;
+  const restart = () => { scene = makeScene(); p.scene = scene; p.k = -1; };
+  // replay while p.k < to; with a deadline it stops early and returns false
+  const advance = (to, until) => {
+    while (p.k < to) {
+      p.k++;
+      const win = table.win ? table.win[p.k] : 0;
+      p.pixels = scene.render(table.row[p.k], win, p.k).pixels;
+      if (until && performance.now() > until) return false;
+    }
+    return true;
   };
   return p;
 }
@@ -371,10 +393,11 @@ function makeOrder3() {
 
 // All ported orders on one timeline.  Each order keeps its own clock (order 0 is a function of
 // the present number, the others replay from their first present), so the sequence is a list of
-// [start, duration) spans in milliseconds and a time in the span maps to present
-// round((ms - start) / 9.5) of that order.  Seeking backwards replays the order from the top,
-// which is what the individual modes do too.  Gaps between the orders in the original (the
-// tracker rows between one order's last present and the next order's first) are not modelled.
+// [start, duration) spans in milliseconds and a time in the span maps to the present that order
+// shows then (kAt over its measured ms table; order 0: round(local / 9.5)).  Seeking backwards
+// replays the order from the top, in slices (see longJump), as the individual modes do.  Gaps
+// between the orders in the original (the tracker rows between one order's last present and the
+// next order's first) are not modelled.
 function sequencePort() {
   const parts = [];
   let at = 0;
@@ -397,11 +420,12 @@ function sequencePort() {
         part.port.kAt ? part.port.kAt(local) : Math.round(local / PORT_PRESENT_MS));
       const done = () => {
         this.pixels = part.port.pixels;
+        this.palette = part.port.palette;         // order 8 displays its own palette
         this.partId = part.id;                    // the music follows the part's own section
         this.note = 'all orders: ' + part.port.note;
       };
       // order 7 replays seconds' worth of passes: defer instead of blocking the page
-      if (part.port.seekSlow && part.port.k >= 0 && (k < part.port.k || k - part.port.k > 400)) {
+      if (part.port.seekSlow && longJump(part.port, k)) {
         return part.port.seekSlow(k).then((ok) => { if (ok) done(); return ok; });
       }
       part.port.seek(k);
@@ -677,13 +701,17 @@ function selectPort(id) {
 
 let drawToken = 0;
 
+// a seek the port cannot reach in a few steps: backwards (a replay from the order's first
+// present) or more than 400 presents ahead, including the first entry into a part
+const longJump = (p, k) => k < p.k || k - Math.max(p.k, 0) > 400;
+
 // a seek that would replay hundreds of passes is deferred: returns a promise, else null
 function seekAt(p, t) {
   const k = Math.min(p.total - 1, Math.max(0,
     p.kAt ? p.kAt(t) : Math.round(t / PORT_PRESENT_MS)));
   // backwards always replays from the order's first pass, and a long forward jump costs the
   // same: both go through the sliced path
-  if (p.seekSlow && p.k >= 0 && (k < p.k || k - p.k > 400)) return p.seekSlow(k);
+  if (p.seekSlow && longJump(p, k)) return p.seekSlow(k);
   p.seek(k);
   return null;
 }
@@ -711,7 +739,8 @@ function drawPort() {
   };
   const pending = p.seekTime ? p.seekTime(pos) : seekAt(p, pos);
   if (pending) {
-    modenote.textContent = p.note || 'seeking...';
+    // the sequence's own note is the previous part's until the slices finish
+    modenote.textContent = p.parts ? 'all orders: seeking...' : (p.note || 'seeking...');
     pending.then((ok) => {
       if (ok !== false && my === drawToken && port === p) paint();
     });

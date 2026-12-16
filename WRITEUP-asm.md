@@ -1,4 +1,4 @@
-# angeldust2 - the heaven's gate (Chrometroidea, Jumper'97) - asm snippets worth reading
+# angeldust2 - the heaven's gate (Chrome & Astroidea, Jumper'97) - asm snippets worth reading
 
 This is the Windows port by nap/dilemma (`ad2.exe`, Watcom C/C++32 PE32), which plays the same 320x200 8-bit demo
 as the DOS release. Addresses are virtual addresses in the loaded image (base 0x400000) exactly as `re/o8code.bin`

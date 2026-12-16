@@ -317,6 +317,54 @@ check(!!mMid && mMid.part === 'order1'
   `music: all orders at 10 % follows order 1's section (part ${mMid && mMid.part},`
   + ` offset ${mMid && mMid.offset}, local ${mMid && mMid.local}, target ${mMid && mMid.target})`);
 await seekTo(1000);
+// the all-orders timeline must draw order 8 with each frame's own display palette, as the
+// order-8 mode does (it used to fall back to order 0's table on the whole ending)
+{
+  const o8 = loadOrder8();
+  const parts = await ev('JSON.stringify(window.__seqParts && window.__seqParts())');
+  const p8 = parts && JSON.parse(parts).find((p) => p.id === 'order8');
+  check(!!p8, `all orders: the timeline has an order-8 part (${parts})`);
+  if (p8) {
+    const endMs = p8.start + p8.dur;
+    for (const frac of [0.3, 0.9]) {
+      const want = p8.start + frac * p8.dur;
+      const v = Math.ceil((want / endMs) * 1000);
+      await seekTo(v);
+      await settled();
+      const local = Math.max(0, Math.min(p8.dur, (v / 1000) * endMs - p8.start));
+      const k = o8kAt(o8.ms, local);
+      const w = replayOrder8(k);
+      const exp = o8frameRGBA(w.pixels, w.palette), got = await canvasBytes();
+      let d = 0; for (let i = 0; i < exp.length; i++) if (got[i] !== exp[i]) d++;
+      check(d === 0, `all orders, order 8 pass ${k + 1} (${o8.tl[k].phase}, row ${o8.tl[k].row}):`
+        + ` canvas vs the node frame with its own palette - ${d} bytes differ (${await note()})`);
+    }
+  }
+}
+// a long seek inside a replayed passage (back into the tunnel, ~5 s of replay in node) must
+// not freeze the page either: every port now replays in slices
+await seekTo(1000);
+await settled();
+{
+  const resp2 = JSON.parse(await ev(`(async () => {
+    const s = document.getElementById('seek');
+    const t0 = performance.now();
+    s.value = '180'; s.dispatchEvent(new Event('input'));
+    const marks = [];
+    for (let i = 0; i < 40; i++) {
+      const t = performance.now();
+      await new Promise((r) => setTimeout(r, 20));
+      marks.push(Math.round(performance.now() - t));
+    }
+    return JSON.stringify({ marks, elapsed: Math.round(performance.now() - t0) });
+  })()`));
+  await settled();
+  const n = await note();
+  check(Math.max(...resp2.marks) < 250 && /^all orders: order 1,/.test(n),
+    `all orders: a seek from the end back into the tunnel keeps the page responsive (20 ms timers`
+    + ` took at most ${Math.max(...resp2.marks)} ms over ${resp2.elapsed} ms) and lands: ${n}`);
+}
+await seekTo(1000);
 
 // order 8's own mode: a pass of its 5,131-present run, with the seek on the measured clock
 {

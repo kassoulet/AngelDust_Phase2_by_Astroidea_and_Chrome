@@ -1,4 +1,4 @@
-# angeldust2 - the heaven's gate (Chrometroidea, Jumper'97) - reverse engineering + web port
+# angeldust2 - the heaven's gate (Chrome & Astroidea, Jumper'97) - reverse engineering + web port
 
 Write-ups: [asm](WRITEUP-asm.md) and [effects](WRITEUP-effects.md), also on the site under
 `web/writeups/`.
@@ -24,8 +24,8 @@ builds it from `web/` with `.github/workflows/pages.yml` on every push to `main`
 > Write-ups: [WRITEUP-asm.md](WRITEUP-asm.md) and [WRITEUP-effects.md](WRITEUP-effects.md),
 > published as `web/writeups/` with `tools/mkwriteups.sh`.
 
-The demo is *angeldust phase II - the heaven's gate* by **chrometroidea** (tsc, atx, enok,
-mrz), released at **Jumper 1997** (Debrecen, Hungary). This directory is the **Windows port
+The demo is *angeldust phase II - the heaven's gate* by **Chrome & Astroidea** (tsc, atx, enok,
+mrz; the NFO signs the pair *chrometroidea*), released at **Jumper 1997** (Debrecen, Hungary). This directory is the **Windows port
 by nap/dilemma** (`ad2.exe` + `fmod.dll`), not the DOS original: it plays the same 320x200
 8-bit demo, windowed, and loads the music as an Impulse Tracker module through fmod.
 
@@ -397,8 +397,9 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   headless Chrome through `web/tools/cdp.mjs` (`node web/tools/test-player.mjs`, updated for the
   JS-port-only page); **that script has not been run here** (this machine has no Chrome). The
   checks are run in headless Firefox over WebDriver BiDi
-  (`node web/tools/fftest.mjs`, which serves `web/` itself): **68 of 68 checks pass**, including the
-  default all-orders JS port, orders 1, 2, loops 5-6, orders 5, 7 and 8, the music and the
+  (`node web/tools/fftest.mjs`, which serves `web/` itself): **73 of 73 checks pass** (session 46), including the
+  default all-orders JS port (its order-8 frames drawn with their own display palette, 0 bytes
+  differing from the node replay at passes 1564 and 4646), orders 1, 2, loops 5-6, orders 5, 7 and 8, the music and the
   mute/volume controls, and a check that the page ships no captured-frames mode. The canvas is
   compared with the port itself replayed in node from the shipped data
   (`web/tools/o7frame.mjs`, the same asset list as the player): at present 1775, 3543 and 5319
@@ -418,7 +419,12 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   backward or long forward seek now runs in ~8 ms slices: the page keeps painting and responding
   (20 ms timers fired within 32 ms over a second of polling while a seek ran) and the label reads
   `seeking...` until the target present is drawn; the slider is debounced by 80 ms in the order-7
-  and all-orders modes so a drag starts one replay, not one per pixel.
+  and all-orders modes so a drag starts one replay, not one per pixel. Since session 46 every
+  replayed part slices its seeks, not only orders 7 and 8: a full replay costs 1.5 ms/present for
+  the tunnel passage (5.4 s to its end, node), 1.4 for loops 5-6 (4.3 s) and 1.3 for blur/zoom
+  (1.5 s), and the first entry into a part counts as a long jump too; measured in Firefox, a seek
+  from the end of all-orders back into the tunnel kept 20 ms timers within 30 ms. The player's
+  real-time cost per frame during playback has not been measured per scene.
   The order after order 6 (setup `0x406c57`) has **three phases**, each with its own present
   call (`0x40727a` into `[0x8764f0]`, `0x40751c` into that buffer + 0xfa00, `0x407fdc` into
   `[0x8764f4]`); the earlier "order 7 starts at `0x407cb5`" was wrong, that address is a

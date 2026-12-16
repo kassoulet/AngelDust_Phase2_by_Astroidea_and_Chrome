@@ -5,7 +5,7 @@ One "Session N" entry per working session: findings, negative results, commands,
 ## Session 1 (2026-12-07)
 
 Goal: start the readable-JS rework (CLAUDE.md) of `dilemma_angeldust2/` - the Windows port
-of *angeldust2 - the heaven's gate* (chrometroidea, Jumper'97) by nap/dilemma.
+of *angeldust2 - the heaven's gate* (Chrome & Astroidea, Jumper'97) by nap/dilemma.
 
 ### What the files are
 
@@ -3037,3 +3037,31 @@ to the node replay at loop A and loop B, music offset 64.981 s, all orders end i
 - Check: `cd web && node tools/fftest.mjs` -> **69/69 checks pass**, 0 console errors,
   including the new all-orders check at 10 %: part `order1`, offset 20.008 s, local
   7115.45 ms, target 27.12345 s (`offset + local`), all canvas comparisons still identical.
+
+## Session 46 (2026-12-16): review fixes - all-orders palette, sliced seeks everywhere, group name
+
+- Review finding 1: the all-orders mode drew order 8 (the last 49 s) with order 0's colour
+  table. `sequencePort().seekTime` copied the part's `pixels` but not its `palette`, and
+  `drawPort` reads `p.palette` from the sequence object. Measured in node before the fix
+  (`replayOrder8(k)` own palette vs `order0/palette.bin`): 63,997/64,000 pixels differ at pass
+  100, 63,991 at 1000, 57,137 at 1600, 56,919 at 2500, 64,000 at 4000 and 5000. The order-8
+  mode was right; fftest only compared order 8's canvas in that mode. Fixed (`done()` copies
+  `palette`); new fftest checks compare the all-orders canvas with `o8frameRGBA(pixels,
+  palette)` at passes 1564 (rows, row 62) and 4646 (end-c, row 21): 0 bytes differ.
+- Review finding 2: only orders 7 and 8 sliced their seeks, and only once they had drawn a
+  frame (`p.k >= 0`). Full replays in node (`o12frame.mjs`): order 1 + loop 2 5,398 ms
+  (1.52 ms/present), loops 5-6 4,334 ms (1.37), order 2 + loop 4 1,532 ms (1.29); order 8 to
+  pass 5000 2,614 ms. `replayPort` now has `seekSlow` (8 ms slices, token-cancelled) and
+  `longJump(p, k)` = backwards or more than 400 presents ahead of `max(p.k, 0)`, so a first
+  entry deep into a part is sliced too. While the sequence slices, the label reads
+  `all orders: seeking...` (it used to keep the previous note, so the test's `settled()` could
+  return before the frame was drawn). New fftest check: from 100 % back to 18 % (order 1,
+  present 3032) 20 ms timers took at most 30 ms over 1,054 ms.
+- Stale comments fixed in `player.js` (the music re-seek rule, the sequence's time mapping).
+- Group name: the demo is by Chrome & Astroidea (the NFO signs the pair "chrometroidea");
+  README, WRITEUP-asm, index/about pages, NOTES intro and the write-up HTML updated.
+- Check: `cd web && node tools/fftest.mjs` -> **73/73 checks pass**, 0 console errors. The
+  new palette check was not run against the pre-fix player (the node measurement above is the
+  evidence it would fail). The dump-based node tests (orders 2-8, ovl, scene 0) were not re-run:
+  `/tmp/ad2` holds only `fullrun`, `loop5`, `o8join`; `test-fullrun` (3,156/3,156, 134/134) and
+  `test-o8join` pass.

@@ -361,8 +361,8 @@ one timeline (<b>JS port &middot; all orders</b>), with the same seek.</p>
   headless Chrome (<code>web/tools/test-player.mjs</code>): it loads, plays, pauses, seeks, keeps
   the 4:3 aspect and runs the port modes without console errors. This machine has no Chrome, so
   that script's new order-7 block has not been run; the checks were run instead in headless
-  Firefox over WebDriver BiDi (<code>web/tools/fftest.mjs</code>: 68/68, including the default
-  all-orders JS port, the check that no captured-frames mode is shipped, orders 1, 2, loops 5-6,
+  Firefox over WebDriver BiDi (<code>web/tools/fftest.mjs</code>: 73/73, including the default
+  all-orders JS port with order 8 in its own palette, a sliced seek back into the tunnel, the check that no captured-frames mode is shipped, orders 1, 2, loops 5-6,
   orders 5, 7 and 8, the music and the mute/volume controls).
   That run also compares the canvas with the port replayed in node from the shipped data
   (<code>web/tools/o7frame.mjs</code>, <code>o12frame.mjs</code> for orders 1 and 2): at order
