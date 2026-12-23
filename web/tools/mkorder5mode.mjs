@@ -1,6 +1,6 @@
 // node web/tools/mkorder5mode.mjs : put order 5's whole order into web/data/scenes.json.
 //
-//   O5RUN=/tmp/ad2/o5run node web/tools/mkorder5mode.mjs
+//   O5RUN=~/tmp/claude/ad2/o5run node web/tools/mkorder5mode.mjs
 //
 // `web/tools/mkscenes.mjs` regenerates every scene and therefore needs every probe dump;
 // this tool only replaces `scenes.order5` from one run of re/o5run.py and keeps the other
@@ -9,7 +9,7 @@
 import fs from 'fs';
 
 const DATA = new URL('../data/', import.meta.url).pathname;
-const RUN = process.env.O5RUN || '/tmp/ad2/o5run';
+const RUN = process.env.O5RUN || process.env.HOME + '/tmp/claude/ad2/o5run';
 const read = (p) => new Uint8Array(fs.readFileSync(p));
 const f32 = (u) => new Float32Array(Uint32Array.of(u >>> 0).buffer)[0];
 

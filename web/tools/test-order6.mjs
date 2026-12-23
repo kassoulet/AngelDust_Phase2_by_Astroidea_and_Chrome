@@ -1,8 +1,8 @@
 // node web/tools/test-order6.mjs : check order 6's ported routines against re/o6probe.py.
 //
 //   node web/tools/mkscenes.mjs
-//   python3 re/o6probe.py /tmp/ad2/o6probe
-//   PROBE=/tmp/ad2/o6probe node web/tools/test-order6.mjs
+//   python3 re/o6probe.py ~/tmp/claude/ad2/o6probe
+//   PROBE=~/tmp/claude/ad2/o6probe node web/tools/test-order6.mjs
 //
 // o6probe calls the order's drawing routines directly in the harness (the demo's timeline
 // reaches this order after about an hour):
@@ -23,7 +23,7 @@
 //                         ([0x8764cc], [0x876550], [0x876514]) combinations
 // meta.json holds the case parameters (row, initial scroll, dst offset, t, flag, src, glow).
 //
-//   python3 re/o6run.py /tmp/ad2/o6run
+//   python3 re/o6run.py ~/tmp/claude/ad2/o6run
 //
 // runs the demo's own timeline to order 6 and dumps every present (pNNNNN/frame.bin) plus the
 // page [0x8764f4] (p00000/page.bin).  When that dump is there the test also replays the whole
@@ -37,7 +37,7 @@ import {
 import { sineTable } from '../js/scenes/order04.js';
 
 const DATA = new URL('../data/', import.meta.url).pathname;
-const PROBE = process.env.PROBE || '/tmp/ad2/o6probe';
+const PROBE = process.env.PROBE || process.env.HOME + '/tmp/claude/ad2/o6probe';
 const read = (p) => new Uint8Array(fs.readFileSync(p));
 const diff = (a, b) => {
   let c = 0, first = -1;
@@ -181,7 +181,7 @@ check('the loop\'s three adds, 4 glow/page cases', blockOk === meta.addBlock.len
 
 // ---- the whole order, from the demo's own timeline (re/o6run.py)
 const f32 = (u) => new Float32Array(new Uint32Array([u >>> 0]).buffer)[0];
-const RUN = process.env.O6RUN || '/tmp/ad2/o6run';
+const RUN = process.env.O6RUN || process.env.HOME + '/tmp/claude/ad2/o6run';
 const runMeta = fs.existsSync(RUN + '/meta.json')
   ? JSON.parse(fs.readFileSync(RUN + '/meta.json', 'utf8')) : [];
 if (runMeta.length && fs.existsSync(DATA + 'order6/page.bin')) {

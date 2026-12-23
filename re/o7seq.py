@@ -93,7 +93,7 @@ SETUPS = {0x4072c6: 'B', 0x407539: 'C'}
 
 START_ORDER = 17
 
-out = sys.argv[1] if len(sys.argv) > 1 else '/tmp/ad2/o7seq'
+out = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/tmp/claude/ad2/o7seq')
 maxpass = int(sys.argv[2]) if len(sys.argv) > 2 else int(os.environ.get('MAXPASS', '0'))
 sample = int(os.environ.get('SAMPLE', '25'))
 os.makedirs(out, exist_ok=True)

@@ -1,8 +1,8 @@
 // node web/tools/test-o8gen.mjs : order 8's ending picture, stage by stage, against
 // re/o8gen.py's direct calls.
 //
-//   python3 re/o8gen.py /tmp/ad2/o8gen
-//   O8GEN=/tmp/ad2/o8gen node web/tools/test-o8gen.mjs
+//   python3 re/o8gen.py ~/tmp/claude/ad2/o8gen
+//   O8GEN=~/tmp/claude/ad2/o8gen node web/tools/test-o8gen.mjs
 //
 // o8gen boots the demo to its load state, then calls 0x4032c8 with controlled angles, timer and
 // two patterned texture tables, dumping the matrix and vectors (vec.bin), the 26x41 grid
@@ -13,7 +13,7 @@ import {
   drawMesh, applyMatrix, gridFromState, GRID_COLS, GRID_ROWS, GRID_LEN,
 } from '../js/scenes/ending08.js';
 
-const PROBE = process.env.O8GEN || '/tmp/ad2/o8gen';
+const PROBE = process.env.O8GEN || process.env.HOME + '/tmp/claude/ad2/o8gen';
 const read = (p) => new Uint8Array(fs.readFileSync(p));
 let bad = 0;
 const ok = (name, cond, extra = '') => {

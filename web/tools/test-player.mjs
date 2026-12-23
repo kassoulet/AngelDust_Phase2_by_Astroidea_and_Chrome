@@ -4,14 +4,14 @@
 // Start the page and the browser first:
 //   cd web && python3 -m http.server 8765 &
 //   google-chrome --headless=new --no-sandbox --remote-debugging-port=9222 \
-//       --user-data-dir=/tmp/ad2/chrome about:blank &
+//       --user-data-dir=~/tmp/claude/ad2/chrome about:blank &
 //   node tools/test-player.mjs
-// Screenshots go to /tmp/ad2/shots (SHOTS=<dir> overrides).
+// Screenshots go to ~/tmp/claude/ad2/shots (SHOTS=<dir> overrides).
 import fs from 'fs';
 import { openBrowser } from './cdp.mjs';
 
 const URL = process.argv[2] || 'http://127.0.0.1:8765/index.html';
-const SHOTS = process.env.SHOTS || '/tmp/ad2/shots';
+const SHOTS = process.env.SHOTS || process.env.HOME + '/tmp/claude/ad2/shots';
 fs.mkdirSync(SHOTS, { recursive: true });
 
 let bad = 0;

@@ -16,7 +16,7 @@ import os
 import sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
-probe = sys.argv[1] if len(sys.argv) > 1 else '/tmp/ad2/o4probe'
+probe = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/tmp/claude/ad2/o4probe')
 out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(ROOT, 'web/data/order4')
 DGROUP = 0x13a00                              # file offset of VA 0x415000
 

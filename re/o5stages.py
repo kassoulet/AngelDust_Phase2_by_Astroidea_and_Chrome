@@ -51,7 +51,7 @@ BLITSRC_LEN = 0x10000                    # 0x419a75 samples past the 64,000-byte
 CHUNK = 50_000_000
 MAXCH = int(os.environ.get('MAXCH', '2000'))
 
-out = sys.argv[1] if len(sys.argv) > 1 else '/tmp/ad2/o5stages'
+out = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/tmp/claude/ad2/o5stages')
 npres = int(sys.argv[2]) if len(sys.argv) > 2 else 3
 os.makedirs(out, exist_ok=True)
 

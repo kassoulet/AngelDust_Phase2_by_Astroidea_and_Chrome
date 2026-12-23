@@ -14,7 +14,7 @@ import emu as E
 from unicorn import UcError
 from unicorn.x86_const import UC_X86_REG_ESP, UC_X86_REG_EIP
 
-out = sys.argv[1] if len(sys.argv) > 1 else '/tmp/ad2/spriteprobe'
+out = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/tmp/claude/ad2/spriteprobe')
 os.makedirs(out, exist_ok=True)
 SRC = int(os.environ.get('SRC', '0x68b810'), 0)
 DST = int(os.environ.get('DST', '0x68c810'), 0)

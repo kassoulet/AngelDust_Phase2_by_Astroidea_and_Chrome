@@ -37,7 +37,7 @@ RET5 = 0x4068c0
 CHUNK = 50_000_000
 MAXCH = int(os.environ.get('MAXCH', '2000'))
 
-out = sys.argv[1] if len(sys.argv) > 1 else '/tmp/ad2/o4run'
+out = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/tmp/claude/ad2/o4run')
 n4 = int(sys.argv[2]) if len(sys.argv) > 2 else 40
 n5 = int(sys.argv[3]) if len(sys.argv) > 3 else 20
 os.makedirs(out, exist_ok=True)

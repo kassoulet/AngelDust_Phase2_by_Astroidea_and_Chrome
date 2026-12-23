@@ -1,7 +1,7 @@
 // node web/tools/mkfullrun.mjs : rebuild the per-present tables of the loops that
 // re/fullrun.py measured from one continuous run of the whole demo.
 //
-//   FULLRUN=/tmp/ad2/fullrun node web/tools/mkfullrun.mjs
+//   FULLRUN=~/tmp/claude/ad2/fullrun node web/tools/mkfullrun.mjs
 //
 // The demo's present call (0x409d3f) returns to one address per loop.  The blocks here are the
 // tunnel and blur/zoom passages that the earlier probes had entered at their own state:
@@ -21,7 +21,7 @@
 import fs from 'fs';
 
 const ROOT = new URL('../../', import.meta.url).pathname;
-const DIR = process.env.FULLRUN || '/tmp/ad2/fullrun';
+const DIR = process.env.FULLRUN || process.env.HOME + '/tmp/claude/ad2/fullrun';
 const meta = JSON.parse(fs.readFileSync(DIR + '/meta.json', 'utf8'));
 console.log(`fullrun: ${meta.length} presents, ${meta[0].ms}..${meta.at(-1).ms} ms`);
 const BLOCKS = {

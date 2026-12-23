@@ -61,7 +61,7 @@ O8_HEAD = 0x408043                  # after order 8's rows loop head `call 0x401
 O8_PRESENT = 0x40856e
 CLK_DISPATCH = 207399               # the dispatch loop's first measured ms (re/o7seq.py)
 
-out = sys.argv[1] if len(sys.argv) > 1 else '/tmp/ad2/o8join'
+out = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/tmp/claude/ad2/o8join')
 nrows = int(sys.argv[2]) if len(sys.argv) > 2 else int(os.environ.get('NROWS', '60'))
 os.makedirs(out, exist_ok=True)
 

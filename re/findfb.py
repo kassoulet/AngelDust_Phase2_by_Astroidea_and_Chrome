@@ -7,7 +7,7 @@ Runs ad2.exe under emu.py until the presented-frame counter passes 40 (past the 
 the frame loop), then for NINSTR instructions records every memory write: a histogram of
 target pages first, then the writing EIPs on the busiest page.  Also counts writes into each
 DirectDraw surface the harness created, prints the demo's import call sites (E.CALLERS), and
-writes the busiest 64000-byte window to /tmp/ad2/fb.bin + fb.png (index image, 320x200) so
+writes the busiest 64000-byte window to ~/tmp/claude/ad2/fb.bin + fb.png (index image, 320x200) so
 the buffer can be looked at.
 """
 import collections
@@ -45,8 +45,8 @@ E.W(UC_X86_REG_EIP, E.BASE + E.OEP)
 E.mu.hook_add(UC_HOOK_MEM_WRITE, mem_writer)
 
 DIS = {}
-if os.path.exists('/tmp/ad2/code.dis'):
-    for line in open('/tmp/ad2/code.dis'):
+if os.path.exists(os.path.expanduser('~/tmp/claude/ad2/code.dis')):
+    for line in open(os.path.expanduser('~/tmp/claude/ad2/code.dis')):
         parts = line.split(':\t')
         if len(parts) == 2 and parts[0].strip():
             DIS[int(parts[0].strip(), 16)] = line.rstrip()
@@ -98,15 +98,15 @@ if state['top'] is not None:
 if PAGES:
     base = min(p << 12 for p, _ in PAGES.most_common(6))
     buf = bytes(E.mu.mem_read(base, FB))
-    open('/tmp/ad2/fb.bin', 'wb').write(buf)
+    open(os.path.expanduser('~/tmp/claude/ad2/fb.bin'), 'wb').write(buf)
     hist = collections.Counter(buf)
     print('\ncandidate frame %08x: %d distinct, top %s'
           % (base, len(hist), hist.most_common(4)))
     try:
         from PIL import Image
         im = Image.frombytes('P', (320, 200), buf)
-        im.convert('RGB').save('/tmp/ad2/fb.png')
-        print('wrote /tmp/ad2/fb.png')
+        im.convert('RGB').save(os.path.expanduser('~/tmp/claude/ad2/fb.png'))
+        print('wrote ~/tmp/claude/ad2/fb.png')
     except Exception as ex:                            # noqa: BLE001
         print('png failed', ex)
 

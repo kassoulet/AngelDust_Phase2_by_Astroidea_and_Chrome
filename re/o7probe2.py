@@ -76,7 +76,7 @@ LOAD_END = 0x404dac
 # 0x404d43 is the first instruction boundary after the load.  The order-0 block is only reached
 # once the archive has been decoded and the load-time generators have run.)
 
-out = sys.argv[1] if len(sys.argv) > 1 else '/tmp/ad2/o7probe2'
+out = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/tmp/claude/ad2/o7probe2')
 os.makedirs(out, exist_ok=True)
 
 

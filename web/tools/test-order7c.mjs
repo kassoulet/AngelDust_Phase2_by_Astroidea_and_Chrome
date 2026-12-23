@@ -1,7 +1,7 @@
 // node web/tools/test-order7c.mjs : order 7's phase C against re/o7probe3.py.
 //
-//   python3 re/o7probe3.py /tmp/ad2/o7probe3
-//   PROBE=/tmp/ad2/o7probe3 node web/tools/test-order7c.mjs
+//   python3 re/o7probe3.py ~/tmp/claude/ad2/o7probe3
+//   PROBE=~/tmp/claude/ad2/o7probe3 node web/tools/test-order7c.mjs
 //
 // The probe drives the demo's own phase C setup, its three music-order tunnel loops and the row
 // dispatch loop, one present at a time (the script is in the probe).  This replays the same
@@ -16,7 +16,7 @@ import { Order7PhaseC, dispatchKind, DISPATCH_ROWS } from '../js/scenes/order07c
 
 const ROOT = new URL('../../', import.meta.url).pathname;
 const DATA = new URL('../data/', import.meta.url).pathname;
-const PROBE = process.env.PROBE || '/tmp/ad2/o7probe3';
+const PROBE = process.env.PROBE || process.env.HOME + '/tmp/claude/ad2/o7probe3';
 const read = (p) => new Uint8Array(fs.readFileSync(p));
 const f32 = (u) => new Float32Array(new Uint32Array([u >>> 0]).buffer)[0];
 

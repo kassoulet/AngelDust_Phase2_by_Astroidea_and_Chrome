@@ -1,7 +1,7 @@
 // node web/tools/test-order7order.mjs : order 7 as one sequence against re/o7seq.py.
 //
-//   python3 re/o7seq.py /tmp/ad2/o7seq            # the whole order, ~30 min
-//   O7SEQ=/tmp/ad2/o7seq node web/tools/test-order7order.mjs
+//   python3 re/o7seq.py ~/tmp/claude/ad2/o7seq            # the whole order, ~30 min
+//   O7SEQ=~/tmp/claude/ad2/o7seq node web/tools/test-order7order.mjs
 //
 // re/o7seq.py runs the demo's own order 7 from 0x406c57 to 0x407ff9 in one continuous run:
 // phase A, the fall-through into phase B, the fall-through into phase C's setup, the three
@@ -22,8 +22,8 @@ import fs from 'fs';
 import { Order7Order } from '../js/scenes/order07order.js';
 
 const DATA = new URL('../data/', import.meta.url).pathname;
-const PROBE = process.env.O7SEQ || '/tmp/ad2/o7seq';
-const P2 = process.env.P2 || '/tmp/ad2/o7probe2';
+const PROBE = process.env.O7SEQ || process.env.HOME + '/tmp/claude/ad2/o7seq';
+const P2 = process.env.P2 || process.env.HOME + '/tmp/claude/ad2/o7probe2';
 const read = (p) => new Uint8Array(fs.readFileSync(p));
 const f32 = (u) => new Float32Array(new Uint32Array([u >>> 0]).buffer)[0];
 

@@ -1,7 +1,7 @@
 // web/tools/test-o8join.mjs - the order 7 -> order 8 hand-off against re/o8join.py.
 //
-//   ~/venv/bin/python3 re/o8join.py /tmp/ad2/o8join        # the dispatch loop + 60 rows passes
-//   cd web && O8JOIN=/tmp/ad2/o8join node tools/test-o8join.mjs
+//   ~/venv/bin/python3 re/o8join.py ~/tmp/claude/ad2/o8join        # the dispatch loop + 60 rows passes
+//   cd web && O8JOIN=~/tmp/claude/ad2/o8join node tools/test-o8join.mjs
 //
 // re/o8join.py runs the demo's own phase C dispatch loop (0x407a3c) with its real tracker
 // rows, lets it fall into order 8's setup (0x407ff9) and the rows loop (0x40803e), and dumps:
@@ -24,7 +24,7 @@ import fs from 'fs';
 import { dispatchBody, order7PaletteAfter } from '../js/scenes/order07c.js';
 import { Order8Rows, O8_ROWS } from '../js/scenes/order08.js';
 
-const PROBE = process.env.O8JOIN || '/tmp/ad2/o8join';
+const PROBE = process.env.O8JOIN || process.env.HOME + '/tmp/claude/ad2/o8join';
 const DATA = new URL('../data/', import.meta.url).pathname;
 const read = (p) => new Uint8Array(fs.readFileSync(p));
 const cat = (a, b) => { const o = new Uint8Array(a.length + b.length); o.set(a, 0); o.set(b, a.length); return o; };

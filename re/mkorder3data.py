@@ -3,7 +3,7 @@
 
 usage: python3 mkorder3data.py PROBE OUTDIR
 
-PROBE is an o3probe.py dump directory (/tmp/ad2/o3probe).  The order adds a 9600-byte text
+PROBE is an o3probe.py dump directory (~/tmp/claude/ad2/o3probe).  The order adds a 9600-byte text
 plate (0x6efa28, 32 bytes short of 0x6efa48) to the frame at 0x6a88 with 0x41873d, so the port
 needs that plate.  o3probe.py dumps it as pNNNNN/overlay.bin; if the dump predates that, this
 falls back to recovering it from the presented frames (frame - pre - tiles, saturating), which
@@ -24,7 +24,7 @@ GATED = [(2, 0xbb80), (0xf, 0xf0), (0x12, 0xbc70), (0x19, 0x78), (0x1a, 0xbbf8),
          (0x22, 0x5eb0), (0x2f, 0x2e7c), (0x32, 0x8d7c), (0x38, 0x2ef4), (0x3a, 0x8df4),
          (0x3d, 0x5e38)]
 
-probe = sys.argv[1] if len(sys.argv) > 1 else '/tmp/ad2/o3probe'
+probe = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/tmp/claude/ad2/o3probe')
 out = sys.argv[2] if len(sys.argv) > 2 else 'web/data/order3'
 
 

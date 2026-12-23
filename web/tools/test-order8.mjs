@@ -1,6 +1,6 @@
 // web/tools/test-order8.mjs - order 8's row/credits phase against re/o8probe.py's dumps.
 //
-// usage: O8=/tmp/ad2/o8probe node tools/test-order8.mjs
+// usage: O8=~/tmp/claude/ad2/o8probe node tools/test-order8.mjs
 //
 // The probe (re/o8probe.py) runs the demo's own order 8 from 0x407ff9 and records every loop
 // pass (row, pages, cur, t, the flag 0x87c11f and the row history 0x876524) plus a sample of
@@ -19,7 +19,7 @@ import { Order8Ending } from '../js/scenes/ending08.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DATA = path.join(here, '..', 'data');
-const PROBE = process.env.O8 || '/tmp/ad2/o8probe';
+const PROBE = process.env.O8 || process.env.HOME + '/tmp/claude/ad2/o8probe';
 const read = (p) => new Uint8Array(fs.readFileSync(p));
 const concat = (a, b) => { const o = new Uint8Array(a.length + b.length); o.set(a, 0); o.set(b, a.length); return o; };
 const f32 = (u) => new Float32Array(Uint32Array.of(u).buffer)[0];

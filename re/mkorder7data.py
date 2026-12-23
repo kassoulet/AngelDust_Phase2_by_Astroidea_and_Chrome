@@ -16,7 +16,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, '..')
-probe = sys.argv[1] if len(sys.argv) > 1 else '/tmp/ad2/o7probe2'
+probe = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/tmp/claude/ad2/o7probe2')
 shade = open(os.path.join(probe, 'terrain_shade.bin'), 'rb').read()
 field = open(os.path.join(probe, 'terrain_field.bin'), 'rb').read()
 assert len(shade) == 0x10000 and len(field) == 0x10000, (len(shade), len(field))

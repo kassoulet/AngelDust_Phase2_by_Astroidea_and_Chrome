@@ -121,7 +121,7 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   boot sequence listed above up to the first archive block.
 - **Exact:** `re/lzdec.py` decodes **all 38 of the demo's archive calls byte-exactly**
   (131072, 768 x2, 65536 x8, 64000 x19, 32000 x2, 9600 x3, 28012, 19318, 14458 bytes),
-  measured with `cd re && python3 lzdec.py --check /tmp/ad2/blocks3` against dumps taken
+  measured with `cd re && python3 lzdec.py --check ~/tmp/claude/ad2/blocks3` against dumps taken
   from the demo's own decoder (`re/probe.py blocks`). The three bugs that had to be fixed:
   the decoded symbol is `Z[i]` *before* the frequency update (not `i-1`); the 12-bit ring
   is written at `0x87b0db + edx` and read at `0x87b0dc + ((edx - dist - 1) & 0xfff)`; and
@@ -179,8 +179,8 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   50 presents (0-16,301 ms of virtual time, tracker rows 0-52):
   `cd . && node web/tools/test-scene0.mjs` prints `window step: 50/50 exact`, `level formula:
   50/50 exact`, `50/50 frames exact, 41 ms`.  A second set of 120 consecutive presents from
-  3.4 s (`START=350 SKIP=1 python3 frame_oracle.py /tmp/ad2/frames-seq 120`, then
-  `FRAMEDIR=/tmp/ad2/frames-seq node web/tools/test-scene0.mjs`) is stepped by the scene's own
+  3.4 s (`START=350 SKIP=1 python3 frame_oracle.py ~/tmp/claude/ad2/frames-seq 120`, then
+  `FRAMEDIR=~/tmp/claude/ad2/frames-seq node web/tools/test-scene0.mjs`) is stepped by the scene's own
   state and prints `stateful run: 120/120 frames exact`.  The level uses the `0x40a698`
   truncation helper,
   not rounding (verified: level 251 at t 6.6, where `10*sin(t/2)` is -1.58).
@@ -205,7 +205,7 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   the sine tables, the row table and the 65,536-word column table in JS from archive entries 4,
   5, 6 and 7 - no dumped tables - and every one of them is byte-identical to the original's:
   ```
-  cd web && PROBE=/tmp/ad2/o1probe FRAMEDIR=/tmp/ad2/frames-o1seq node tools/test-scene1.mjs
+  cd web && PROBE=~/tmp/claude/ad2/o1probe FRAMEDIR=~/tmp/claude/ad2/frames-o1seq node tools/test-scene1.mjs
     ok   polar map 0x5178b8 (192000 bytes) - first diff -1
     ok   warp table 0x5466b8 (65536 dwords) - first diff -1
     ok   sin/cos tables 0x863a28 / 0x842928 - first diff -1 / -1
@@ -245,7 +245,7 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   draws both loops: **the level matches the run on all 3,550 presents and 150 of 150 dumped
   frames are byte for byte** (loop 1 2,104 + loop 2 1,446 presents, the seam 4209/4210
   included); the old first-present scratch misses are gone (the scratch allocation is zero at
-  loop 1's entry from the demo's own start).  `FULLRUN=/tmp/ad2/fullrun node
+  loop 1's entry from the demo's own start).  `FULLRUN=~/tmp/claude/ad2/fullrun node
   web/tools/test-fullrun.mjs` prints `ok   tunnel tables cover the run - 2104 + 1446 presents,
   run has 3550`, `ok   tunnel: level matches the run on every present - 3550 presents, 0
   differ`, `ok   tunnel: dumped frames byte for byte (loop 1 2104 + loop 2 1446) - 150/150
@@ -308,7 +308,7 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   65536)`. Ports: `web/js/scenes/loop05.js`, `loop06.js` + `web/js/effects/mesh.js` (models
   `web/data/order5/mesh.bin`, `order6/mesh.bin` from `re/mkmesh5data.py`/`mkmesh6data.py`,
   pages `order5/{page8,flag}.bin`, `order6/{page3,page9,flag}.bin`), driven by the run's
-  tables `scenes.inter5`/`scenes.inter6` (`web/tools/mkfullrun.mjs`). `FULLRUN=/tmp/ad2/fullrun
+  tables `scenes.inter5`/`scenes.inter6` (`web/tools/mkfullrun.mjs`). `FULLRUN=~/tmp/claude/ad2/fullrun
   node web/tools/test-fullrun.mjs` replays both loops from loop 5's first present: the level
   matches the run on all 3,156 presents and **134 of 134 dumped frames are byte for byte**
   (67 + 67, seam included); the five page assets equal archive entries 3, 8, 9, 12, 13 and
@@ -330,7 +330,7 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   scroll bytes from the loop's sine/cosine block), the mode-3 dither of the warped page into the
   frame, the 13 gated 80x50 sprite adds, the end-of-order brightness add (`0x418781`) and the
   9,600-byte text plate at `0x6efa28` added at frame offset `0x6a88` reproduce **1,578 of 1,578
-  dumped presents byte for byte** (`cd web && PROBE=/tmp/ad2/o3probe6 node
+  dumped presents byte for byte** (`cd web && PROBE=~/tmp/claude/ad2/o3probe6 node
   tools/test-order3.mjs`, tracker rows 0-63, the whole order). Its source page is archive entry 2, so the order
   needs no per-frame input beyond the row and the noise window. Its map builder `0x40219a` is
   ported too (`buildWarpMap()` in `web/js/scenes/order03.js`): the map is a formula over the
@@ -344,7 +344,7 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   (`0x402439`), starfield (`0x4240e7`) and band (`0x4251f0`) are in
   `web/js/scenes/order04.js`, and **its whole frame is byte-exact on eight presents** with the
   two counters set directly: the probe starts inside the order's loop at the clear and stops
-  before the present call, so `cd web && PROBE=/tmp/ad2/o4probe node tools/test-order4.mjs`
+  before the present call, so `cd web && PROBE=~/tmp/claude/ad2/o4probe node tools/test-order4.mjs`
   covers the starfield (22 of 22 calls), the band (8 of 8), the two crossfades (2 of 2), the
   fade table, the noise table and the assembled chain (8/8). The two crossfade sources are
   archive entries 15 and 16, now shipped as `web/data/order4/source15.bin` and `source16.bin`.
@@ -362,8 +362,8 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   `0x4252d0` warp, the `0x4040e8` metaball, the `0x42580d` shade and the `0x4257be` plate - are
   ported and exact on direct calls (the metaball: 411 meshes, 2,442 line calls, 9,768/9,768
   arguments and 5/5 frames), and the whole chain composes from the clear and the six blits on
-  **5 presents of the demo's own timeline** (`python3 re/o5stages.py /tmp/ad2/o5stages 4`,
-  `O5STAGES=/tmp/ad2/o5stages node web/tools/test-order5.mjs`): every stage buffer equals the
+  **5 presents of the demo's own timeline** (`python3 re/o5stages.py ~/tmp/claude/ad2/o5stages 4`,
+  `O5STAGES=~/tmp/claude/ad2/o5stages node web/tools/test-order5.mjs`): every stage buffer equals the
   demo's dump - the six blits (all 64,000 bytes), the warp, the metaball, the shade, the plate
   and the presented frame (whole frames once the 640-byte heap tail the warp's last row reads
   is shipped). The blits start from the full 65,536-byte archive entry 4
@@ -374,7 +374,7 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   **whole order**: `re/o5run.py` runs the demo's own timeline to order 5 and records every
   present (row, `t`, the plate's patched scroll, the metaball mode byte, the harness clock),
   **448 presents over 15.0 s**, and the port replays **50/50 dumped frames byte for byte**
-  (`O5RUN=/tmp/ad2/o5run2 node web/tools/test-order5run.mjs`). `scenes.order5` is that run
+  (`O5RUN=~/tmp/claude/ad2/o5run2 node web/tools/test-order5run.mjs`). `scenes.order5` is that run
   (`web/tools/mkorder5mode.mjs` merges it into the shipped table), and the mode's seek goes by
   the measured millisecond table. The warp's last row reads 640 bytes past the 128,000-byte
   map; they are shipped as `data/order5/map_tail.bin` (the run's `maptail.bin`), which makes
@@ -392,7 +392,7 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   loop's own three-call block on four glow/page combinations match (16 checks). The whole
   order is dumped from the demo's own timeline (`re/o6run.py`, 856 presents, plus the tunnel
   page and the band's sine table) and the port replays **856 of 856 presents byte for byte**
-  (`PROBE=/tmp/ad2/o6probe node web/tools/test-order6.mjs`). Order 6 is in the player and in
+  (`PROBE=~/tmp/claude/ad2/o6probe node web/tools/test-order6.mjs`). Order 6 is in the player and in
   the all-orders timeline. Browser checks use
   headless Chrome through `web/tools/cdp.mjs` (`node web/tools/test-player.mjs`, updated for the
   JS-port-only page); **that script has not been run here** (this machine has no Chrome). The
@@ -434,8 +434,8 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   reads `(table[row] + row) * 320 + table[col] + col` as a *word* index into the page for rows
   10..0xbd and columns 10..0x135 step 2, then draws `0x4259c3`'s four 0xc8 border lines. The
   three primitives of that stage are ported in `web/js/scenes/order07.js` and measured against
-  the demo's own code (`python3 re/o7probe.py /tmp/ad2/o7probe`, then
-  `PROBE=/tmp/ad2/o7probe node web/tools/test-order7.mjs`, 11 checks, all exact): the lens
+  the demo's own code (`python3 re/o7probe.py ~/tmp/claude/ad2/o7probe`, then
+  `PROBE=~/tmp/claude/ad2/o7probe node web/tools/test-order7.mjs`, 11 checks, all exact): the lens
   table (4 angles - at angle 0 the division by `angle/100` makes every entry the x87 integer
   indefinite, and the warp then draws nothing), the warp with its border (4/4 frames; the last
   word it may read is at index 0xfa00, two bytes past a 64,000-byte page), the subtract fade
@@ -496,7 +496,7 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   present is `0x407fdc`, ported in `web/js/scenes/order07c.js`. `re/o7probe3.py` drives the
   demo's own phase-C setup and then 30 loop heads and dispatch presents, dumping the presented
   buffer for each; the port replays them from the dumped entry state and is **29 of 29 presents
-  byte for byte** (`PROBE=/tmp/ad2/o7probe3 node web/tools/test-order7c.mjs`). What the phase
+  byte for byte** (`PROBE=~/tmp/claude/ad2/o7probe3 node web/tools/test-order7c.mjs`). What the phase
   turned out to be, none of it in the code the port already had:
 
   1. The tunnel screen `0x425350` is called with `[0x8764ec]` itself here, not `+ 0x14` as in
@@ -558,7 +558,7 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   probe's phase and with its `cur`, every pass presents the probe's number of frames, and **307
   of 307 sampled frames are byte for byte** (every 25th present, plus every present of the last
   four passes of each phase, so both joins and row 0x30 are covered; the presents in between are
-  not compared) (`O7SEQ=/tmp/ad2/o7seq node web/tools/test-order7order.mjs`). The passes split
+  not compared) (`O7SEQ=~/tmp/claude/ad2/o7seq node web/tools/test-order7order.mjs`). The passes split
   1,579 A / 1,579 B / 789 loop 1 / 789 loop 2 / 789 loop 3 / 1,578 dispatch over 67.5 s of the
   demo's clock. The A -> B fall-through is also checked on `re/o7probe2.py`'s scripted presents:
   **27 of 27** byte for byte, with `cur` = 2 after the last phase-A present. Order 7 is in the
@@ -586,7 +586,7 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   the music at order 26's first row, the load's own 16 ms timer) and `web/js/scenes/order08.js`
   ports the **rows loop**: all **1,579 passes** replay with the probe's flag `0x87c11f` and row
   history `0x876524` (1,579/1,579), and the **162 sampled frames and 162 sampled palettes are
-  byte for byte** (`O8=/tmp/ad2/o8probe node web/tools/test-order8.mjs`).  The pass picks its
+  byte for byte** (`O8=~/tmp/claude/ad2/o8probe node web/tools/test-order8.mjs`).  The pass picks its
   body from the row: the value table at `0x404813` (rows 63,62,61,60,56,54,48,46,44,40,38,32,
   31,30,29,28,24,22,16,14,12,8,6,0) and its jump table `0x40482b` route rows 28-31 and 60-63 to
   the body that flashes the palette `[0x8764dc]` white (`0x418706`, 768 bytes of 0x3f) and every
@@ -617,7 +617,7 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   call centres on it, which is what the generator had wrong, not a matrix entry.  Replayed on
   the probe's own timeline (`re/o8probe3.py`, one continuous run to the order's `ret`) the
   ending loops' **2,368 of 2,368 vertex arrays and 367 of 367 sampled frames are byte for
-  byte**, next to the rows loop's 162/162 (`O8=/tmp/ad2/o8probe3 node
+  byte**, next to the rows loop's 162/162 (`O8=~/tmp/claude/ad2/o8probe3 node
   web/tools/test-order8.mjs`).  Two bugs were found there: end-b's setup (`0x40865e`) raises the
   `0x87c11f` flag, so its first row-0 pass fades by `0*4` and not `0xff`; and end-c's second
   page moves with `fsubrs 0x41571c`, i.e. `trunc(160 - t*5)`, a reverse subtract the port had
@@ -640,7 +640,7 @@ enumeration callback, dialog procedures) are entered through generated trampolin
   before all **1,576** passes it took (0 bytes differ) and the flag before every pass; the
   entry state at `0x407ff9` is the model's (`[0x8764dc]` converged to `[0x8764d8]`, flag 1,
   row history 0), and the first 60 rows passes match the port started from that state
-  (`cd web && O8JOIN=/tmp/ad2/o8join node tools/test-o8join.mjs`: state before every pass,
+  (`cd web && O8JOIN=~/tmp/claude/ad2/o8join node tools/test-o8join.mjs`: state before every pass,
   frames, expanded display palette and raw palette all byte for byte; the shipped 1,578-pass
   order-7 timeline gives the same entry state).  The carry matters for colours: started from
   the load state (as `re/o8probe.py` did) the rows loop shows a different display palette on
@@ -783,7 +783,7 @@ is not reproduced.
   `0x405ce0`, module orders 7-8, from 79,972 ms) are the ported `loops 5-6` mode (session 43),
   and loop 7 = ported "order 3" starts at 94,963 ms. The all-orders timeline is the demo's
   whole 271.1 s.
-- The probe dumps live under `/tmp/ad2` and are not in the repo; after a wipe the order tests
+- The probe dumps live under `~/tmp/claude/ad2` and are not in the repo; after a wipe the order tests
   need their dump regenerated (`re/o1probe.py`, `re/o2probe.py`, `re/o3probe.py`,
   `re/o4run.py`, `re/o5stages.py`, `re/o6run.py`, `re/o7seq.py`, `re/o8probe.py`,
   `re/o8join.py`; minutes to ~30 min each). Without them those tests report a missing dump
@@ -791,7 +791,7 @@ is not reproduced.
   Orders 2-6's tests passed in session 26 with their dumps present: order 2 40/40 blur and
   40/40 dither+zoom, order 3 1,578/1,578 on each stage, order 4 every check, order 5 448
   presents / 50/50 dumped frames and the 5-present chain, order 6 856/856; loops 5-6 passed
-  in session 43 (`FULLRUN=/tmp/ad2/fullrun node web/tools/test-fullrun.mjs`, 134/134 dumped
+  in session 43 (`FULLRUN=~/tmp/claude/ad2/fullrun node web/tools/test-fullrun.mjs`, 134/134 dumped
   frames).
 - What is not reproduced: the demo's timing on a real machine and fmod's mix (the module is
   played through libopenmpt); nothing has been compared against DOSBox or a real PC.

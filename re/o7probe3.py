@@ -76,7 +76,7 @@ SITES = {
     PRESENT3: 'loop3', PRESENTD1: 'dispatch-a', PRESENTD: 'dispatch',
 }
 
-out = sys.argv[1] if len(sys.argv) > 1 else '/tmp/ad2/o7probe3'
+out = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/tmp/claude/ad2/o7probe3')
 os.makedirs(out, exist_ok=True)
 
 

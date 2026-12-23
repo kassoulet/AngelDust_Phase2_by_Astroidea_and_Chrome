@@ -19,7 +19,7 @@ import emu as E
 from unicorn import UcError
 from unicorn.x86_const import UC_X86_REG_ESP, UC_X86_REG_EAX, UC_X86_REG_EIP
 
-out = sys.argv[1] if len(sys.argv) > 1 else '/tmp/ad2/wireprobe'
+out = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/tmp/claude/ad2/wireprobe')
 os.makedirs(out, exist_ok=True)
 
 E.W(UC_X86_REG_ESP, E.STACK - 0x100)

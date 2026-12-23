@@ -2,7 +2,7 @@
 //
 //   import { openBrowser } from './cdp.mjs';
 //   const page = await openBrowser('http://127.0.0.1:8765/index.html');
-//   await page.click('#m-port'); await page.waitFor('...'); await page.shot('/tmp/x.png');
+//   await page.click('#m-port'); await page.waitFor('...'); await page.shot('~/tmp/claude/x.png');
 //
 // Chrome must already be listening: google-chrome --headless=new --remote-debugging-port=9222
 // (CDP=host:port overrides).  Everything is plain JSON over the browser's WebSocket.

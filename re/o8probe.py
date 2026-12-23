@@ -79,7 +79,7 @@ SETUPS = {
     0x408720: 'end-c',
 }
 
-out = sys.argv[1] if len(sys.argv) > 1 else '/tmp/ad2/o8probe'
+out = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/tmp/claude/ad2/o8probe')
 maxpass = int(sys.argv[2]) if len(sys.argv) > 2 else int(os.environ.get('MAXPASS', '0'))
 sample = int(os.environ.get('SAMPLE', '10'))
 os.makedirs(out, exist_ok=True)

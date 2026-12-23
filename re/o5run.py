@@ -42,7 +42,7 @@ SAMPLE = int(os.environ.get('SAMPLE', '10'))
 CHUNK = 50_000_000
 MAXCH = int(os.environ.get('MAXCH', '4000'))
 
-out = sys.argv[1] if len(sys.argv) > 1 else '/tmp/ad2/o5run'
+out = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/tmp/claude/ad2/o5run')
 os.makedirs(out, exist_ok=True)
 
 E.W(UC_X86_REG_ESP, E.STACK - 0x100)

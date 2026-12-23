@@ -1,12 +1,12 @@
 // node web/tools/test-ovl.mjs [REFDIR] : decode ad2.dat with the readable port (web/js/data/ovl.js)
 // and compare every one of the demo's 38 decoder calls byte for byte with the original decoder's own
 // output, taken by re/probe.py blocks (blkNN.bin + sequence.json, default
-// /tmp/ad2/blocks3, override with OVLREF= or the first argument).
+// ~/tmp/claude/ad2/blocks3, override with OVLREF= or the first argument).
 import fs from 'fs';
 import { OvlArchive, DEMO_CALL_ORDER } from '../js/data/ovl.js';
 
 const ROOT = new URL('../../', import.meta.url).pathname;
-const REF = process.env.OVLREF || process.argv[2] || '/tmp/ad2/blocks3';
+const REF = process.env.OVLREF || process.argv[2] || process.env.HOME + '/tmp/claude/ad2/blocks3';
 const archive = new OvlArchive(new Uint8Array(fs.readFileSync(ROOT + 'ad2.dat')));
 const sequence = JSON.parse(fs.readFileSync(REF + '/sequence.json', 'utf8'));
 

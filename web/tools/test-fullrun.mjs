@@ -1,7 +1,7 @@
 // node web/tools/test-fullrun.mjs : replay the tunnel and blur/zoom passages against the
 // frames re/fullrun.py dumped from one continuous run of the whole demo.
 //
-//   FULLRUN=/tmp/ad2/fullrun node web/tools/test-fullrun.mjs
+//   FULLRUN=~/tmp/claude/ad2/fullrun node web/tools/test-fullrun.mjs
 //
 // The tables come from web/data/scenes.json (written by web/tools/mkfullrun.mjs), and the
 // scenes are built from the archive entries exactly as the player builds them:
@@ -25,7 +25,7 @@ import { Loop6Scene } from '../js/scenes/loop06.js';
 import { buildSinTable, buildTimeTable } from '../js/effects/mesh.js';
 
 const ROOT = new URL('../../', import.meta.url).pathname;
-const DIR = process.env.FULLRUN || '/tmp/ad2/fullrun';
+const DIR = process.env.FULLRUN || process.env.HOME + '/tmp/claude/ad2/fullrun';
 if (!fs.existsSync(DIR + '/meta.json')) {
   console.log(`no fullrun dump at ${DIR} (run re/fullrun.py ${DIR}) - skipped`);
   process.exit(0);

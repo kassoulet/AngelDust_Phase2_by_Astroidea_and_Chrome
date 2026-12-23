@@ -56,7 +56,7 @@ ORDER_END = 0x407ff9                        # order 8's setup
 CHUNK = 50_000_000
 MAXCH = int(os.environ.get('MAXCH', '2000'))
 
-out = sys.argv[1] if len(sys.argv) > 1 else '/tmp/ad2/o7run'
+out = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/tmp/claude/ad2/o7run')
 npres = int(sys.argv[2]) if len(sys.argv) > 2 else 60
 os.makedirs(out, exist_ok=True)
 

@@ -1,6 +1,6 @@
 // node web/tools/test-scene0.mjs [FRAMEDIR] : render order 0 with the readable port
 // (web/js/scenes/order00.js) and compare with the frames the original presented under the
-// harness (re/frame_oracle.py, default /tmp/ad2/frames, override with FRAMEDIR or argv[1]).
+// harness (re/frame_oracle.py, default ~/tmp/claude/ad2/frames, override with FRAMEDIR or argv[1]).
 //
 // frame_oracle.py hooks the present call (0x409d3f) and dumps the buffer it is about to
 // expand, which is the frame the recorded state (level, noise window) produced, so f<k>.bin
@@ -12,7 +12,7 @@ import { levelForRow, stepTime, crossfade } from '../js/effects/fade.js';
 import { dither, advance } from '../js/effects/noise.js';
 
 const ROOT = new URL('../../', import.meta.url).pathname;
-const DIR = process.env.FRAMEDIR || process.argv[2] || '/tmp/ad2/frames';
+const DIR = process.env.FRAMEDIR || process.argv[2] || process.env.HOME + '/tmp/claude/ad2/frames';
 const meta = JSON.parse(fs.readFileSync(DIR + '/frames.json', 'utf8'));
 const archive = new OvlArchive(new Uint8Array(fs.readFileSync(ROOT + 'ad2.dat')));
 const scene = new Order0Scene(archive);

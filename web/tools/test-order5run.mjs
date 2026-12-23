@@ -1,7 +1,7 @@
 // web/tools/test-order5run.mjs - replay the whole of order 5 (re/o5run.py's run of the demo's own
 // timeline) and compare the port's frame with the demo's at every present the run dumped.
 //
-//   O5RUN=/tmp/ad2/o5run node web/tools/test-order5run.mjs
+//   O5RUN=~/tmp/claude/ad2/o5run node web/tools/test-order5run.mjs
 //
 // The scene keeps buffers between presents, so the replay starts at the order's first present and
 // walks every record; the run dumps every SAMPLEth present (SAMPLE=10) plus the last five.
@@ -10,7 +10,7 @@ import path from 'path';
 import { Order5Scene } from '../js/scenes/order05.js';
 
 const DATA = new URL('../data/', import.meta.url).pathname;
-const RUN = process.env.O5RUN || '/tmp/ad2/o5run';
+const RUN = process.env.O5RUN || process.env.HOME + '/tmp/claude/ad2/o5run';
 const read = (p) => new Uint8Array(fs.readFileSync(p));
 const f32 = (u) => new Float32Array(Uint32Array.of(u >>> 0).buffer)[0];
 

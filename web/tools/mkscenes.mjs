@@ -17,7 +17,7 @@
 //   data/scenes.json         per-present tracker row and noise window, measured from the harness
 //
 // Order 3's other three assets (strip.bin, warp1.bin, warp2.bin) come from the Python side:
-// `python3 re/mkorder3data.py /tmp/ad2/o3probe5`.
+// `python3 re/mkorder3data.py ~/tmp/claude/ad2/o3probe5`.
 //
 // The archives are decoded here by the ported decoder itself (web/js/data/ovl.js).  The scene
 // table is measured: re/frame_oracle.py (order 1, SKIP=1) and re/o2probe.py (order 2) record for
@@ -84,7 +84,7 @@ put('order7/plateB.bin', Buffer.from(o6[28]));
 // present.  Orders 2, 3, 4 and 6's probes predate that record, so their tables used a
 // synthetic 9.5 ms/present clock; measuredClock() replaces it, aligned by the present call's
 // return address and checked against the row the probe recorded.
-const clkDir = process.env.CLOCKRUN || '/tmp/ad2/clockrun';
+const clkDir = process.env.CLOCKRUN || process.env.HOME + '/tmp/claude/ad2/clockrun';
 const clock = (() => {
   const p = clkDir + '/meta.json';
   if (!fs.existsSync(p)) {
@@ -119,7 +119,7 @@ function measuredClock(ret, rows, label) {
 const shipped = fs.existsSync(ROOT + 'web/data/scenes.json')
   ? JSON.parse(fs.readFileSync(ROOT + 'web/data/scenes.json', 'utf8')) : {};
 const scenes = { ...shipped };
-const o1 = process.env.O1DIR || '/tmp/ad2/frames-o1seq';
+const o1 = process.env.O1DIR || process.env.HOME + '/tmp/claude/ad2/frames-o1seq';
 if (fs.existsSync(o1 + '/frames.json')) {
   const meta = JSON.parse(fs.readFileSync(o1 + '/frames.json', 'utf8'));
   const ms0 = meta[0].ms;
@@ -160,7 +160,7 @@ if (fs.existsSync(o1 + '/frames.json')) {
   scenes.order1 = { ...o, start_ms, ms };
   console.log(`scenes.order1 ${o.row.length} presents kept from the shipped table`);
 }
-const o2 = process.env.O2PROBE || '/tmp/ad2/o2probe';
+const o2 = process.env.O2PROBE || process.env.HOME + '/tmp/claude/ad2/o2probe';
 const LOOP2_RET = '0x40533d';
 if (fs.existsSync(o2 + '/meta.json')) {
   const meta = JSON.parse(fs.readFileSync(o2 + '/meta.json', 'utf8'));
@@ -200,7 +200,7 @@ if (fs.existsSync(o2 + '/meta.json')) {
 // order 3: the presents of the sprite/mosaic loop (its present returns to 0x406081).  The
 // tracker row comes from the probe; the noise window follows 0x401187 from 0 at the order's
 // start; the brightness level is the add the demo applied on that present (0x405fef..0x406057).
-const o3 = process.env.O3PROBE || '/tmp/ad2/o3probe6';
+const o3 = process.env.O3PROBE || process.env.HOME + '/tmp/claude/ad2/o3probe6';
 if (fs.existsSync(o3 + '/meta.json')) {
   const meta = JSON.parse(fs.readFileSync(o3 + '/meta.json', 'utf8'));
   const hits = meta.filter((f) => f && f.ret === '0x406081' && fs.existsSync(`${o3}/p${String(f.n).padStart(5, '0')}/frame.bin`));
@@ -231,7 +231,7 @@ if (fs.existsSync(o3 + '/meta.json')) {
 // demo's own timeline (re/o4run.py).  The port replays from the first present and steps its two
 // counters from the tracker row, so a seek needs the row and the two order counters of every
 // present; the noise window is the scene's own count from 0.
-const o4 = process.env.O4RUN || '/tmp/ad2/o4run';
+const o4 = process.env.O4RUN || process.env.HOME + '/tmp/claude/ad2/o4run';
 if (fs.existsSync(o4 + '/meta.json')) {
   const meta = JSON.parse(fs.readFileSync(o4 + '/meta.json', 'utf8'));
   const hits = meta.filter((f) => f && f.loop === '4');
@@ -254,7 +254,7 @@ if (fs.existsSync(o4 + '/meta.json')) {
 // order 5, the whole order: re/o5run.py runs the demo's own timeline up to order 5 and records one
 // row per present (the harness clock included), so the mode is the order and not just the four
 // presents the stage check dumped.  This wins over the stage dump below when both exist.
-const o5run = process.env.O5RUN || '/tmp/ad2/o5run';
+const o5run = process.env.O5RUN || process.env.HOME + '/tmp/claude/ad2/o5run';
 if (fs.existsSync(o5run + '/meta.json')) {
   const meta = JSON.parse(fs.readFileSync(o5run + '/meta.json', 'utf8'));
   if (meta.length > 4) {
@@ -282,7 +282,7 @@ if (fs.existsSync(o5run + '/meta.json')) {
 // order 5 (fallback): the presents of the warp/metaball loop (its present returns to 0x4068c0), from
 // re/o5stages.py.  The port replays those presents, so the table carries the tracker row, the
 // float32 t, the plate scroll counter and the metaball mode byte of every dumped present.
-const o5 = process.env.O5STAGES || '/tmp/ad2/o5stages3';
+const o5 = process.env.O5STAGES || process.env.HOME + '/tmp/claude/ad2/o5stages3';
 if (fs.existsSync(o5 + '/meta.json')) {
   const meta = JSON.parse(fs.readFileSync(o5 + '/meta.json', 'utf8'));
   const hits = meta.filter((f) => fs.existsSync(`${o5}/${f.k}/blit.bin`)
@@ -303,7 +303,7 @@ if (fs.existsSync(o5 + '/meta.json')) {
 // order 6: the presents of the tunnel/band loop (present call 0x406c3a), from re/o6run.py.  The
 // scene replays from its first present, so the table carries the tracker row, the music order
 // (pages), cur (the setup stores it and the loop never changes it) and the float32 t.
-const o6run = process.env.O6RUN || '/tmp/ad2/o6run';
+const o6run = process.env.O6RUN || process.env.HOME + '/tmp/claude/ad2/o6run';
 if (fs.existsSync(o6run + '/meta.json')) {
   const meta = JSON.parse(fs.readFileSync(o6run + '/meta.json', 'utf8'));
   const hits = meta.filter((f) => fs.existsSync(

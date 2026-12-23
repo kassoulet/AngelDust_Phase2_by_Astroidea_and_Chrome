@@ -5,7 +5,7 @@ usage: python3 probe_fb.py [NFRAMES]
 
 Runs until NFRAMES (default 300) frames have been presented, then scans the harness heap for
 320x200 windows of 8-bit data that look like pictures (many distinct byte values) and writes
-each to /tmp/ad2/fb<addr>.png + .bin.  Also reports the DirectDraw surfaces the harness gave
+each to ~/tmp/claude/ad2/fb<addr>.png + .bin.  Also reports the DirectDraw surfaces the harness gave
 out (they stay blank: the demo draws into its own buffers) and the palette it set, if any.
 """
 import collections
@@ -61,7 +61,7 @@ print('%d candidate frame windows' % len(found))
 for base, b, distinct in found[:6]:
     hist = collections.Counter(b)
     print('  %08x: %d distinct, %d nonzero, top %s' % (base, distinct, sum(1 for x in b if x), hist.most_common(3)))
-    open('/tmp/ad2/fb%08x.bin' % base, 'wb').write(b)
+    open(os.path.expanduser('~/tmp/claude/ad2/fb%08x.bin') % base, 'wb').write(b)
     im = Image.frombytes('P', (320, 200), b)
     pal = list(E.PALETTE) if len(E.PALETTE) >= 768 else None
     if pal:
@@ -69,8 +69,8 @@ for base, b, distinct in found[:6]:
         for i in range(256):
             rgb += pal[4 * i:4 * i + 3]
         im.putpalette(rgb)
-    im.convert('RGB').save('/tmp/ad2/fb%08x.png' % base)
-    print('    wrote /tmp/ad2/fb%08x.png (palette %s)' % (base, 'demo' if pal else 'none'))
+    im.convert('RGB').save(os.path.expanduser('~/tmp/claude/ad2/fb%08x.png') % base)
+    print('    wrote ~/tmp/claude/ad2/fb%08x.png (palette %s)' % (base, 'demo' if pal else 'none'))
 if len(E.PALETTE) >= 768:
     print('palette entry 0..3:', bytes(E.PALETTE[:16]).hex())
 else:

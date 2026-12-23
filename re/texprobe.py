@@ -8,7 +8,7 @@ from unicorn import UcError, UC_HOOK_CODE
 from unicorn.x86_const import UC_X86_REG_EIP, UC_X86_REG_ESP
 
 TARGET = int(os.environ.get('PRESENT_TARGET', '2155'))
-OUT = sys.argv[1] if len(sys.argv) > 1 else '/tmp/ad2/texprobe'
+OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/tmp/claude/ad2/texprobe')
 os.makedirs(OUT, exist_ok=True)
 E.W(UC_X86_REG_ESP, E.STACK - 0x100)
 E.mu.mem_write(E.STACK - 0x100, b'\0\0\0\0')

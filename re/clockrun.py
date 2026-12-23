@@ -35,7 +35,7 @@ CHUNK = 50_000_000
 MAXCH = int(os.environ.get('MAXCH', '2000'))
 N6 = int(os.environ.get('N6', '856'))
 
-out = sys.argv[1] if len(sys.argv) > 1 else '/tmp/ad2/clockrun'
+out = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/tmp/claude/ad2/clockrun')
 os.makedirs(out, exist_ok=True)
 
 E.W(UC_X86_REG_ESP, E.STACK - 0x100)

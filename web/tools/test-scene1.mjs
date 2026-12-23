@@ -2,10 +2,10 @@
 //    1. the tables the original built (re/o1probe.py static/), stage by stage, and
 //    2. the frames the original presented during order 1 (re/frame_oracle.py captures).
 //
-//   PROBE=/tmp/ad2/o1probe      stage dumps: polar map, warp table, sin/cos tables, and for a
+//   PROBE=~/tmp/claude/ad2/o1probe      stage dumps: polar map, warp table, sin/cos tables, and for a
 //                              present in order 1 the scratch frame, tunnel, dithered page and
 //                              presented frame
-//   FRAMEDIR=/tmp/ad2/frames-o1seq  consecutive order-1 presents (START=FIRST SKIP=1)
+//   FRAMEDIR=~/tmp/claude/ad2/frames-o1seq  consecutive order-1 presents (START=FIRST SKIP=1)
 //   FIRST=2105                  the present order 1 starts at (from the scan offset 0x41a078)
 //
 // The captures are every 10th present; the port is replayed from the first present of order 1
@@ -19,8 +19,8 @@ import { dither, advance } from '../js/effects/noise.js';
 import { crossfade2 } from '../js/effects/fade.js';
 
 const ROOT = new URL('../../', import.meta.url).pathname;
-const PROBE = process.env.PROBE || '/tmp/ad2/o1probe';
-const FRAMEDIR = process.env.FRAMEDIR || '/tmp/ad2/frames-o1';
+const PROBE = process.env.PROBE || process.env.HOME + '/tmp/claude/ad2/o1probe';
+const FRAMEDIR = process.env.FRAMEDIR || process.env.HOME + '/tmp/claude/ad2/frames-o1';
 const FIRST = Number(process.env.FIRST || 2105);
 const archive = new OvlArchive(new Uint8Array(fs.readFileSync(ROOT + 'ad2.dat')));
 let bad = 0;

@@ -1,7 +1,7 @@
 // node web/tools/test-order4.mjs : check order 4's ported routines against re/o4probe.py.
 //
-//   python3 re/o4probe.py /tmp/ad2/o4probe
-//   PROBE=/tmp/ad2/o4probe node tools/test-order4.mjs
+//   python3 re/o4probe.py ~/tmp/claude/ad2/o4probe
+//   PROBE=~/tmp/claude/ad2/o4probe node tools/test-order4.mjs
 //
 // o4probe calls the routines directly in the harness (the demo's own timeline reaches this
 // order after about 10,700 presents):
@@ -23,7 +23,7 @@ import { watcomNoise, NOISE_LEN } from '../js/effects/noise.js';
 
 const ROOT = new URL('../../', import.meta.url).pathname;
 const DATA = new URL('../data/', import.meta.url).pathname;
-const PROBE = process.env.PROBE || '/tmp/ad2/o4probe';
+const PROBE = process.env.PROBE || process.env.HOME + '/tmp/claude/ad2/o4probe';
 const read = (p) => new Uint8Array(fs.readFileSync(p));
 const diff = (a, b) => {
   let c = 0, first = -1;
@@ -157,7 +157,7 @@ check(`whole frame chain, ${meta.length} presents`, chainOk === meta.length,
 // The run watches the present call and records the row and the two order counters of every
 // present of the loop; the port replays the whole order from its first present with its own
 // counters and noise window and the dumped frames must match.
-const RUN = process.env.O4RUN || '/tmp/ad2/o4run';
+const RUN = process.env.O4RUN || process.env.HOME + '/tmp/claude/ad2/o4run';
 if (fs.existsSync(RUN + '/meta.json')) {
   const run = JSON.parse(fs.readFileSync(RUN + '/meta.json', 'utf8')).filter((f) => f.loop === '4');
   const live = new Order4Scene({

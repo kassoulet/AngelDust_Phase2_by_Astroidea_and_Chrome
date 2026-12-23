@@ -3,7 +3,7 @@
 
 usage: python3 re/mkorder5data.py [DUMPDIR]
 
-DUMPDIR is a run of re/o5stages.py (default /tmp/ad2/o5stages4).  It writes
+DUMPDIR is a run of re/o5stages.py (default ~/tmp/claude/ad2/o5stages4).  It writes
 
   web/data/order5/map.bin    128,000 bytes, the warp's displacement field [0x8764e8]
   web/data/order5/plate.bin   20,000 bytes, the plate 0x4257be adds from 0x876564
@@ -17,7 +17,7 @@ import os
 import sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
-src = sys.argv[1] if len(sys.argv) > 1 else '/tmp/ad2/o5stages4'
+src = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/tmp/claude/ad2/o5stages4')
 dst = os.path.join(ROOT, 'web/data/order5')
 os.makedirs(dst, exist_ok=True)
 

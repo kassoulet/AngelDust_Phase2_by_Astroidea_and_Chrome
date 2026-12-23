@@ -58,7 +58,7 @@ from unicorn.x86_const import (UC_X86_REG_EAX, UC_X86_REG_EIP, UC_X86_REG_ESI,
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 FRAME = 0xfa00
-out = sys.argv[1] if len(sys.argv) > 1 else '/tmp/ad2/o6probe'
+out = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/tmp/claude/ad2/o6probe')
 os.makedirs(out, exist_ok=True)
 
 

@@ -15,7 +15,7 @@ from unicorn import UcError
 from unicorn.x86_const import UC_X86_REG_ESP, UC_X86_REG_EIP
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'web'))
-out = sys.argv[1] if len(sys.argv) > 1 else '/tmp/ad2/zoomprobe'
+out = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/tmp/claude/ad2/zoomprobe')
 os.makedirs(out, exist_ok=True)
 ZOOM = int(os.environ.get('ZOOM', '0xc80000'), 0)
 SRC = int(os.environ.get('SRC', '0x812a28'), 0)

@@ -34,7 +34,7 @@ from unicorn.x86_const import (
 
 FRAME = 0xfa00
 MAP = 0x1f400
-out = sys.argv[1] if len(sys.argv) > 1 else '/tmp/ad2/o5probe2'
+out = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/tmp/claude/ad2/o5probe2')
 os.makedirs(out, exist_ok=True)
 os.makedirs(os.path.join(out, 'warp'), exist_ok=True)
 os.makedirs(os.path.join(out, 'morph'), exist_ok=True)

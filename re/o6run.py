@@ -42,7 +42,7 @@ ORDER_END = 0x406c57                        # the instruction after the loop's e
 CHUNK = 50_000_000
 MAXCH = int(os.environ.get('MAXCH', '2000'))
 
-out = sys.argv[1] if len(sys.argv) > 1 else '/tmp/ad2/o6run'
+out = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/tmp/claude/ad2/o6run')
 os.makedirs(out, exist_ok=True)
 
 E.W(UC_X86_REG_ESP, E.STACK - 0x100)

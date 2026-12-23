@@ -1,6 +1,6 @@
 // Diff the order-2 chain (web/js/scenes/order02.js) against frames dumped by re/o2probe.py.
 //
-//   PROBE=/tmp/ad2/o2probe node tools/test-order2.mjs
+//   PROBE=~/tmp/claude/ad2/o2probe node tools/test-order2.mjs
 //
 // o2probe writes, for a run of consecutive presents of the 0x4052b2 loop,
 //   pNNNNN/pre.bin   the page 0x7b2a28 just before 0x41a454 blurred it
@@ -17,7 +17,7 @@ import { OvlArchive } from '../js/data/ovl.js';
 import { ZOOM_ROW0, ZOOM_CALL, NOISE_MODE, zoomForRow } from '../js/scenes/order02.js';
 
 const ROOT = new URL('../../', import.meta.url).pathname;
-const PROBE = process.env.PROBE || '/tmp/ad2/o2probe';
+const PROBE = process.env.PROBE || process.env.HOME + '/tmp/claude/ad2/o2probe';
 const noise = watcomNoise();
 
 const diff = (a, b) => {

@@ -40,7 +40,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 FRAME = 0xfa00
 BLIT = 0x419a75
 STOP = 0x40686e                                 # right after the sixth blit's `add esp,0x14`
-out = sys.argv[1] if len(sys.argv) > 1 else '/tmp/ad2/o5probe'
+out = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/tmp/claude/ad2/o5probe')
 os.makedirs(os.path.join(out, 'blit'), exist_ok=True)
 
 # (row, glow before the loop, t) - the row keys are 3, 0xa, 0xe, 0x13, 0x19, 0x1d, 0x23, 0x2b, 0x33

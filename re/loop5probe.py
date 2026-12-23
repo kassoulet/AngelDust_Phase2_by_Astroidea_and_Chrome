@@ -54,7 +54,7 @@ SAMPLE = int(os.environ.get('SAMPLE', '25'))
 WANT = [int(x) for x in os.environ.get(
     'WANT', '0,1,2,3,5,10,25,50,100,200,400,600,800,1000,1200,1400,1577').split(',')]
 
-out = sys.argv[1] if len(sys.argv) > 1 else '/tmp/ad2/loop5'
+out = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/tmp/claude/ad2/loop5')
 os.makedirs(out, exist_ok=True)
 os.makedirs(os.path.join(out, 'stages'), exist_ok=True)
 os.makedirs(os.path.join(out, 'frames'), exist_ok=True)

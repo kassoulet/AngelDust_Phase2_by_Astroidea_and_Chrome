@@ -46,7 +46,7 @@ MAXCH = int(os.environ.get('MAXCH', '4000'))
 SAMPLE = int(os.environ.get('SAMPLE', '25'))
 DUMP = os.environ.get('DUMP', '1') != '0'
 
-out = sys.argv[1] if len(sys.argv) > 1 else '/tmp/ad2/fullrun'
+out = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/tmp/claude/ad2/fullrun')
 os.makedirs(out, exist_ok=True)
 
 E.W(UC_X86_REG_ESP, E.STACK - 0x100)

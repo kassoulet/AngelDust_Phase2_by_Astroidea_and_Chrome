@@ -46,4 +46,4 @@ for base in CANDS:
     print('%08x: %3d distinct, %5d nonzero, top %s' % (base, len(hist), sum(1 for x in b if x), hist.most_common(3)))
     im = Image.frombytes('P', (320, 200), b)
     im.putpalette(ramp)
-    im.convert('RGB').save('/tmp/ad2/buf%08x.png' % base)
+    im.convert('RGB').save(os.path.expanduser('~/tmp/claude/ad2/buf%08x.png') % base)

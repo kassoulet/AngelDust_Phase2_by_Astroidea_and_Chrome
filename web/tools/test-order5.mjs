@@ -1,8 +1,8 @@
 // node web/tools/test-order5.mjs : check the order-5 zoom-blit stage against re/o5probe.py.
 //
 //   cd . && node web/tools/mkscenes.mjs                 (writes data/order5/source.bin)
-//   python3 re/o5probe.py /tmp/ad2/o5probe
-//   PROBE=/tmp/ad2/o5probe node web/tools/test-order5.mjs
+//   python3 re/o5probe.py ~/tmp/claude/ad2/o5probe
+//   PROBE=~/tmp/claude/ad2/o5probe node web/tools/test-order5.mjs
 //
 // o5probe starts the order's own loop at 0x406536 with the tracker row and the counter set and
 // stops at 0x40686e, before the 0x4252d0 warp, so the six 0x419a75 blits are the only writers of
@@ -17,7 +17,7 @@ import { drawLine } from '../js/effects/wire.js';
 import { Metaball, TABLE_LEN, GRID_LEN } from '../js/effects/metaball.js';
 
 const DATA = new URL('../data/', import.meta.url).pathname;
-const PROBE = process.env.PROBE || '/tmp/ad2/o5probe';
+const PROBE = process.env.PROBE || process.env.HOME + '/tmp/claude/ad2/o5probe';
 const read = (p) => new Uint8Array(fs.readFileSync(p));
 const diff = (a, b) => {
   let c = 0, first = -1;
@@ -88,7 +88,7 @@ for (const c of meta) {
 check(`blit stage, ${meta.length} cases`, frameOk === meta.length, `${frameOk}/${meta.length} exact`);
 
 // ---- 0x4252d0, the warp, against re/o5probe2.py's direct calls
-const P2 = process.env.PROBE2 || '/tmp/ad2/o5probe2';
+const P2 = process.env.PROBE2 || process.env.HOME + '/tmp/claude/ad2/o5probe2';
 if (fs.existsSync(P2 + '/warp/zero.bin')) {
   const src = new Uint8Array(FRAME_LEN);
   for (let k = 0; k < FRAME_LEN; k++) src[k] = (k * 37 + 11) & 0xff;
@@ -139,7 +139,7 @@ if (fs.existsSync(P2 + '/plate000.bin')) {
 }
 
 // ---- 0x426634, the line drawer, against re/wireprobe.py's direct calls
-const W = process.env.WPROBE || '/tmp/ad2/wireprobe';
+const W = process.env.WPROBE || process.env.HOME + '/tmp/claude/ad2/wireprobe';
 if (fs.existsSync(W + '/lines.json')) {
   const cases = JSON.parse(fs.readFileSync(W + '/lines.json', 'utf8'));
   let wireOk = 0;
@@ -191,7 +191,7 @@ if (fs.existsSync(mtPath) && fs.existsSync(P2 + '/morph/00.bin')) {
 }
 
 // ---- the whole chain, from the demo's own timeline (re/o5stages.py)
-const S = process.env.O5STAGES || '/tmp/ad2/o5stages';   // re/o5stages.py OUTDIR [NPRESENTS]
+const S = process.env.O5STAGES || process.env.HOME + '/tmp/claude/ad2/o5stages';   // re/o5stages.py OUTDIR [NPRESENTS]
 if (fs.existsSync(S + '/meta.json')) {
   const meta5 = JSON.parse(fs.readFileSync(S + '/meta.json', 'utf8'));
   const names = meta5.filter((m) => fs.existsSync(`${S}/${m.k}/blit.bin`) && fs.existsSync(`${S}/${m.k}/frame.bin`));

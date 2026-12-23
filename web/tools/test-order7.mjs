@@ -1,7 +1,7 @@
 // node web/tools/test-order7.mjs : check order 7's first-stage port against re/o7probe.py.
 //
-//   python3 re/o7probe.py /tmp/ad2/o7probe
-//   PROBE=/tmp/ad2/o7probe node web/tools/test-order7.mjs
+//   python3 re/o7probe.py ~/tmp/claude/ad2/o7probe
+//   PROBE=~/tmp/claude/ad2/o7probe node web/tools/test-order7.mjs
 //
 // o7probe calls the three routines of the order's first stage directly in the harness:
 //   lens/NN.bin   0x4046eb's 320 offsets at 0x842428, angles 0 / 12.5 / -40.25 / 400
@@ -19,7 +19,7 @@ import {
 } from '../js/scenes/order07.js';
 
 const DATA = new URL('../data/', import.meta.url).pathname;
-const PROBE = process.env.PROBE || '/tmp/ad2/o7probe';
+const PROBE = process.env.PROBE || process.env.HOME + '/tmp/claude/ad2/o7probe';
 const read = (p) => new Uint8Array(fs.readFileSync(p));
 const diff = (a, b) => {
   let c = 0, first = -1;
@@ -137,7 +137,7 @@ check(`sprite walkers 0x425a45 / 0x425ab6, ${meta.walk.length} runs`,
   walkOk === meta.walk.length, `${walkOk}/${meta.walk.length} exact`);
 
 // ---- the archive blocks the order's loop reads (re/o7probe2.py dumps those addresses)
-const P2 = process.env.PROBE2 || '/tmp/ad2/o7probe2';
+const P2 = process.env.PROBE2 || process.env.HOME + '/tmp/claude/ad2/o7probe2';
 const p2 = (name) => read(`${P2}/${name}`);
 if (fs.existsSync(P2 + '/meta.json')) {
   const shipped = [

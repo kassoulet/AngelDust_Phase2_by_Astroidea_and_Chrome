@@ -51,7 +51,7 @@ GRID_LEN = 0x31f8
 FRAME = 0xfa00
 RET = 0x5f000000                         # emu_start(until=) stops here, never executes it
 
-out = sys.argv[1] if len(sys.argv) > 1 else '/tmp/ad2/o8gen'
+out = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/tmp/claude/ad2/o8gen')
 os.makedirs(out, exist_ok=True)
 
 # (t, angle1, angle2, angle3) - the angles the demo's previous frame leaves in the globals
