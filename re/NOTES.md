@@ -3112,3 +3112,17 @@ to the node replay at loop A and loop B, music offset 64.981 s, all orders end i
 - Also run: `test-fullrun.mjs` (150/150, 55/55, 134/134 dumped frames, 0 level differences),
   `test-o8join.mjs` passed, `fftest.mjs` 73/73 locally (now takes a URL as argument). The other
   dump-based tests need dumps that are not on disk and were not run.
+- Live after the push of 352f914: `node web/tools/fftest.mjs https://kassoulet.github.io/AngelDust_Phase2_by_Astroidea_and_Chrome/`
+  73/73.
+
+### Finer motion: assessed only
+
+Computed from the shipped `ms` tables with the player's `kAt` rule at 60 Hz, recorded times
+against the same presents evenly spaced: orders 4 and 5 16.9 -> 29.8 new pictures/s (shift up to
+31.4 ms), order 6 31.4 -> 57.0 (15.5 ms), the 105/s parts 58.8-59.0 -> 60 (7.5 ms; order 7 up to
+107 ms as a whole, because of loop 3's row 0x30, so it would need spacing per loop). `t` itself
+changes 16.9, 18.5 and 32.2 times a second in the tables of orders 4, 5 and 6 and about 59
+elsewhere. Not built; README, "Motion that could be drawn more finely".
+
+Open for the user: the present rate of the 105/s parts (emulator; the Windows port's ceiling is
+125, the DOS build's 70) and the even spacing.

@@ -179,7 +179,7 @@ second** (59.3 to 60.3), before and after the changes below. Mean time per pictu
 thread: 0.7 to 4.9 ms (order 7's tunnel loops the slowest in the last run; two runs differ by up
 to 1.8 ms on code that did not change), 95 % of the pictures under 11.3 ms (order 5). About 50 of
 the 60 pictures are different ones in the 105/s parts, because the recorded presents come in
-pairs 2 and 17 ms apart; 31 in order 6 and 16 in orders 4 and 5. Slower machines, other browsers
+pairs 2 and 17 ms apart (order 0, evenly spaced, shows 59); 31 in order 6 and 16 in orders 4 and 5. Slower machines, other browsers
 and real screens were not measured.
 
 First jump on a fresh page to the end of each part (one run each, 80 ms of it the slider's delay):
@@ -199,6 +199,22 @@ the slices of a long seek no longer wait for the browser's 4 ms timer minimum. N
 changed: `node web/tools/test-skip.mjs` with `AGAINST=` the hashes of the previous version gives
 0 differences on all 25,546 presents (pixels and palette, 64-bit hashes), and 0 on 2,603 forward
 hops, 120 first jumps and 24 seeks after a cancelled one.
+
+### Motion that could be drawn more finely (assessed, not built)
+
+Presents come in pairs (2 ms apart, then 65, 33 or 17 ms), and the player shows each at its
+recorded time. Computed from the shipped tables for a 60 Hz screen: orders 4 and 5 show 16.9 new
+pictures a second, order 6 31.4, the other parts about 59.
+
+- **Even spacing.** Spreading the same presents evenly gives 29.8, 57.0 and 60 new pictures a
+  second. Every picture is still one of the demo's; it appears at most 31 ms (orders 4, 5),
+  16 ms (order 6) or 8 ms (elsewhere) away from its recorded time. It takes a change of the time
+  mapping (`kAt`, and its copies in the tests), no scene code; order 7 has to be spaced loop by
+  loop, because one of its loops skips a tracker row.
+- **New pictures in between.** Only what depends on `t` alone could be drawn at any time: order
+  5's six zooms and metaballs, the wave in order 4's band, order 6's ring position. The star
+  layers, plates, bands and flashes in the same pictures count drawn frames in whole steps, so
+  each needs a separate clock. No such picture exists in the original, so none could be checked.
 
 ## What is exact / what is not
 
