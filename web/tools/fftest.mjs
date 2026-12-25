@@ -55,7 +55,7 @@ const snapDir = path.join(os.homedir(), 'snap/firefox/common');   // snap Firefo
 const prof = fs.mkdtempSync(path.join(fs.existsSync(snapDir) ? snapDir : os.tmpdir(), 'ffprof-'));
 fs.writeFileSync(path.join(prof, 'user.js'),
   'user_pref("browser.shell.checkDefaultBrowser", false);\nuser_pref("network.dns.disableIPv6", false);\n'
-  + 'user_pref("media.autoplay.default", 0);\nuser_pref("media.autoplay.blocking_policy", 0);\n'
+  + 'user_pref("media.autoplay.default", 0);\nuser_pref("media.volume_scale", "0.0");\nuser_pref("media.autoplay.blocking_policy", 0);\n'
   + 'user_pref("media.autoplay.block-webaudio", false);\n');
 const ff = spawn('firefox', ['--headless', '--no-remote', '--profile', prof,
   `--remote-debugging-port=${port}`, '--width=1100', '--height=900'], { stdio: 'ignore' });
