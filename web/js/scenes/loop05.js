@@ -62,6 +62,17 @@ export class Loop5Scene {
     this.scroll = SCROLL0;          // 0x419958
   }
 
+  // the state one present leaves, without its picture: a seek runs this for the presents
+  // nobody sees (tools/test-skip.mjs compares it with render())
+  skip(row, t) {
+    if (TRIGGER_ROWS.includes(row)) this.level = 200;
+    if (this.level > 0) this.level -= 25;
+    this.scroll = (this.scroll + 2) & 0xff;
+    const tf = Math.fround(t);
+    this.mesh.skip(Math.trunc(8 * Math.cos(tf)) * 128 + 0x1000,
+      Math.trunc(8 * Math.sin(tf)) * 128 + 0x2000, 0);
+  }
+
   // `pages`, `cur` are the measured tracker values [0x876550], [0x8764cc]; `t` is the
   // float32 frame time 0x8764b0.
   render(row, pages, cur, t) {

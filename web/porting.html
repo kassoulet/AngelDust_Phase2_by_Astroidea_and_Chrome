@@ -372,7 +372,7 @@ one timeline (<b>JS port &middot; all orders</b>), with the same seek.</p>
   That run also compares the canvas with the port replayed in node from the shipped data
   (<code>web/tools/o7frame.mjs</code>, <code>o12frame.mjs</code> for orders 1 and 2): at order
   7's presents 1775, 3543 and 5319 all 256,000 RGBA bytes are identical, and so are order 1's
-  and order 2's at four seeks each (one per loop and both sides of the seam). Replaying order 7 costs 0.3-1.1 ms per pass, so a seek from its first pass to
+  and order 2's at four seeks each (one per loop and both sides of the seam). (Since December 25 a seek updates the state of the presents it passes without drawing them, and the longest first jump fell from 21.5 s to 1.5 s in Firefox; the times that follow are older.) Replaying order 7 costs 0.3-1.1 ms per pass, so a seek from its first pass to
   50 % is about 3.5 s of work; it now runs in ~8 ms slices (the page answered 20 ms timers
   within 32 ms over a second of polling during a seek, and the label reads
   <code>seeking...</code> until the frame is drawn), and the slider is debounced by 80 ms in

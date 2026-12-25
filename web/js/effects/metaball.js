@@ -184,10 +184,9 @@ export class Metaball {
     drawLine(frame, C[0], C[1], A[0], A[1]);
   }
 
-  // 0x4040e8
-  draw(frame, t, mode) {
+  // the phases the next call uses (0x4040e8 stores them after computing this call's centres)
+  step(t, mode) {
     const tf = f32(t);
-    const balls = ballCentres(this.g74, this.g80);
     if (mode) {
       this.g74 = f32(tf * 10);                  // 0x41554c, 0x41556c
       this.g80 = f32(tf * 20);
@@ -195,6 +194,13 @@ export class Metaball {
       this.g74 = f32(tf * 50);                  // 0x415570, 0x415574
       this.g80 = f32(tf * 100);
     }
+  }
+
+  // 0x4040e8
+  draw(frame, t, mode) {
+    const tf = f32(t);
+    const balls = ballCentres(this.g74, this.g80);
+    this.step(tf, mode);
     this.field.fill(0);
     this.inside.fill(0);
     for (const ball of balls) {

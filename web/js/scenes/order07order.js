@@ -56,12 +56,14 @@ export class Order7Order {
   }
 
   // one pass of the phase the demo is in; returns the frames it presented (0, 1 or 2)
-  pass({ row, pages, t }) {
+  // (with `draw` false the pass only leaves its state: the frames' bytes are not the pass's)
+  pass({ row, pages, t }, draw = true) {
     const tf = Math.fround(t);
     this.passIndex++;
     switch (this.phase) {
       case 'A': {
-        const frame = this.world.renderA(row, pages, tf);
+        const frame = draw ? this.world.renderA(row, pages, tf)
+          : this.world.skipA(row, pages, tf);
         if (pages === this.world.cur + 2) {          // 0x4072b3..0x4072c0
           this.world.setupB(pages);                  // 0x4072f2 stores eax = pages
           this.phase = 'B';
@@ -69,7 +71,8 @@ export class Order7Order {
         return [frame];
       }
       case 'B': {
-        const frame = this.world.renderB(row, pages, tf);
+        const frame = draw ? this.world.renderB(row, pages, tf)
+          : this.world.skipB(row, pages, tf);
         if (pages === this.world.cur + 2) {          // 0x407526..0x407533
           this.c.start({ cur: pages });              // 0x407553 stores eax = pages
           this.phase = 'loop1';
@@ -77,7 +80,8 @@ export class Order7Order {
         return [frame];
       }
       case 'loop1': {
-        const frame = this.c.loop1({ row, pages, t: tf });
+        const frame = draw ? this.c.loop1({ row, pages, t: tf })
+          : this.c.skipLoop1({ t: tf });
         if (pages === this.c.cur + 1) {              // 0x407711..0x407723
           this.c.cur = pages;
           this.phase = 'loop2';
@@ -85,7 +89,7 @@ export class Order7Order {
         return [frame];
       }
       case 'loop2': {
-        const frame = this.c.loop2({ row, t: tf });
+        const frame = draw ? this.c.loop2({ row, t: tf }) : this.c.skipLoop2({ t: tf });
         if (pages === this.c.cur + 1) {              // 0x40784e..0x407865
           this.c.cur = pages;
           this.phase = 'loop3';
@@ -93,7 +97,8 @@ export class Order7Order {
         return [frame];
       }
       case 'loop3': {
-        const frames = this.c.loop3({ row, t: tf }); // rows > 0x30 present twice, 0x30 not at all
+        const frames = draw ? this.c.loop3({ row, t: tf })
+          : this.c.skipLoop3({ row, t: tf }); // rows > 0x30 present twice, 0x30 not at all
         if (pages === this.c.cur + 1) {              // 0x4079e0..0x407a3c
           this.c.cur = pages;
           this.phase = 'dispatch';
@@ -101,7 +106,8 @@ export class Order7Order {
         return frames;
       }
       case 'dispatch': {
-        const frame = this.c.dispatch({ row, t: tf });
+        const frame = draw ? this.c.dispatch({ row, t: tf })
+          : this.c.skipDispatch({ row, t: tf });
         if (pages === this.c.cur + 2) {              // 0x407feb..0x407ff9
           this.done = true;
           this.phase = 'end';

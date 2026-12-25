@@ -88,4 +88,13 @@ export class Order2Scene {
     if (zoom !== null) scaleBlitAdd(this.zoomSrc, dst, 160, 100, zoom);
     return dst;
   }
+
+  // the state one present leaves, without its picture: a seek runs this for the presents
+  // nobody sees (tools/test-skip.mjs compares it with render())
+  skip(row, window, variant) {
+    if (variant !== this.variant) { this.variant = variant; this.started = false; }
+    if (row > 0) this.started = true;
+    blur(this.page, this.before, this.after);
+    this.noiseOffset = advance(window);
+  }
 }

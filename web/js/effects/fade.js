@@ -34,16 +34,25 @@ export function stepTime(t, dt = 0.2) {
   return Math.fround(Math.fround(t) + Math.fround(dt));
 }
 
+// one row of the table: trunc(k * v) for the 256 byte values (a Float64 k, as above).  Int32
+// entries, so a level outside 0..255 still gives the unclamped products.
+const ROW_A = new Int32Array(256), ROW_B = new Int32Array(256);
+function fadeRow(k, row) {
+  for (let v = 0; v < 256; v++) row[v] = Math.floor(k * v);
+  return row;
+}
+
 export function crossfade(dithered, level, out = new Uint8Array(dithered.length)) {
-  const a = (255 - level) / 255;
-  for (let i = 0; i < dithered.length; i++) out[i] = Math.floor(a * dithered[i]);
+  const a = fadeRow((255 - level) / 255, ROW_A);
+  for (let i = 0; i < dithered.length; i++) out[i] = a[dithered[i]];
   return out;
 }
 
 // The same routine with both sources live (order 1 passes the tunnel frame as arg1 and the
 // dithered page as arg2): out = trunc(level * a / 255) + trunc((255 - level) * b / 255).
 export function crossfade2(a, b, level, out = new Uint8Array(a.length)) {
-  const la = level / 255, lb = (255 - level) / 255;
-  for (let i = 0; i < a.length; i++) out[i] = Math.floor(la * a[i]) + Math.floor(lb * b[i]);
+  const la = fadeRow(level / 255, ROW_A), lb = fadeRow((255 - level) / 255, ROW_B);
+  const n = a.length;
+  for (let i = 0; i < n; i++) out[i] = la[a[i]] + lb[b[i]];
   return out;
 }

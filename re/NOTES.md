@@ -3088,3 +3088,27 @@ to the node replay at loop A and loop B, music offset 64.981 s, all orders end i
   `0x25f4b` also has three feedback blends with the previous screen (`[0x24d0d]` = 1, 2, 3; set
   at `0x20d6f`); the Windows port has none of them. Which value a real run has was not looked at.
 - Per-frame state, from the scene modules: README, "Motion and speed". No speed was changed.
+
+### Real-time cost and faster seeks
+
+- New `web/tools/perf.mjs` (muted headless Firefox; pictures/s and ms/picture per scene, then
+  first jumps, each on a fresh page). Before: 58.3-60.3 pictures/s everywhere, 0.85-6.86 ms per
+  picture; jumps to the end of a part 1.8-21.5 s. After: 59.3-60.3, 0.74-4.86 ms; jumps
+  0.09-1.53 s. Tables in the README ("Real-time cost"). Load average 3.3-7.5 (two other jobs).
+- `skip()` per scene: what one present leaves for the next, nothing drawn. State that was not
+  obvious: the mesh sort reads the stale tails of its lists, so transform + cull + sort run
+  (loops 5-6); the ending's grid keeps the old x and y of vertices beyond the far limit, so the
+  grid is recomputed (`gridFromState`; without it 158 of 516 hops in order 8 differed); the
+  rotozoom's scratch keeps bytes the slide copy and the band do not reach, so both run
+  (orders 1 and 7: this is what remains of their seek time). Order 6 has no `skip()`.
+- A cancelled seek can stop on a present it did not draw: `behind()` in `player.js` then replays.
+- `crossfade`/`crossfade2`: two 256-entry rows instead of a multiply and `floor` per pixel;
+  `blur`: plain loop inside the borders; the band's `adc` carries as int32 logic; slices yield
+  through a `MessageChannel` (nested `setTimeout(0)` waits 4 ms after each 8 ms slice).
+- New `web/tools/test-skip.mjs` (the player's own port objects in node, stub page). Previous
+  version's hashes: `git archive` of 1b0509f, `window.__newPort` appended to its `player.js`,
+  `WEB=... SAVE=old.json`; then `AGAINST=old.json node web/tools/test-skip.mjs`: 0 of 25,546
+  presents differ, 0 of 2,603 hops, 120 first jumps, 24 cancelled seeks.
+- Also run: `test-fullrun.mjs` (150/150, 55/55, 134/134 dumped frames, 0 level differences),
+  `test-o8join.mjs` passed, `fftest.mjs` 73/73 locally (now takes a URL as argument). The other
+  dump-based tests need dumps that are not on disk and were not run.

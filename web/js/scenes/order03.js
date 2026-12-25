@@ -225,6 +225,12 @@ export class Order3Scene {
     this.frame = new Uint8Array(FRAME_LEN);
   }
 
+  // the state one present leaves, without its picture: a seek runs this for the presents
+  // nobody sees (tools/test-skip.mjs compares it with render())
+  skip() {
+    this.win = advance(this.win);
+  }
+
   // `t` is the float32 [0x8764b0] for this present; the loop recomputes the warp's scroll bytes
   // from it every time (0x405d36..0x405e29).  The dumps carry it per present (scenes.order3.t).
   render(row, glow = 0, t = this.t) {

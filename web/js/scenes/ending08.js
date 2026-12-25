@@ -163,6 +163,16 @@ export class Order8Ending {
     advanceState(this.state, t);
   }
 
+  // the state one present leaves, without its picture: a seek runs this for the presents
+  // nobody sees (tools/test-skip.mjs compares it with the full call)
+  skip(phase, row, t) {
+    if (phase !== 'end-c') {
+      gridFromState(this.state, this.grid);      // far vertices keep their old x and y: state
+      advanceState(this.state, t);
+    }
+    if (phase === 'end-b' && row >= 1) this.flag = 0;
+  }
+
   // 0x4085de: clear, mesh, the two credit pages at a fixed position, present
   passA(t) {
     this.f4.fill(0);                           // 0x41872a

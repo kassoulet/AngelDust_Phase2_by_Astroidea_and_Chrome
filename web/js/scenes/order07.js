@@ -22,7 +22,7 @@
 // Order7PhaseB, with the height-field terrain (0x402fca / 0x402dd4 / 0x402bc9) phase B needs.
 
 import { Rotozoom, SCRATCH } from './order01.js';
-import { leftBand, leftBandStart } from './order06.js';
+import { leftBand, leftBandStep, leftBandStart } from './order06.js';
 import { clear, addBuffers, scaleBlitAdd } from '../effects/zoom.js';
 import { rowTable, warp, buildPolarMap, buildWarpTable } from '../effects/polar.js';
 
@@ -253,6 +253,14 @@ export const YTOP_OFF = TERRAIN_FRAME + FRAME_LEN;
 export const WARP_OVERRUN = 0x11000;
 export const TERRAIN_SHADE = 0;              // 0x47c338
 
+// 0x406fad: c2 = trunc(sin(t/10)*350 + 650), c0 = trunc(750 - |sin(t/20)*300|)
+function rotParamsA(tf) {
+  return {
+    c2: Math.trunc(Math.sin(tf / 10) * 350 + 650),
+    c0: Math.trunc(750 - Math.abs(Math.sin(tf / 20) * 300)),
+  };
+}
+
 export class Order7Scene {
   constructor({ tex6, texmap, page7, bandTex, bandMap, bandSine, scriptA, scriptB, addA, addB,
     plateA, plateB, zoomPage, sheet, terrainField, terrainShade }) {
@@ -346,9 +354,7 @@ export class Order7Scene {
     let g = (same ? A_KEYS_SAME : A_KEYS_OTHER).includes(row) ? A_KEY_GLOW : this.glow;
     if (g > 0) g -= same ? A_DECAY_SAME : A_DECAY_OTHER;
     this.glow = g;
-    // 0x406fad: c2 = trunc(sin(t/10)*350 + 650), c0 = trunc(750 - |sin(t/20)*300|)
-    const c2 = Math.trunc(Math.sin(tf / 10) * 350 + 650);
-    const c0 = Math.trunc(750 - Math.abs(Math.sin(tf / 20) * 300));
+    const { c0, c2 } = rotParamsA(tf);
     clear(this.frameA);
     this.rot.frame(this.f4, SCRATCH, c0, c2);
     lensWarp(this.frameA, this.f4, this.lens, 0, SCRATCH);
@@ -386,6 +392,53 @@ export class Order7Scene {
     if (!same && this.c120 === 1 && row === 0) subtractFade(this.frameA, 0xff);
     this.lens = lensTable(this.lensAngle());         // built after the present, used by the next
     return this.frameA;
+  }
+
+  // the state one present leaves, without its picture: a seek runs this for the presents
+  // nobody sees (tools/test-skip.mjs compares it with the full call)
+  skipA(row, pages, t) {
+    const tf = Math.fround(t);
+    this.t = tf;
+    const same = pages === this.cur;
+    let g = (same ? A_KEYS_SAME : A_KEYS_OTHER).includes(row) ? A_KEY_GLOW : this.glow;
+    if (g > 0) g -= same ? A_DECAY_SAME : A_DECAY_OTHER;
+    this.glow = g;
+    const { c0, c2 } = rotParamsA(tf);
+    this.rot.frame(this.f4, SCRATCH, c0, c2);        // the scratch keeps old bytes: state
+    // the band's gates of renderA: its delay, row offset and scroll (one step per call)
+    let bands = 0;
+    if (same && row > 0x20 && row < 0x34) {
+      if (this.c11b === 1) { this.tRef = tf; this.c11b = 0; }
+      this.delay = Math.trunc((tf - this.tRef) * A_BAND_SAME_SCALE);
+      this.bandRow = A_BAND_SAME_OFF - this.delay * FRAME_W;
+      this.c123 = 1;
+      bands++;
+    }
+    if (!same && row <= 0x20) { bands++; this.c11b = 1; }
+    if (same && this.c123 === 1) bands++;
+    if (!same && row > 0x20) {
+      if (this.c11b === 1) { this.tRef = tf; this.c11b = 0; }
+      this.delay = Math.trunc((tf - this.tRef) * A_BAND_OTHER_SCALE);
+      this.bandRow = A_BAND_OTHER_OFF + this.delay * FRAME_W;
+      this.c123 = 1;
+      bands++;
+    }
+    while (bands-- > 0) leftBandStep(this.band);
+    if (!same && row > 2) this.c120 = 1;
+    this.lens = lensTable(this.lensAngle());
+    return this.frameA;
+  }
+
+  skipB(row, pages, t) {
+    const tf = Math.fround(t);
+    this.t = tf;
+    let g = this.glow;
+    if (row === 0) g = 0xc8;
+    if (row === 0x20) { g = 0xc8; g -= 2; } else if (g > 0) g -= 2;
+    this.glow = g;
+    terrainMove(this, tf);
+    if (pages !== this.cur && row > 2) this.c120 = 1;
+    return this.frameB;
   }
 
   // one present of phase B
@@ -426,6 +479,13 @@ export class Order7Scene {
 // 0x402fca(t): advance the two 16.16 camera values from the frame time, then draw the terrain.
 // Both phases and phase C call it; it returns the combined angle the flat row table uses.
 export function terrainAdvance(sc, t) {
+  const ang = terrainMove(sc, t);
+  terrainDraw(sc, sc.ec, sc.f0, Math.fround(t));
+  return ang;
+}
+
+// the camera part alone: the picture is drawn afresh from ec / f0 on every call
+export function terrainMove(sc, t) {
   const tf = Math.fround(t);
   const fc9 = Math.fround(16384.0) * 9;           // [0x8650fc] * 0x415458 (9.0f)
   sc.ec = Math.trunc(sc.ec + fc9);
@@ -433,7 +493,6 @@ export function terrainAdvance(sc, t) {
   sc.f0 = Math.trunc(sc.f0 - ang * fc9);
   sc.g104 = Math.fround(Math.sin(tf) * 4096 * 10);
   sc.f8 = tf;
-  terrainDraw(sc, sc.ec, sc.f0, tf);
   return ang;
 }
 

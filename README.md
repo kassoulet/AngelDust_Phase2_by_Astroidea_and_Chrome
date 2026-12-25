@@ -171,6 +171,35 @@ those parts at 70/s means recording the present tables again (row, `t`, noise wi
 with 12.6 ms of drawing time per present, and repeating the frame comparisons; the scene code
 does not change.
 
+## Real-time cost (measured, session 47)
+
+`node web/tools/perf.mjs` in muted headless Firefox on the development machine, 3 s of play per
+scene, 60 Hz refresh, load average 4 to 7 from other jobs. **Every scene reaches 60 pictures a
+second** (59.3 to 60.3), before and after the changes below. Mean time per picture on the page's
+thread: 0.7 to 4.9 ms (order 7's tunnel loops the slowest in the last run; two runs differ by up
+to 1.8 ms on code that did not change), 95 % of the pictures under 11.3 ms (order 5). About 50 of
+the 60 pictures are different ones in the 105/s parts, because the recorded presents come in
+pairs 2 and 17 ms apart; 31 in order 6 and 16 in orders 4 and 5. Slower machines, other browsers
+and real screens were not measured.
+
+First jump on a fresh page to the end of each part (one run each, 80 ms of it the slider's delay):
+
+| part | before | now | | part | before | now |
+|---|---|---|---|---|---|---|
+| order 1 | 12,336 ms | 1,532 ms | | order 5 | 4,221 ms | 104 ms |
+| order 2 | 5,438 ms | 313 ms | | order 6 | 1,754 ms | 1,015 ms |
+| loops 5-6 | 16,920 ms | 446 ms | | order 7 | 21,493 ms | 1,206 ms |
+| order 3 | 2,623 ms | 90 ms | | order 8 | 6,092 ms | 129 ms |
+| order 4 | 3,716 ms | 92 ms | | order 0 | 91 ms | 90 ms |
+
+A seek still replays its part from the start, but the presents nobody sees now run a scene's
+`skip()`, which updates the state and draws nothing (order 6 has none: its frame is never
+cleared). The crossfade reads two 256-entry rows, the band's carry is integer arithmetic, and
+the slices of a long seek no longer wait for the browser's 4 ms timer minimum. No pixel
+changed: `node web/tools/test-skip.mjs` with `AGAINST=` the hashes of the previous version gives
+0 differences on all 25,546 presents (pixels and palette, 64-bit hashes), and 0 on 2,603 forward
+hops, 120 first jumps and 24 seeks after a cancelled one.
+
 ## What is exact / what is not
 
 - **Exact:** the unpacked `ad2.dat` DOS image (`re/unpack.py`) and its strings; the
@@ -472,7 +501,7 @@ does not change.
   length in every port mode), and (at the time of that run) that the all-orders timeline ended
   in order 7; it now runs on to order 8. The same mapping was added
   for the orders that ship a per-present `ms` table (the player now has one **Part** list instead
-  of a button per order). Replaying the order is not
+  of a button per order). (Times of the older versions; now see "Real-time cost".) Replaying the order is not
   free - 0.3 to 1.1 ms per pass, so a seek from the first pass to 50 % costs about 3.5 s - so a
   backward or long forward seek now runs in ~8 ms slices: the page keeps painting and responding
   (20 ms timers fired within 32 ms over a second of polling while a seek ran) and the label reads
@@ -482,7 +511,7 @@ does not change.
   the tunnel passage (5.4 s to its end, node), 1.4 for loops 5-6 (4.3 s) and 1.3 for blur/zoom
   (1.5 s), and the first entry into a part counts as a long jump too; measured in Firefox, a seek
   from the end of all-orders back into the tunnel kept 20 ms timers within 30 ms. The player's
-  real-time cost per frame during playback has not been measured per scene.
+  real-time cost per scene is in "Real-time cost" above.
   The order after order 6 (setup `0x406c57`) has **three phases**, each with its own present
   call (`0x40727a` into `[0x8764f0]`, `0x40751c` into that buffer + 0xfa00, `0x407fdc` into
   `[0x8764f4]`); the earlier "order 7 starts at `0x407cb5`" was wrong, that address is a
@@ -622,7 +651,7 @@ does not change.
   **27 of 27** byte for byte, with `cur` = 2 after the last phase-A present. Order 7 is in the
   player and in the all-orders timeline from `web/data/order7/timeline.json` (one record per
   pass: `phase`, `row`, `pages`, `cur`, `t`, `ms`, `presents`); live playback costs ~1.1 ms a
-  pass, and a backward seek replays from the first pass (up to 8 s for the whole order, node).
+  pass, and a backward seek replays from the first pass (0.8 s for the whole order, node).
   Two mistakes were in the probe, not the port: the 16 ms timer is already registered by the
   load (registering it again doubled `t`), and the phase ring has to copy frame bytes at present
   time because the frame buffers are reused every pass. The run starts from the load state

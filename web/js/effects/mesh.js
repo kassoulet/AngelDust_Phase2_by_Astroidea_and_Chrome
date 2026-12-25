@@ -340,6 +340,14 @@ export class MeshEngine {
     }
   }
 
+  // what a present leaves behind for the next one: the wobble index and the sorted lists (the
+  // sort reads their stale tails); the shading and drawing leave nothing
+  skip(c1, c2, c3, K = K_CONST, wob = null) {
+    this.transform(c1, c2, c3, K, wob);
+    this.cull();
+    this.sort();
+  }
+
   frame(bufs, c1, c2, c3, K = K_CONST, wob = null) {
     this.transform(c1, c2, c3, K, wob);
     this.cull();

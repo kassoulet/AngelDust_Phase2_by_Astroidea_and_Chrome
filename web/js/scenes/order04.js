@@ -161,13 +161,8 @@ export function starfieldPass(frame, tex, tables, idx, speed, shift, skipZero) {
   return frame;
 }
 
-// one call of 0x4240e7: five passes, then the parameters advance; every 10th call rotates
-// the five indices (0x4248a5) and restarts the speeds.
-export function starfield(frame, tex, tables, state) {
-  for (let k = 0; k < 5; k++) {
-    starfieldPass(frame, tex, tables, state.index[k] & 0xff, state.speed[k],
-      STAR_SHIFT[k], STAR_SKIP_ZERO[k]);
-  }
+// the parameters after one call of 0x4240e7
+export function starfieldStep(state) {
   for (let k = 0; k < 5; k++) {
     state.index[k] = (state.index[k] + 2) & 0xff;
     state.speed[k] = (state.speed[k] - 10) & 0xffff;
@@ -184,6 +179,16 @@ export function starfield(frame, tex, tables, state) {
     state.speed = [500, 400, 300, 200, 100];
     state.calls = 10;
   }
+}
+
+// one call of 0x4240e7: five passes, then the parameters advance; every 10th call rotates
+// the five indices (0x4248a5) and restarts the speeds.
+export function starfield(frame, tex, tables, state) {
+  for (let k = 0; k < 5; k++) {
+    starfieldPass(frame, tex, tables, state.index[k] & 0xff, state.speed[k],
+      STAR_SHIFT[k], STAR_SKIP_ZERO[k]);
+  }
+  starfieldStep(state);
   return frame;
 }
 
@@ -269,6 +274,20 @@ export class Order4Scene {
     this.t = t;
     stepCounters(row, pages, cur, this.state);
     return this.draw(row, pages, cur);
+  }
+
+  // the state one present leaves, without its picture: a seek runs this for the presents
+  // nobody sees (tools/test-skip.mjs compares it with render())
+  skip(row, pages, cur, t) {
+    this.t = t;
+    stepCounters(row, pages, cur, this.state);
+    starfieldStep(this.starState);
+    if (row < 0x38 || (pages !== cur && row % 2 !== 1)) {
+      this.bandState.dl = (this.bandState.dl + 3) & 0xff;
+      this.bandState.dh = (this.bandState.dh - 2) & 0xff;
+    }
+    this.win += 0x367;
+    if (this.win >= FRAME_LEN) this.win = 0;
   }
 
   // the drawing half, 0x406393..0x4064c1.  `state` holds the two counters [0x876514] and

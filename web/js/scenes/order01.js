@@ -115,7 +115,7 @@ export class Rotozoom {
       len -= src;
     }
     const page = this.page, n = len & ~3;
-    for (let i = 0; i < n; i++) buf[dest + i] = page[src + i];
+    buf.set(page.subarray(src, src + n), dest);
     this.row1 = (230 + ((c0 - 0x15e) >> 3)) & 0xffff;
     // 0x41a428 (ax78 -= 8, ax7c += 4) is called *before* the band at 0x41a1ba, so the band
     // samples with the already-advanced scan offsets (measured: 0x41a078 = 102, 0x41a07c = 124
@@ -176,22 +176,22 @@ export class Rotozoom {
         // present 8 (the band trace at 0x41a3af in re/o7probe2.py).
         let cf = (0x10900 - d0) < 0 ? 1 : 0;
         let edi = 0x10900 - d0 + dest;
+        // both adds are `adc`: the carry out of bit 31, from the operands and the sum
         for (let c = 0; c < 320; c++) {
-          let t1 = (ecx >>> 0) + (ebp >>> 0) + cf;
-          cf = t1 > 0xffffffff ? 1 : 0;
-          ecx = t1 >>> 0;
-          let t2 = (ebx >>> 0) + (esi >>> 0) + cf;
-          cf = t2 > 0xffffffff ? 1 : 0;
-          ebx = t2 >>> 0;
-          ebx = ((ebx & 0xffff00ff) | ((ecx & 0xff) << 8)) >>> 0;   // mov %cl,%bh
-          const idx = ebx & 0xffff;                                 // mov %bx,%dx
-          const v = page[idx];
-          const off = words[idx];
-          buf[edi + 0x280 + off] = v;
-          buf[edi + 0x3c0 + off] = v;
-          buf[edi + 0x500 + off] = v;
-          buf[edi + 0x640 + off] = v;
-          buf[edi + 0x780 + off] = v;
+          const a = (ecx + ebp + cf) | 0;
+          cf = ((ecx & ebp) | ((ecx | ebp) & ~a)) >>> 31;
+          ecx = a;
+          const b = (ebx + esi + cf) | 0;
+          cf = ((ebx & esi) | ((ebx | esi) & ~b)) >>> 31;
+          const idx = (b & 0xff) | ((a & 0xff) << 8);
+          ebx = (b & 0xffff0000) | idx;                             // mov %cl,%bh
+          const v = page[idx];                                      // mov %bx,%dx
+          const at = edi + words[idx];
+          buf[at + 0x280] = v;
+          buf[at + 0x3c0] = v;
+          buf[at + 0x500] = v;
+          buf[at + 0x640] = v;
+          buf[at + 0x780] = v;
           edi++;
         }
       }
@@ -227,6 +227,18 @@ export class Order1Scene {
   // `t` is the frame time 0x8764b0; `variant` is 1 for loop 1 (0x404efe) and 2 for loop 2
   // (0x4050cf: page 0x7b2a28 and the other level formula; the geometry, the scan knobs and the
   // scratch all carry over from loop 1).
+  // the state one present leaves, without its picture: a seek runs this for the presents
+  // nobody sees (tools/test-skip.mjs compares it with render()).  The scratch frame is state:
+  // bytes the slide copy and the band do not reach keep what earlier presents wrote.
+  skip(row, window, t = T_FROZEN, variant = 1) {
+    if (variant !== this.variant) { this.variant = variant; this.started = false; }
+    const p = frameParams(Math.fround(t));
+    if (row > 0) this.started = true;
+    this.rot.frame(this.buf, SCRATCH, p.c0, p.c2);
+    this.scroll = p.scroll;
+    this.k++;
+  }
+
   render(row, window, t = T_FROZEN, variant = 1) {
     if (variant !== this.variant) { this.variant = variant; this.started = false; }
     const tf = Math.fround(t);

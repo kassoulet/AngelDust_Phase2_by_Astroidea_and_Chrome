@@ -66,6 +66,18 @@ export class Loop6Scene {
     this.kOffset = 0;               // 0x423eda, used by the engine next present
   }
 
+  // the state one present leaves, without its picture: a seek runs this for the presents
+  // nobody sees (tools/test-skip.mjs compares it with render())
+  skip(row, pages, cur, t) {
+    if (TRIGGER_ROWS.includes(row)) this.level = 200;
+    if (row === 0x3d && pages === cur) this.level = 200;
+    if (this.level > 0) this.level -= 25;
+    this.scroll = (this.scroll + 2) & 0xff;
+    this.counter2 = (this.counter2 + 0x80) & 0x3fff;
+    this.mesh.skip(0x1000, this.counter2, 0, (K_CONST + this.kOffset) | 0, this.wobble);
+    this.kOffset = Math.trunc(Math.sin(Math.fround(t)) * 550 * 65536) | 0;
+  }
+
   render(row, pages, cur, t) {
     if (TRIGGER_ROWS.includes(row)) this.level = 200;
     let flag = 0;

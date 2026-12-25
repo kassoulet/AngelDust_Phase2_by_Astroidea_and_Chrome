@@ -201,6 +201,14 @@ export class Order5Scene {
     this.glow = 0;                         // [0x876514]
   }
 
+  // the state one present leaves, without its picture: a seek runs this for the presents
+  // nobody sees (tools/test-skip.mjs compares it with render())
+  skip({ row, t, c124 = 0 }) {
+    this.t = t;
+    this.glow = glowFor(row, this.glow);
+    if (this.mb) this.mb.step(t, c124);
+  }
+
   // one present, 0x406536..0x4068b6: row keys, six blits, warp, metaball, shade and plate.
   // `t` is [0x8764b0] (the table has it per present), `scroll` is [0x4257ba] as the plate call
   // used it, and `c124` is the metaball's mode byte ([0x87c124]).  Without a map it stops after

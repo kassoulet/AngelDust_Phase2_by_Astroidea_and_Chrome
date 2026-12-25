@@ -198,6 +198,26 @@ export class Order8Rows {
     crossfade2(this.f4, this.ec, level, this.f4);
   }
 
+  // the state one present leaves, without its picture: a seek runs this for the presents
+  // nobody sees (tools/test-skip.mjs compares it with the full call)
+  skip({ row, pages, cur }) {
+    this.rows++;
+    if (cur !== pages && row > 0x22) return;               // the text path keeps no state
+    if (row > 0x3f || O8_ROWS.indexOf(row) < 0) {
+      this.flag = 1;
+      return;
+    }
+    if (O8_CLEAR_ROWS.has(row) && this.rowhist !== row) {
+      this.fillWhite(this.dc);
+      this.rowhist = row;
+    }
+    if (this.flag === 1) {
+      this.fillWhite(this.dc);
+      this.flag = 0;
+    }
+    for (let k = 0; k < 5; k++) this.stepPalette();
+  }
+
   // one loop pass: the demo's head checks, one present
   pass({ row, pages, cur, t }) {
     const tf = Math.fround(t);

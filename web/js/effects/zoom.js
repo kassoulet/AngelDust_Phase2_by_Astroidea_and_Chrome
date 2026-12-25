@@ -14,8 +14,7 @@ export const PAGE_LEN = 0xfa00;          // 64,000
 
 // 0x41872a
 export function clear(dst, len = PAGE_LEN) {
-  const n = (len >>> 2) << 2;
-  for (let i = 0; i < n; i++) dst[i] = 0;
+  dst.fill(0, 0, (len >>> 2) << 2);
   return dst;
 }
 
@@ -28,10 +27,16 @@ export function clear(dst, len = PAGE_LEN) {
 export function blur(page, before = null, after = null) {
   const at = (i) => (i < 0 ? (before ? before[before.length + i] : 0)
     : i >= PAGE_LEN ? (after ? after[i - PAGE_LEN] : 0) : page[i]);
-  for (let i = 0; i < PAGE_LEN; i++) {
-    const ax = at(i - 1) + at(i + 1) + at(i - 320) + at(i + 320);
-    page[i] = (ax & 0xffff) >> 2;
+  const edge = (i) => {
+    page[i] = ((at(i - 1) + at(i + 1) + at(i - 320) + at(i + 320)) & 0xffff) >> 2;
+  };
+  for (let i = 0; i < 320; i++) edge(i);
+  let left = page[319];                          // page[i - 1], already blurred
+  for (let i = 320; i < PAGE_LEN - 320; i++) {   // every neighbour is inside the page here
+    left = (left + page[i + 1] + page[i - 320] + page[i + 320]) >> 2;
+    page[i] = left;
   }
+  for (let i = PAGE_LEN - 320; i < PAGE_LEN; i++) edge(i);
   return page;
 }
 

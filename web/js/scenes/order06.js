@@ -126,6 +126,12 @@ export function leftBandStart() {
 }
 
 // 0x4250f8(frame base + rowOffset, map, sine, state); frame is the whole 320x200 buffer.
+// the scroll alone, one step per call
+export function leftBandStep(state) {
+  state.dl = (state.dl + 2) & 0xff;
+  state.dh = (state.dh - 2) & 0xff;
+}
+
 export function leftBand(frame, tex, map, sine, state, rowOffset = 0) {
   const dl = (state.dl + 2) & 0xff;
   const dh = (state.dh - 2) & 0xff;

@@ -40,7 +40,7 @@ const server = http.createServer((req, res) => {
   fs.createReadStream(f).pipe(res);
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
-const BASE = `http://127.0.0.1:${server.address().port}/`;
+const BASE = process.argv[2] || `http://127.0.0.1:${server.address().port}/`;   // or a live URL
 
 // ---- the timeline the player ships ------------------------------------------------
 const { tl, ms, passOf, end } = loadTimeline();

@@ -202,6 +202,8 @@ function musicFollowPart() {
 }
 // for the tests: the all-orders timeline's parts ({id, start, dur} in ms)
 window.__seqParts = () => (port && port.parts) || null;
+// for web/tools/test-skip.mjs: a fresh port of one part, once the data is loaded
+window.__newPort = (id) => loadAssetsOnce().then(() => selectPort(id));
 window.__music = () => music && {
   duration: music.cp.duration, pos: music.cp.currentTime, state: music.ac.state,
   target: musicTarget(), offset: musicOffset(), mode, part: partAt(pos).id,
@@ -219,6 +221,13 @@ function rowAt(ms) {
   }
   return rows[lo][1];
 }
+
+// Hand the thread back between two slices of a long seek.  A message is not subject to the 4 ms
+// minimum of nested timers, which cost a third of the time of an 8 ms slice.
+const breath = new MessageChannel();
+const waiting = [];
+breath.port1.onmessage = () => waiting.shift()();
+const breathe = () => new Promise((r) => { waiting.push(r); breath.port2.postMessage(0); });
 
 // ---- the ports -------------------------------------------------------------------------
 // Every port exposes: total (presents), msAt(k), seek(k) (state at present k) and pixels.
@@ -247,6 +256,10 @@ function order0Port() {
   return p;
 }
 
+// Present k needs a replay from the start: it is behind the scene's state, or it is the state's
+// own present but a cancelled seek went over it without drawing it.
+const behind = (p, k) => k < p.k || (k === p.k && p.drawn === false);
+
 function replayPort(id, makeScene, table) {
   let scene = null;
   const p = {
@@ -267,21 +280,22 @@ function replayPort(id, makeScene, table) {
     },
     seek(k) {                                        // synchronous: forward steps are cheap
       token++;
-      if (!scene || k < p.k) restart();              // replay from the order's first present
+      if (!scene || behind(p, k)) restart();         // replay from the order's first present
       advance(k, 0);
       p.note = id + ', present ' + k + ', row ' + table.row[k];
     },
-    // a replay costs 1.3-1.5 ms per present (up to ~5 s for the tunnel passage, node), so a
+    // a replay runs skip() for the presents it passes (0.4 ms each in the tunnel, 1.4 s to its
+    // end in node; far less elsewhere), so a
     // backward or long forward seek runs in ~8 ms slices and a newer seek cancels this one
     async seekSlow(k) {
       const my = ++token;
-      if (!scene || k < p.k) restart();
+      if (!scene || behind(p, k)) restart();
       while (p.k < k) {
         advance(k, performance.now() + 8);
         if (my !== token) return false;
         if (p.k < k) {
           p.note = id + ', seeking to present ' + (k + 1) + ' of ' + p.total + '...';
-          await new Promise((r) => setTimeout(r, 0));
+          await breathe();
         }
       }
       p.note = id + ', present ' + k + ', row ' + table.row[k];
@@ -295,7 +309,10 @@ function replayPort(id, makeScene, table) {
     while (p.k < to) {
       p.k++;
       const win = table.win ? table.win[p.k] : 0;
-      p.pixels = scene.render(table.row[p.k], win, p.k).pixels;
+      // the presents before the wanted one are not shown: run their state only
+      p.drawn = p.k === to || !scene.skip;
+      if (p.drawn) p.pixels = scene.render(table.row[p.k], win, p.k).pixels;
+      else scene.skip(table.row[p.k], win, p.k);
       if (until && performance.now() > until) return false;
     }
     return true;
@@ -338,10 +355,18 @@ function makeLoops() {
     map1: assets.o3map, map2: assets.o3tab, mesh: assets.l6mesh, sinTable, timeTable,
   });
   let seam = false;
+  const join = () => {
+    if (!seam) { sc6.scroll = sc5.scroll; sc6.level = sc5.level; seam = true; }
+  };
   return {
+    skip(row, win, k) {
+      if (k < table.split) { sc5.skip(row, table.t[k]); return; }
+      join();
+      sc6.skip(row, table.pages[k], table.cur[k], table.t[k]);
+    },
     render(row, win, k) {
       if (k < table.split) return sc5.render(row, table.pages[k], table.cur[k], table.t[k]);
-      if (!seam) { sc6.scroll = sc5.scroll; sc6.level = sc5.level; seam = true; }
+      join();
       return sc6.render(row, table.pages[k], table.cur[k], table.t[k]);
     },
   };
@@ -357,6 +382,7 @@ function makeOrder1() {
     texmap: assets.texmap, palette: assets.palette,
   });
   return {
+    skip(row, win, k) { sc.skip(row, win, table.t ? table.t[k] : 0, k < table.split ? 1 : 2); },
     render(row, win, k) {
       return sc.render(row, win, table.t ? table.t[k] : 0, k < table.split ? 1 : 2);
     },
@@ -372,6 +398,7 @@ function makeOrder2() {
     page: assets.o2page.slice(), zoomSrc: assets.zoom, noise: assets.noise2,
   });
   return {
+    skip(row, win, k) { sc.skip(row, win, k < table.split ? 3 : 4); },
     render(row, win, k) {
       return { pixels: sc.frame(row, null, win, k < table.split ? 3 : 4) };
     },
@@ -387,6 +414,7 @@ function makeOrder3() {
   const glow = (t && t.glow) || [];
   // the 16 ms timer moves t ([0x8764b0]), which moves the warp scroll; the table has it per present
   return {
+    skip() { sc.skip(); },
     render(row, win, k) { return { pixels: sc.render(row, glow[k] || 0, t.t ? t.t[k] : 0).pixels }; },
   };
 }
@@ -442,7 +470,10 @@ function makeOrder4() {
     bandSrc: assets.o3source, star: assets.o4tables, bandmap: assets.o4bandmap,
     noise: assets.noise4,
   });
-  return { render(row, win, k) { return { pixels: sc.render(row, t.pages[k], t.cur[k], t.t[k]) }; } };
+  return {
+    skip(row, win, k) { sc.skip(row, t.pages[k], t.cur[k], t.t[k]); },
+    render(row, win, k) { return { pixels: sc.render(row, t.pages[k], t.cur[k], t.t[k]) }; },
+  };
 }
 
 function makeOrder5() {
@@ -452,13 +483,15 @@ function makeOrder5() {
     plate: assets.o5plate, tables: assets.o5tables,
   });
   return {
+    skip(row, win, k) { sc.skip({ row: t.row[k], t: t.t[k], c124: t.c124[k] }); },
     render(row, win, k) {
       return { pixels: sc.render({ row: t.row[k], t: t.t[k], scroll: t.scroll[k], c124: t.c124[k] }) };
     },
   };
 }
 
-// Order 6 keeps every buffer inside the scene: the frame is only cleared by the setup, the strip
+// Order 6 has no skip(): its frame is never cleared, so every present has to be drawn.  It
+// keeps every buffer inside the scene: the frame is only cleared by the setup, the strip
 // and the tunnel overwrite parts of it every present, and the band's two flags decide the first
 // strip and band call.  The table carries the music order (pages), cur and the float32 t.
 function makeOrder6() {
@@ -513,14 +546,15 @@ function order7Port() {
     while (p.k < to) {
       if (!frames) {
         const m = seq[pass++];
-        frames = scene.pass({ row: m.row, pages: m.pages, t: m.t });
+        p.drawn = p.k + m.presents >= to;          // draw only a pass that is shown
+        frames = scene.pass(m, p.drawn);
         f = 0;
         if (!frames.length) { frames = null; continue; }
       }
       p.pixels = frames[f++];
       p.k++;
       if (f >= frames.length) frames = null;
-      if (until && performance.now() > until) return false;
+      if (until && !frames && performance.now() > until) return false;
     }
     return true;
   };
@@ -551,21 +585,21 @@ function order7Port() {
     },
     seek(k) {                                     // synchronous: forward steps are cheap
       token++;
-      if (!scene || k < p.k) restart();           // replay from the order's first pass
+      if (!scene || behind(p, k)) restart();      // replay from the order's first pass
       advance(k, 0);
       label();
     },
-    // a long replay costs 0.3-1.1 ms per pass (up to ~8 s for the whole order), so it runs in
+    // a long replay costs about 0.1 ms per undrawn pass (0.8 s to the end, node), so it runs in
     // ~8 ms slices: the page keeps painting the frame it has and a newer seek cancels this one
     async seekSlow(k) {
       const my = ++token;
-      if (!scene || k < p.k) restart();
+      if (!scene || behind(p, k)) restart();
       while (p.k < k) {
         advance(k, performance.now() + 8);
         if (my !== token) return false;
         if (p.k < k) {
           p.note = 'order 7, seeking to present ' + (k + 1) + ' of ' + total + '...';
-          await new Promise((r) => setTimeout(r, 0));
+          await breathe();
         }
       }
       label();
@@ -623,9 +657,21 @@ function order8Port() {
       }
       return lo;
     },
-    next() {                                    // one pass; it presents exactly one frame
+    // one pass; it presents exactly one frame.  Without `draw` it only leaves its state.
+    next(draw = true) {
       const m = seq[pass];
       let frame;
+      p.drawn = draw;
+      if (!draw) {
+        if (m.phase === 'rows') sc.rows.skip(m);
+        else {
+          if (m.phase === 'end-b' && seq[pass - 1].phase !== 'end-b') sc.end.startB();
+          sc.end.skip(m.phase, m.row, m.t);
+        }
+        pass++;
+        p.k++;
+        return;
+      }
       if (m.phase === 'rows') {
         frame = sc.rows.pass({ row: m.row, pages: m.pages, cur: m.cur, t: m.t })[0];
       } else if (m.phase === 'end-a') {
@@ -644,19 +690,19 @@ function order8Port() {
     },
     seek(k) {
       token++;
-      if (!sc || k < p.k) { sc = makeOrder8(); p.k = -1; pass = 0; }
-      while (p.k < k) p.next();
+      if (!sc || behind(p, k)) { sc = makeOrder8(); p.k = -1; pass = 0; }
+      while (p.k < k) p.next(p.k + 1 === k);
     },
     async seekSlow(k) {
       const my = ++token;
-      if (!sc || k < p.k) { sc = makeOrder8(); p.k = -1; pass = 0; }
+      if (!sc || behind(p, k)) { sc = makeOrder8(); p.k = -1; pass = 0; }
       while (p.k < k) {
         const stop = performance.now() + 8;
-        while (p.k < k && performance.now() < stop) p.next();
+        while (p.k < k && performance.now() < stop) p.next(p.k + 1 === k);
         if (my !== token) return false;
         if (p.k < k) {
           p.note = 'order 8, seeking to pass ' + (k + 1) + ' of ' + total + '...';
-          await new Promise((r) => setTimeout(r, 0));
+          await breathe();
         }
       }
       return my === token;
@@ -703,7 +749,7 @@ let drawToken = 0;
 
 // a seek the port cannot reach in a few steps: backwards (a replay from the order's first
 // present) or more than 400 presents ahead, including the first entry into a part
-const longJump = (p, k) => k < p.k || k - Math.max(p.k, 0) > 400;
+const longJump = (p, k) => behind(p, k) || k - Math.max(p.k, 0) > 400;
 
 // a seek that would replay hundreds of passes is deferred: returns a promise, else null
 function seekAt(p, t) {

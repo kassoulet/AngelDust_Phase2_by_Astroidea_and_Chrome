@@ -65,13 +65,13 @@
 // rotozoom's scratch page and the tunnel page reads past 64,000).  `start(state)` takes them.
 
 import { SCRATCH } from './order01.js';
-import { tunnelScreen } from './order06.js';
+import { tunnelScreen, tunnelRotate } from './order06.js';
 import { warpParams, warpPage, FRAME_W } from './order03.js';
 import { rowTable, warp } from '../effects/polar.js';
 import { crossfade2 } from '../effects/fade.js';
 import { scaleBlitAdd, clear, addBuffers } from '../effects/zoom.js';
 import { Metaball } from '../effects/metaball.js';
-import { terrainAdvance, TERRAIN_FRAME, subtractFade, FRAME_LEN } from './order07.js';
+import { terrainAdvance, terrainMove, TERRAIN_FRAME, subtractFade, FRAME_LEN } from './order07.js';
 
 export const C_SETUP = 0x407539;
 export const C_LOOP1 = 0x4075cd;
@@ -346,6 +346,63 @@ export class Order7PhaseC {
       out.push(this.ec);
     }
     return out;
+  }
+
+  // the state one present leaves, without its picture: a seek runs this for the presents
+  // nobody sees (tools/test-skip.mjs compares it with the full call)
+  skipLoop1({ t }) {
+    const tf = Math.fround(t);
+    terrainMove(this.w, tf);
+    this.scroll = cScroll(tf);
+    tunnelRotate(this.tunnel);
+    return this.ec;
+  }
+
+  skipLoop2(m) {
+    return this.skipLoop1(m);
+  }
+
+  skipLoop3({ row, t }) {                      // the frames it presents, as loop3 counts them
+    const tf = Math.fround(t);
+    if (row < 0x20) terrainMove(this.w, tf);
+    this.scroll = cScroll(tf);
+    tunnelRotate(this.tunnel);
+    if (row > 0x30) {
+      const rem = tf % C_STROBE_STEP;
+      const out = [];
+      if (rem > C_STROBE) out.push(this.ec);
+      if (rem < C_STROBE) out.push(this.e8);
+      return out;
+    }
+    return row < 0x30 ? [this.ec] : [];
+  }
+
+  skipDispatch({ row, t }) {
+    const tf = Math.fround(t);
+    const body = dispatchBody(row);
+    switch (BODY_NAMES[body]) {
+      case 'band':
+      case 'scratch': {
+        const { c0, c2 } = cRotParams(tf);
+        this.c11f = 1;
+        this.w.rot.frame(this.w.f4, SCRATCH, c0, c2);   // the scratch keeps old bytes: state
+        this.scroll = this.bandScroll(tf);
+        return BODY_NAMES[body] === 'band' ? this.f0b : this.scratch;
+      }
+      case 'picture':
+        if (body === 0x4083a0) this.c11f = 1;
+        else if (body === 0x407ed3) {
+          for (let k = 0; k < 5; k++) this.paletteWalk();
+        } else this.paletteStep();
+        return this.w.f4.subarray(0, FRAME_LEN);
+      case 'morph':
+        if (this.mb) this.mb.step(tf, 1);
+        this.c11f = 1;
+        return this.w.f4.subarray(0, FRAME_LEN);
+      default:                                 // mosaic, picC, picD: only the page flag
+        this.c11f = 1;
+        return this.e4;
+    }
   }
 
   // the picture drawing shared by 0x407ea4 / 0x407ed3 / 0x40819f / the default 0x4083a0
