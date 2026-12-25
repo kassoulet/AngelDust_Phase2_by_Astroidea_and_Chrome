@@ -3065,3 +3065,26 @@ to the node replay at loop A and loop B, music offset 64.981 s, all orders end i
   evidence it would fail). The dump-based node tests (orders 2-8, ovl, scene 0) were not re-run:
   `/tmp/ad2` holds only `fullrun`, `loop5`, `o8join`; `test-fullrun` (3,156/3,156, 134/134) and
   `test-o8join` pass.
+
+## Session 47 (2026-12-25): what goes per frame, real-time cost, faster seeks
+
+### Motion audit (from the code, nothing timed on a real PC)
+
+- `ad2.exe` limiter: every loop ends its present with `0x409095`: `now = timeGetTime()` at
+  entry, spin while `[0x4171f8] + [0x415f88] > timeGetTime()`, then `[0x4171f8] = ` the *entry*
+  time, 8 to 32 bit expansion, DirectDraw `Blt`, message pump (`0x40994f`). `[0x415f88]` = 16
+  in the image; the only writes are `0x4060a4` (order 4's setup, 64), `0x4068fe` (order 6, 32)
+  and `0x406c57` (order 7, 16). Storing the entry time lets every second present through
+  without a wait: `2000/(P+r)` presents/s for a drawing time `r < P`, `1000/r` above. No
+  vertical-retrace wait and no flip anywhere in the image.
+- The emulator: `r` = 0 and 1 ms per `timeGetTime` call (three calls per pair) gives the 17 + 2,
+  65 + 2 and 33 + 2 ms pattern of the present tables = 105.3, 29.8, 57.1 presents/s.
+- DOS build (`python3 re/unpack.py OUT.bin 30`, load image at 0x1d000..): the same 21 loops and
+  24 present calls, all `0x258ae` with `[0x24d0e]` = 7 -> `0x25f4b`, which calls `0x26227`
+  (wait for port 0x3da bit 3) and copies 64,000 bytes to 0xa0000 in BIOS mode 13h (`0x256ec`).
+  No clock read in the loops, no 64/32 ms period. Timer: `0x3ac0c(6000, 0x1e094)`, PIT divisor
+  119138100/6000 = 19856 -> 60.09 Hz, `t += [0x5521ac]` with the same steps per order as the
+  Windows port (0.1, 0.0667, 0.0333, 0.05, 0.01, 0.01, 0.02, 0.2, 0.2, 0.02, 0.1...).
+  `0x25f4b` also has three feedback blends with the previous screen (`[0x24d0d]` = 1, 2, 3; set
+  at `0x20d6f`); the Windows port has none of them. Which value a real run has was not looked at.
+- Per-frame state, from the scene modules: README, "Motion and speed". No speed was changed.

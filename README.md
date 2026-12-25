@@ -114,6 +114,63 @@ flat GDT must be installed or the Watcom prologue's `push %ds` faults on a null 
 enumeration callback, dialog procedures) are entered through generated trampoline code
 (`0x7f002000`, sentinel `ud2` at `0x7f003000`); `h7-final/re/h7emu.py` was the model.
 
+## Motion and speed: what goes per drawn frame
+
+Read from the code of `ad2.exe` (this Windows port) and of the DOS build inside `ad2.dat`
+(session 47). Nothing here was timed on a real PC.
+
+**What limits the Windows port.** Not the screen: it draws in a window (`BitBlt`, no flip, no
+wait for the vertical refresh). Every present ends in `0x409095`, which spins on `timeGetTime`
+until `last + P` ms, with `P = [0x415f88]`: 16 ms from the start, 64 ms from order 4's setup
+(`0x4060a4`), 32 ms from order 6's (`0x4068fe`), 16 ms again from order 7's (`0x406c57`).
+`last` is the time read when the routine was *entered*, before the wait, so on a fast PC every
+second present does not wait at all: two presents pass per `P + r` ms, where `r` is the time to
+compute and draw one (for `r` below `P`; a slower PC gets `1000 / r` a second). The ceiling is
+therefore 125, 31.25 and 62.5 presents a second, not 62.5, 15.6 and 31.25.
+
+**What limits the DOS build.** All 24 present calls go through `0x258ae` with mode 7, which
+sets BIOS mode 13h and waits for the vertical retrace (`0x26227`, port `0x3da`) before each
+copy: at most one frame per refresh, 70 a second on a standard VGA. It has no 64 or 32 ms limit
+in orders 4 to 6. Its timer adds the same steps to `t` at 60.1 Hz (every 16.6 ms; the Windows
+port every 16 ms).
+
+**What the player shows.** The present times recorded in the emulator run, where computing
+costs nothing and each `timeGetTime` call moves the clock 1 ms. That gives two presents per
+`P + 3` ms: 105.3, 29.8 and 57.1 a second. So the rates come from the emulator, not from a
+real PC; the formula above gives the same rates for a PC that needs `r` = 3 ms per frame.
+
+| part | presents/s shown (Windows ceiling) | moves per drawn frame | time for one cycle now | at 70/s | at 60/s |
+|---|---|---|---|---|---|
+| order 0 | 105.3 (125) | the clock `t` itself (+0.2; the timer step is 0 here): shimmer of the fade level | 0.60 s | 0.90 s | 1.05 s |
+| order 1 (tunnel) | 105.3 (125) | texture offsets of the rotozoom band, -8 and +4 of 256 | 0.30 and 0.61 s | 0.46 and 0.91 s | 0.53 and 1.07 s |
+| order 2 (blur/zoom) | 105.3 (125) | the page is blurred once more in place: it dissolves | 105 passes/s | 70 | 60 |
+| loops 5-6 (meshes) | 105.3 (125) | background scroll +2 of 256; the second mesh's turn (+0x80 of 0x4000) | 1.22 s each | 1.83 s | 2.13 s |
+| | | flashes -25 from 200 (8 frames); the second mesh's wobble (table index, not periodic) | 0.08 s | 0.11 s | 0.13 s |
+| order 3 (mosaic) | 105.3 (125) | only the grain | | | |
+| order 4 (starfield) | 29.8 (31.25) | the zoom of the star layers (10 frames); band scroll +3/-2 of 256; flashes -25 and -50 | 0.34 s; 2.9 s; 0.27 and 0.13 s | not reached | not reached |
+| order 5 (zooms) | 29.8 (31.25) | text plate 1 pixel; flashes -25; from row 0x38 `t` -0.2, against the timer's +0.01 per 16 ms | 29.8 pixels/s; 0.27 s | not reached | not reached |
+| order 6 (tunnel screen) | 57.1 (62.5) | tunnel depth ramp (255 steps); left strip 1 line; band scroll 2 of 256; flashes -25 | 4.5 s; 57 lines/s; 2.2 s; 0.14 s | not reached | 4.3 s; 60 lines/s; 2.1 s; 0.13 s |
+| order 7 A (lens) | 105.3 (125) | rotozoom texture as in order 1; band scroll 2 of 256; flashes -25 and -50 | 0.30 and 0.61 s; 1.2 s; 0.08 and 0.04 s | 0.46 and 0.91 s; 1.8 s; 0.11 and 0.06 s | 0.53 and 1.07 s; 2.1 s; 0.13 and 0.07 s |
+| order 7 B (terrain) | 105.3 (125) | camera path (its speed follows `t`, its steps are per frame); the zoom's recoil -2 from 200 | recoil 0.95 s | 1.43 s | 1.67 s |
+| order 7 C, loops 1-3 | 105.3 (125) | camera path as in B; tunnel depth ramp | ramp 2.4 s | 3.6 s | 4.3 s |
+| order 7 C, dispatch | 105.3 (125) | rotozoom texture as in order 1 | 0.30 and 0.61 s | 0.46 and 0.91 s | 0.53 and 1.07 s |
+| order 8, rows | 105.3 (125) | the white palette flash fades in at most 13 frames | 0.12 s | 0.19 s | 0.22 s |
+| order 8, endings | 105.3 (125) | nothing | | | |
+
+"Not reached": the limiter keeps the Windows port below that rate; the DOS build can reach it,
+and those motions are then 2.0 to 2.3 times as fast as here, if its
+per-frame steps are the same (compared in the code: the steps of `t` only). In orders 0 to 4 the grain (the
+noise window, +0x367 bytes) also changes once per frame. Everything not in the table goes with
+`t` (the 16 ms timer) or with the tracker row, at the same speed on every PC. `t` runs on from
+order 0 into the tunnel, so on another PC the tunnel also starts at another phase of its path.
+
+**Nothing was changed**: no speed shown is one the code rules out. It is a choice, though: this
+is the Windows port on a fast PC. The DOS build never draws more than 70 frames a second, so
+the per-frame motions of the 105/s parts run at least 1.5 times as fast here as there. Showing
+those parts at 70/s means recording the present tables again (row, `t`, noise window, time)
+with 12.6 ms of drawing time per present, and repeating the frame comparisons; the scene code
+does not change.
+
 ## What is exact / what is not
 
 - **Exact:** the unpacked `ad2.dat` DOS image (`re/unpack.py`) and its strings; the
@@ -319,7 +376,8 @@ enumeration callback, dialog procedures) are entered through generated trampolin
 - **Not exact, the rest**: the DirectDraw surface the demo locks (`0x864d80` -> buffer
   `0x2002d000`) is **blank** at Lock, Unlock and Blt, and a 12 M instruction write histogram
   shows no writes into either surface buffer, so the surface path is not the one that gets the
-  picture. The Win32 port's frame timing against a real machine is not measured at all.
+  picture. The Win32 port's frame timing on a real machine is not measured: the code gives its
+  limiter (see "Motion and speed"), the rates shown are the emulator's.
   Nothing has been compared against DOSBox or a real PC. `AD2.IT` is played through
   libopenmpt in the player, but not compared with fmod's mix (fmod is not run). Orders 0-8
   are ported and exact against the harness, the main loop chain included: loops 5 and 6
