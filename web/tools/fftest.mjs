@@ -50,7 +50,11 @@ const kAt = (t) => nodeKAt(ms, t);
 const LUT = paletteRGBA();
 
 // ---- Firefox ----------------------------------------------------------------------
-const port = 9900 + Math.floor(Math.random() * 90);
+// a port nobody listens on: another Firefox may hold one of them
+const isFree = (p) => new Promise((r) => {
+  const s = http.createServer().once('error', () => r(false)).listen(p, '127.0.0.1', () => s.close(() => r(true)));
+});
+let port; do port = 9900 + Math.floor(Math.random() * 90); while (!await isFree(port));
 const snapDir = path.join(os.homedir(), 'snap/firefox/common');   // snap Firefox cannot see the host /tmp
 const prof = fs.mkdtempSync(path.join(fs.existsSync(snapDir) ? snapDir : os.tmpdir(), 'ffprof-'));
 fs.writeFileSync(path.join(prof, 'user.js'),

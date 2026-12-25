@@ -29,7 +29,11 @@ const server = http.createServer((req, res) => {
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const BASE = process.argv[2] || `http://127.0.0.1:${server.address().port}/`;
 
-const port = 9700 + Math.floor(Math.random() * 90);
+// a port nobody listens on: another Firefox may hold one of them
+const isFree = (p) => new Promise((r) => {
+  const s = http.createServer().once('error', () => r(false)).listen(p, '127.0.0.1', () => s.close(() => r(true)));
+});
+let port; do port = 9700 + Math.floor(Math.random() * 90); while (!await isFree(port));
 const prof = fs.mkdtempSync(path.join(os.homedir(), 'snap/firefox/common/ffperf-'));
 fs.writeFileSync(path.join(prof, 'user.js'),
   'user_pref("browser.shell.checkDefaultBrowser", false);\nuser_pref("media.volume_scale", "0.0");\n'
