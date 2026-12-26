@@ -10,7 +10,10 @@
 //     shows the pass and row the timeline says that millisecond is, frame hashes are a pure
 //     function of the time, play moves it and pause freezes it,
 //   * the all-orders timeline ends in order 7,
+//   * the clock the pictures follow (ff-clock.mjs),
 //   * no console errors.
+//
+// Options: a live URL; --clock: the clock's checks only; --hz=144: a screen of that refresh rate.
 //
 // The expected pass for a time is computed from web/data/order7/timeline.json (re/fullrate.py),
 // the same table the player reads.
@@ -21,6 +24,7 @@ import path from 'path';
 import http from 'http';
 import { loadTimeline, kAt as nodeKAt, replayFrames, paletteRGBA, frameRGBA } from './o7frame.mjs';
 import { loadOrder8, kAt as o8kAt, replayOrder8, frameRGBA as o8frameRGBA } from './o8frame.mjs';
+import { clockChecks, AUDIO_HOOK } from './ff-clock.mjs';
 import { tunnelPort, blurzoomPort, loopsPort, kAt as o12kAt } from './o12frame.mjs';
 
 const ROOT = new URL('../', import.meta.url).pathname;
@@ -40,7 +44,9 @@ const server = http.createServer((req, res) => {
   fs.createReadStream(f).pipe(res);
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
-const BASE = process.argv[2] || `http://127.0.0.1:${server.address().port}/`;   // or a live URL
+const option = (name) => process.argv.find((a) => a.startsWith('--' + name));
+const HZ = option('hz=') && Number(option('hz=').slice(5));
+const BASE = process.argv.slice(2).find((a) => !a.startsWith('--')) || `http://127.0.0.1:${server.address().port}/`;   // or a live URL
 
 // ---- the timeline the player ships ------------------------------------------------
 const { tl, ms, passOf, end } = loadTimeline();
@@ -65,7 +71,7 @@ const prof = fs.mkdtempSync(path.join(fs.existsSync(snapDir) ? snapDir : os.tmpd
 fs.writeFileSync(path.join(prof, 'user.js'),
   'user_pref("browser.shell.checkDefaultBrowser", false);\nuser_pref("network.dns.disableIPv6", false);\n'
   + 'user_pref("media.autoplay.default", 0);\nuser_pref("media.volume_scale", "0.0");\nuser_pref("media.autoplay.blocking_policy", 0);\n'
-  + 'user_pref("media.autoplay.block-webaudio", false);\n');
+  + 'user_pref("media.autoplay.block-webaudio", false);\n' + (HZ ? `user_pref("layout.frame_rate", ${HZ});\n` : ''));
 const ff = spawn('firefox', ['--headless', '--no-remote', '--profile', prof,
   `--remote-debugging-port=${port}`, '--width=1100', '--height=900'], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -90,6 +96,7 @@ const send = (method, params = {}) => new Promise((r) => {
 });
 await send('session.new', { capabilities: {} });
 await send('session.subscribe', { events: ['log.entryAdded'] });
+await send('script.addPreloadScript', { functionDeclaration: AUDIO_HOOK });
 const ctx = (await send('browsingContext.getTree', {})).result.contexts[0].context;
 const ev = async (expr) => {
   const r = await send('script.evaluate', {
@@ -132,6 +139,10 @@ const clock = () => ev("document.getElementById('tcur').textContent");
 const pickPart = (id) => ev(`(() => { const s = document.getElementById('part'); s.value = '${id}';`
   + ` s.dispatchEvent(new Event('change')); })()`);
 
+if (!option('clock')) await siteChecks();
+await clockChecks({ ev, send, ctx, url: BASE + 'index.html', check, sleep, logs });
+
+async function siteChecks() {
 // ---- 1. the site pages ------------------------------------------------------------
 for (const p of ['about.html', 'porting.html']) {
   await nav(BASE + p);
@@ -472,6 +483,7 @@ for (const [mode, label, makePort] of [
 }
 check(await ev('document.getElementById("modenote").textContent') !== '',
   'the timeline labels each moment with its order and pass');
+}
 
 const errs = logs.filter((l) => /^error/.test(l));
 check(errs.length === 0, `console errors: ${errs.length}`

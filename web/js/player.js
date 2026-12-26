@@ -18,7 +18,7 @@
 // present (skip() for the ones that are not shown).
 
 import { ChiptuneJsPlayer } from '../vendor/chiptune3.js';
-import { REFRESH_MS, presentAt, passPresentTimes } from './clock.js';
+import { REFRESH_MS, SmoothClock, presentAt, passPresentTimes } from './clock.js';
 import { levelForRow, stepTime, crossfade } from './effects/fade.js';
 import { dither, advance, watcomNoise } from './effects/noise.js';
 import { Order0Scene } from './scenes/order00.js';
@@ -58,6 +58,7 @@ const W = 320, H = 200, NPIX = W * H;
 
 let playing = false;
 let pos = 0;              // current time in ms: inside the selected order, or on the all-orders timeline
+let heard = 0;            // the same by the audio clock itself, in its steps; pos is the smooth one
 let last = 0;             // clock value at the last tick (see clockMs)
 let lastFromAudio = false;
 let mode = 'seq';
@@ -90,7 +91,21 @@ let musicLoading = null;
 // only re-seeks the module if it is more than 0.4 s away from its own drift-free baseline.
 const audioRunning = () => !!(music && music.ac && music.ac.state === 'running');
 const clockMs = () => (audioRunning() ? music.ac.currentTime * 1000 : performance.now());
-function restartClock() { last = clockMs(); lastFromAudio = audioRunning(); }
+const smooth = new SmoothClock();
+function restartClock() {
+  heard = pos;
+  smooth.restart();
+  last = clockMs();
+  lastFromAudio = audioRunning();
+}
+// heard, brought up to now (never mixing the two clocks in one step)
+function readClock() {
+  const t = clockMs(), fromAudio = audioRunning();
+  if (fromAudio === lastFromAudio) heard += t - last;
+  last = t;
+  lastFromAudio = fromAudio;
+  return heard;
+}
 function setPos(ms) { pos = Math.max(rangeStart(), Math.min(rangeEnd(), ms)); restartClock(); }
 let volume = 1, muted = false;   // 0..1, applied to the module's gain
 const targetGain = () => (musicMap ? musicMap.gain : 1) * (muted ? 0 : volume);
@@ -120,8 +135,8 @@ const musicOffset = () => {
   const { id } = partAt(pos);
   return (musicMap.offset[id] || 0) / 1000;
 };
-const musicTarget = () => {
-  const { id, local } = partAt(pos);
+const musicTarget = (ms = pos) => {
+  const { id, local } = partAt(ms);
   const off = musicMap ? (musicMap.offset[id] || 0) : 0;
   return Math.max(0, off / 1000 + local / 1000);
 };
@@ -155,7 +170,7 @@ async function initMusic() {
     // `msg.pos` is the module position just rendered, so it sits ahead of the heard audio by
     // the machine's audio latency.  That latency is a constant bias; compare the module with
     // its own bias instead of with the picture clock, and only correct a real drift.
-    const want = musicTarget(), drift = msg.pos - want;
+    const want = musicTarget(readClock()), drift = msg.pos - want;
     if (m.bias === null) { m.bias = drift; return; }
     if (Math.abs(drift - m.bias) > 0.4) {
       m.bias = null;
@@ -163,6 +178,8 @@ async function initMusic() {
       m.cp.setPos(want);
     }
   });
+  // sound that starts late, or again after an interruption, starts where the picture is by then
+  ac.onstatechange = () => { if (playing && ac.state === 'running') musicSeek(); };
   cp.play(buf);
   cp.setPos(musicTarget());
   if (!playing) cp.pause();                       // paused while the module was loading
@@ -190,6 +207,8 @@ function musicSeek() {
 }
 // for the tests: the all-orders timeline's parts ({id, start, dur} in ms)
 window.__seqParts = () => (port && port.parts) || null;
+// for web/tools/fftest.mjs: the clock of the pictures and the audio clock, in ms
+window.__clock = () => ({ pos, heard, playing, present: port && (port.current || port).k, picture: modenote.textContent });
 // for web/tools/test-skip.mjs: a fresh port of one part, once the data is loaded
 window.__newPort = (id) => loadAssetsOnce().then(() => selectPort(id));
 window.__music = () => music && {
@@ -411,6 +430,7 @@ function sequencePort() {
         this.pixels = part.port.pixels;
         this.palette = part.port.palette;         // order 8 displays its own palette
         this.partId = part.id;                    // the music follows the part's own section
+        this.current = part.port;
         this.note = 'all orders: ' + part.port.note;
       };
       // order 7 replays seconds' worth of passes: defer instead of blocking the page
@@ -753,12 +773,9 @@ function rangeStart() {
   return 0;
 }
 
-function tick() {
+function tick(stamp) {
   if (!playing) return;
-  const t = clockMs(), fromAudio = audioRunning();
-  if (fromAudio === lastFromAudio) pos += t - last;   // never mix the two clocks in one step
-  last = t;
-  lastFromAudio = fromAudio;
+  pos = smooth.at(readClock(), stamp);
   if (pos >= rangeEnd()) { pos = rangeEnd(); setPlaying(false); }
   draw();
   if (playing) requestAnimationFrame(tick);

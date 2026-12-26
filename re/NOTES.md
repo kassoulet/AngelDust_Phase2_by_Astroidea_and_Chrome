@@ -3167,3 +3167,31 @@ Decision (user): the parts shown at the emulator's 105.3 presents/s go to the na
   `test-fullrun.mjs` (105/s recording, its own inputs) 150/150, 55/55, 134/134; `test-o8join.mjs`
   passed; `re/musicclock.py` 69 of 17,601 records one row ahead, at most 0.95 ms; `perf.mjs` in the
   README. The other per-order tests need dumps that are not on disk; they were not run.
+
+## Session 49 (2026-12-26): a clock without steps
+
+- **Cause, measured** (every refresh of 4 s at 20 places on the all-orders timeline, headless
+  Firefox, 60 Hz, load 1-2): refreshes 16.1 to 17.1 ms apart, 60.0 a second, but
+  `AudioContext.currentTime` moves by 10.7 or 21.3 ms between them (512 or 1024 samples). In the
+  70/s parts 52.7 to 54.3 new pictures a second, 50.5 and 52.0 in order 6; every repeated present
+  there fell on a refresh where the audio clock had moved by less than a present. Drawing time holds back nothing.
+- **`SmoothClock`** in `web/js/clock.js` (the same as in tribesfi, after Dope's player): the
+  refresh's own time, pulled towards the audio clock by 3 per second of the distance; over 100 ms
+  behind it jumps ahead, over 100 ms ahead it waits. `heard` is the old `pos` (deltas of the audio
+  or the page's clock), `pos` the smooth one. Pause keeps `pos`, so the picture on the screen.
+- **The module after a late start.** With the context suspended for 3 s after Play, the pictures
+  go by the page's clock and the module began 3 s behind; the first report then became the
+  baseline (`bias`), so nothing corrected it. `ac.onstatechange` now seeks the module when the
+  context starts running.
+- **Behind another tab** the module was compared with the time of the last refresh, which hardly
+  comes there: `onProgress` now reads the clock itself. Found by reading; the old player was not run in a hidden tab.
+- Checks: `web/tools/ff-clock.mjs`, part of `fftest.mjs`, alone with `--clock`; `--hz=144` for
+  another screen. Numbers in the README ("Real-time cost", "The clock"). `test-skip.mjs` all
+  passed, `test-fullrate.mjs` 17593/17593.
+- **Found, not changed**: after a jump the module is -35 to +246 ms from the picture by its own
+  position, with the old player -13 to +247 (medians, 15 places; at most places the two agree
+  within 20 ms, at three they differ by 65 to 135). From 0:00 18 to 87 ms ahead (3 runs; old player 34 in one).
+- Presents without a new picture on the screen: order 7's loop 3 and dispatch, order 8 (the demo
+  presents the same pixels again).
+- `fftest.mjs` before the change 73/73, after it 103/103 (the 73 and 30 of the clock's); `--clock --hz=144` all passed.
+  Not run: a live page, Chrome, a real screen; nobody listened.

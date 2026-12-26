@@ -231,11 +231,16 @@ tests compared samples, or started an order from the load state; all of these ar
 `node web/tools/perf.mjs` in muted headless Firefox on the development machine, 3 s of play per
 scene, 60 Hz refresh, load average about 5 from other jobs (one run, session 48). **Every scene
 reaches 60 pictures a second** (59.7 to 60.0). Mean time per picture on the page's thread: 0.6 to
-4.2 ms, 95 % of the pictures under 7.8 ms (order 5 the slowest). Pictures that differ from the one
-before: 52 to 54 of the 60 in the 70/s parts, 49 in order 6, 30 in orders 4 and 5. An ideal clock
-would give 60, 57 and 30: the audio clock the player follows moves in steps, so now and then a
-picture stays for two refreshes. Slower machines, other browsers and real screens were not
-measured.
+4.2 ms, 95 % of the pictures under 7.8 ms (order 5 the slowest). Slower machines, other browsers and
+real screens were not measured.
+
+**New presents on the screen** (session 49, `node web/tools/fftest.mjs --clock`, 21 places in all
+scenes, 3 s each, load about 3): **60.0 a second at 60 refreshes, 57.0 in order 6, 30.0 in orders 4
+and 5** (their own limits), 58.0 in order 7's loop 3, whose passes do not all present. Before: 52.7
+to 54.3, 50.5 to 52 and 30, because Firefox moves the audio clock in steps of 10.7 or 21.3 ms and a
+refresh is 16.7 ms. In order 7's last two loops and in order 8 the demo itself presents some pictures
+twice, so 32 to 56 different ones a second reach the screen there. On a
+simulated 144 Hz screen (`--hz=144`): 70, 57 and 30, and 67 in loop 3.
 
 First jump on a fresh page to the end of each part (one run each, 80 ms of it the slider's delay):
 order 1 1,310 ms, order 6 1,015, order 7 709, loops 5-6 329, order 2 266, the others 90 to 117
@@ -870,9 +875,18 @@ is not reproduced.
 - **The clock**: audio starts on the first Play press (browsers only allow it from a gesture);
   pause pauses the module and seek sets its position. The picture clock runs at a fixed rate
   independent of the render speed: the `AudioContext` clock while the module is playing, the
-  page's monotonic clock otherwise. The player does not move the picture to follow the module's
+  page's monotonic clock otherwise. The pictures follow it without its steps (`SmoothClock` in
+  `web/js/clock.js`: the time of the refreshes, pulled towards the audio clock): 2.6 ms from the audio clock on
+  average over all scenes, 9.2 ms at worst, 0.0 ms at the start and at the end of 40 s of play,
+  20.1 ms at worst when the sound stops for 1.5 s, never backwards while playing. The player does not move the picture to follow the module's
   reported position (that jumped with each machine's audio latency); it only re-seeks the module
-  when its position drifts by more than 0.4 s from its own baseline.
+  when its position drifts by more than 0.4 s from its own baseline, or when the sound starts late or
+  again after an interruption (session 49; before, a late start stayed as far behind as it was late).
+- **After a jump the module is up to 0.25 s from the picture** (measured in session 49 at 15 places, -35 to
+  +246 ms by its own reported position, before that session -13 to +247; it stays that far until
+  the next jump). libopenmpt starts at a row, not at the asked time; which one was not
+  studied and nothing was changed about it. Played from 0:00 without a jump it
+  is 18 to 87 ms ahead (3 runs).
 - **Each mode starts at its own section**: the demo switches scene when the tracker reaches a
   given music order (`[0x876550]`), measured at each scene's first present. libopenmpt's start
   time for that order is the mode's offset:
