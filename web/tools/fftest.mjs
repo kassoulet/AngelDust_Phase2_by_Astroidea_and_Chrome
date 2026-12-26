@@ -12,7 +12,7 @@
 //   * the all-orders timeline ends in order 7,
 //   * no console errors.
 //
-// The expected pass for a time is computed from web/data/order7/timeline.json (re/o7seq.py),
+// The expected pass for a time is computed from web/data/order7/timeline.json (re/fullrate.py),
 // the same table the player reads.
 import { spawn } from 'child_process';
 import fs from 'fs';
@@ -45,6 +45,11 @@ const BASE = process.argv[2] || `http://127.0.0.1:${server.address().port}/`;   
 // ---- the timeline the player ships ------------------------------------------------
 const { tl, ms, passOf, end } = loadTimeline();
 const total = ms.length;
+const scenes = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/scenes.json'), 'utf8'));
+// the module position each part must start at: its first present's time in the recorded run
+const START = { order1: scenes.order1.start_ms, loops: scenes.inter5.start_ms, order7: tl[0].ms,
+  order8: loadOrder8().tl[0].ms };
+const startsAt = (offset, id) => Math.abs(offset - START[id] / 1000) < 0.002;
 const kAt = (t) => nodeKAt(ms, t);
 // the order-7 port replayed here from the shipped data, for the canvas comparison
 const LUT = paletteRGBA();
@@ -200,7 +205,8 @@ for (const s of seeks) {
   await seekTo(s.v);
   await settled();
   const got = await canvasBytes();
-  const exp = frameRGBA(frames.get(s.kk), LUT);
+  const { pixels, palette } = frames.get(s.kk);
+  const exp = frameRGBA(pixels, palette ? paletteRGBA(palette) : LUT);
   let d = 0, first = -1;
   for (let i = 0; i < exp.length; i++) if (got[i] !== exp[i]) { d++; if (first < 0) first = i; }
   check(got.length === exp.length && d === 0,
@@ -263,7 +269,7 @@ const music = async () => JSON.parse(await ev('JSON.stringify(window.__music && 
 const m0 = await music();
 check(!!m0 && Math.abs(m0.duration - 279.851) < 0.05,
   `music: AD2.IT loaded through libopenmpt, duration ${m0 ? m0.duration : 'none'} s`);
-check(!!m0 && Math.abs(m0.offset - 154.919) < 0.002,
+check(!!m0 && startsAt(m0.offset, 'order7'),
   `music: order 7 starts at its own module position ${m0 ? m0.offset : 'none'} s`);
 if (m0) {
   await ev("document.getElementById('mute').click()");
@@ -309,7 +315,7 @@ const seqEnd = await note();
 check(/^all orders: order [78],/.test(seqEnd),
   `at 100 % the timeline is in order 8: ${seqEnd}`);
 const mseq = await music();
-check(!!mseq && Math.abs(mseq.offset - 222.383) < 0.002,
+check(!!mseq && startsAt(mseq.offset, 'order8'),
   `music: the sequence plays order 8's own section (${mseq ? mseq.offset : 'none'} s)`);
 // a time inside one part of the all-orders timeline uses that part's offset + the local time
 await seekTo(100);
@@ -317,7 +323,7 @@ await settled();
 const mMid = await music();
 check(!!mMid && mMid.part === 'order1'
   && Math.abs(mMid.target - (mMid.offset + mMid.local / 1000)) < 0.05
-  && Math.abs(mMid.offset - 20.008) < 0.002,
+  && startsAt(mMid.offset, 'order1'),
   `music: all orders at 10 % follows order 1's section (part ${mMid && mMid.part},`
   + ` offset ${mMid && mMid.offset}, local ${mMid && mMid.local}, target ${mMid && mMid.target})`);
 await seekTo(1000);
@@ -370,7 +376,7 @@ await settled();
 }
 await seekTo(1000);
 
-// order 8's own mode: a pass of its 5,131-present run, with the seek on the measured clock
+// order 8's own mode: a pass of its recorded run, with the seek on the measured clock
 {
   await pickPart('order8');
   await waitFor("/^order 8,/.test(document.getElementById('modenote').textContent)", 120);
@@ -417,7 +423,7 @@ await seekTo(1000);
   check(h1.s === h2.s && h1.n === h2.n, 'order 8 replay is a pure function of the time');
 }
 // ---- orders 1 and 2: the two-loop passages (tunnel 1+2, blur/zoom 3+4) -------------
-// The measured tables carry every present of both loops (re/fullrun.py); a seek must land on
+// The measured tables carry every present of both loops (re/fullrate.py); a seek must land on
 // the table's present and the canvas must be the node replay of that present.
 for (const [mode, label, makePort] of [
   ['order1', 'order 1', tunnelPort], ['order2', 'order 2', blurzoomPort],
@@ -449,16 +455,16 @@ for (const [mode, label, makePort] of [
   }
   if (mode === 'loops') {
     const ml = await music();
-    check(!!ml && Math.abs(ml.offset - 64.981) < 0.002,
+    check(!!ml && startsAt(ml.offset, 'loops'),
       `music: loops 5-6 starts at its own module position ${ml ? ml.offset : 'none'} s`);
   }
 }
-// order 5's whole order: 448 presents over 15.0 s (re/o5run.py's continuous run)
+// order 5's whole order
 {
   await pickPart('order5');
   await waitFor("/^order 5,/.test(document.getElementById('modenote').textContent)", 60);
   const t5 = await ev('document.getElementById("tend").textContent');
-  check(Math.abs(secs(t5) - 15.006) < 0.05, `order 5 is the whole order: ${t5}`);
+  check(Math.abs(secs(t5) - scenes.order5.ms.at(-1) / 1000) < 0.06, `order 5 is the whole order: ${t5}`);
   await seekTo(500);
   await settled();
   check(/^order 5, present [0-9]+, row [0-9]+/.test(await note()),

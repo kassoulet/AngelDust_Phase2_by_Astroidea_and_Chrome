@@ -4,6 +4,8 @@ The demo is a sequence of tracker orders; each order is a hand-written loop that
 per present. This document walks the effects in order. Addresses are virtual addresses in the loaded image
 (`ad2.exe`, base 0x400000) and the counts are the ones the readable ports are checked against (see the
 [README](README.md) for the exactness tables and [NOTES](re/NOTES.md) for the sessions that measured them).
+Counts of presents below come from recordings at the emulator's 105 presents a second; the player shows 70 (the VGA
+rate; 30 and 57 in orders 4 to 6), and all its 17,593 presents equal a run of the demo at that rate.
 The asm write-up ([WRITEUP-asm](WRITEUP-asm.md)) covers the routines that carry the clever parts.
 
 ## The machinery every order shares
@@ -25,9 +27,9 @@ The asm write-up ([WRITEUP-asm](WRITEUP-asm.md)) covers the routines that carry 
 
 The demo starts on the page "LIES are filling up my body": `0x423fbc` adds the noise table to the 320x200 page at
 `0x7c2a28` with saturation, `0x418abf` crossfades that with a frame buffer that the routine **zeroes every frame**,
-at `level = 256 - 4*row + trunc(10*sin(t/2))` clamped to 255, and the present shows the result. So the picture
-"boils" with the noise and fades in over each pattern of the module. Port: `web/js/scenes/order00.js`, exact on the
-50 sampled presents and 120 consecutive ones.
+at `level = 256 - 4*row + trunc(10*sin(t/2))` clamped to 0..255, and the present shows the result. So the picture
+"boils" with the noise and fades in over each pattern of the module. Port: `web/js/scenes/order00.js`, exact on
+all 1,403 presents.
 
 ## Order 1 - the tunnel (`0x404efe`) and its second loop (`0x4050cf`)
 
@@ -130,13 +132,16 @@ the sine table), the **tunnel** screen `0x425350` (the polar warp with a 0x100-b
   At angle 0 the division makes every entry the x87 integer indefinite and the warp draws nothing.
 - **Phase B** (`0x4072c6`): a **terrain** - a height/shade map pair at `0x47c338`/`0x48c338` walked by
   `0x402fca`/`0x402dd4`, drawn as column runs by `0x402bc9` - then a zoom blit, a plate and two fades.
+  Nothing in order 7 sets the view angle `[0x865100]`: it is what order 5's metaball left in a scratch
+  variable, 26.77 radians, so the landscape's direction is an accident of the order before.
 - **Phase C** (`0x407539`): three music-order tunnel loops (`0x4075cd`, `0x407728`, `0x407865`) and a 64-row
   dispatch (`0x407a3c`) whose 32 rows have bodies: band, scratch, four picture variants (crossfades of
   `0x752d28`/`0x723928`), mosaic, morph (`0x713f28`, `0x6f4528`) and the tunnel strobe that presents twice above
   row 0x30 (the 10 Hz black flash).
 
 Ports: `web/js/scenes/order07.js` + `order07c.js` + `order07order.js`; the three phases are one sequence of
-7,103 passes / 7,089 presents, and 307 of 307 sampled frames are byte for byte.
+4,728 passes / 4,720 presents, all byte for byte. In the dispatch loop the pictures are shown with their own two
+palettes, one of them fading.
 
 ## Order 8 - the ending (`0x407ff9`)
 
@@ -155,7 +160,7 @@ Ports: `web/js/scenes/order07.js` + `order07c.js` + `order07order.js`; the three
   `x = trunc(160 - t*5)`, fading by `row*8`.
 
 Port: `web/js/scenes/order08.js` + `ending08.js`; rows 162/162 sampled frames, ending 2,368/2,368 vertex arrays
-and 367/367 sampled frames, and the whole order is in the player on its measured 5,131-present timeline.
+and 367/367 sampled frames, and the whole order is in the player on its recorded timeline (3,415 presents).
 Order 7 hands order 8 its palette pair and page flag: the order-7 dispatch bodies walk
 `[0x8764dc]` (zero at load) towards `[0x8764d8]` (archive entry 30, a 1..63 ramp) and fill it
 white when the flag is set; by the end of order 7 the pair has converged and the flag is set, so

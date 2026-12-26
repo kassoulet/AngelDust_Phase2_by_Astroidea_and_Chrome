@@ -110,7 +110,10 @@ are the ones the readable ports are checked against (see the <a
 href="https://github.com/kassoulet/AngelDust_Phase2_by_Astroidea_and_Chrome/blob/main/README.md">README</a>
 for the exactness tables and <a
 href="https://github.com/kassoulet/AngelDust_Phase2_by_Astroidea_and_Chrome/blob/main/re/NOTES.md">NOTES</a>
-for the sessions that measured them). The asm write-up (<a
+for the sessions that measured them). Counts of presents below come from
+recordings at the emulator's 105 presents a second; the player shows 70
+(the VGA rate; 30 and 57 in orders 4 to 6), and all its 17,593 presents
+equal a run of the demo at that rate. The asm write-up (<a
 href="WRITEUP-asm.html">WRITEUP-asm</a>) covers the routines that carry
 the clever parts.</p>
 <h2 id="the-machinery-every-order-shares">The machinery every order
@@ -149,10 +152,10 @@ bytes.</li>
 <code>0x7c2a28</code> with saturation, <code>0x418abf</code> crossfades
 that with a frame buffer that the routine <strong>zeroes every
 frame</strong>, at <code>level = 256 - 4*row + trunc(10*sin(t/2))</code>
-clamped to 255, and the present shows the result. So the picture "boils"
-with the noise and fades in over each pattern of the module. Port:
-<code>web/js/scenes/order00.js</code>, exact on the 50 sampled presents
-and 120 consecutive ones.</p>
+clamped to 0..255, and the present shows the result. So the picture
+"boils" with the noise and fades in over each pattern of the module.
+Port: <code>web/js/scenes/order00.js</code>, exact on all 1,403
+presents.</p>
 <h2
 id="order-1---the-tunnel-0x404efe-and-its-second-loop-0x4050cf">Order 1
 - the tunnel (<code>0x404efe</code>) and its second loop
@@ -325,7 +328,10 @@ draws nothing.</li>
 <strong>terrain</strong> - a height/shade map pair at
 <code>0x47c338</code>/<code>0x48c338</code> walked by
 <code>0x402fca</code>/<code>0x402dd4</code>, drawn as column runs by
-<code>0x402bc9</code> - then a zoom blit, a plate and two fades.</li>
+<code>0x402bc9</code> - then a zoom blit, a plate and two fades. Nothing
+in order 7 sets the view angle <code>[0x865100]</code>: it is what order
+5's metaball left in a scratch variable, 26.77 radians, so the
+landscape's direction is an accident of the order before.</li>
 <li><strong>Phase C</strong> (<code>0x407539</code>): three music-order
 tunnel loops (<code>0x4075cd</code>, <code>0x407728</code>,
 <code>0x407865</code>) and a 64-row dispatch (<code>0x407a3c</code>)
@@ -336,8 +342,9 @@ strobe that presents twice above row 0x30 (the 10 Hz black flash).</li>
 </ul>
 <p>Ports: <code>web/js/scenes/order07.js</code> +
 <code>order07c.js</code> + <code>order07order.js</code>; the three
-phases are one sequence of 7,103 passes / 7,089 presents, and 307 of 307
-sampled frames are byte for byte.</p>
+phases are one sequence of 4,728 passes / 4,720 presents, all byte for
+byte. In the dispatch loop the pictures are shown with their own two
+palettes, one of them fading.</p>
 <h2 id="order-8---the-ending-0x407ff9">Order 8 - the ending
 (<code>0x407ff9</code>)</h2>
 <ul>
@@ -370,8 +377,8 @@ apart</strong>: <code>x = trunc(t*5 + 160)</code> and
 <p>Port: <code>web/js/scenes/order08.js</code> +
 <code>ending08.js</code>; rows 162/162 sampled frames, ending
 2,368/2,368 vertex arrays and 367/367 sampled frames, and the whole
-order is in the player on its measured 5,131-present timeline. Order 7
-hands order 8 its palette pair and page flag: the order-7 dispatch
+order is in the player on its recorded timeline (3,415 presents). Order
+7 hands order 8 its palette pair and page flag: the order-7 dispatch
 bodies walk <code>[0x8764dc]</code> (zero at load) towards
 <code>[0x8764d8]</code> (archive entry 30, a 1..63 ramp) and fill it
 white when the flag is set; by the end of order 7 the pair has converged

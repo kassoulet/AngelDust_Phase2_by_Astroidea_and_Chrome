@@ -1,7 +1,8 @@
 // web/tools/o7frame.mjs - order 7 as the player builds it, from the data web/ ships, so a
 // browser frame can be compared with a node one pixel for pixel.  Same asset list as
-// makeOrder7() in js/player.js; the timeline is web/data/order7/timeline.json (re/o7seq.py).
+// makeOrder7() in js/player.js; the timeline is web/data/order7/timeline.json (re/fullrate.py).
 import fs from 'fs';
+import { presentAt, passPresentTimes } from '../js/clock.js';
 import { Order7Order } from '../js/scenes/order07order.js';
 
 const DATA = new URL('../data/', import.meta.url).pathname;
@@ -10,34 +11,25 @@ const words = (b) => new Int16Array(b.buffer, b.byteOffset, b.length >> 1);
 
 export function loadTimeline() {
   const tl = JSON.parse(fs.readFileSync(DATA + 'order7/timeline.json', 'utf8'));
-  const t0 = tl[0].ms;
-  const ms = [], passOf = [];
-  tl.forEach((m, i) => {
-    for (let j = 0; j < m.presents; j++) { ms.push(m.ms - t0); passOf.push(i); }
-  });
+  const ms = passPresentTimes(tl), passOf = [];
+  tl.forEach((m, i) => { for (let j = 0; j < m.presents; j++) passOf.push(i); });
   return { tl, ms, passOf, end: ms[ms.length - 1] };
 }
 
-export function kAt(ms, t) {                       // same mapping as order7Port().kAt
-  if (t <= ms[0]) return 0;
-  let lo = 0, hi = ms.length - 1;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (ms[mid] <= t) lo = mid; else hi = mid - 1;
-  }
-  return lo;
-}
+export const kAt = presentAt;
 
 export function makeOrder7() {
   const terrain = read(DATA + 'order7/terrain.bin');
   return new Order7Order({
+    carry: { ...JSON.parse(fs.readFileSync(DATA + 'order7/carry.json', 'utf8')),
+      scratch: read(DATA + 'order7/scratch.bin') },
     a: {
       tex6: read(DATA + 'order1/tex.bin'),
       texmap: read(DATA + 'order1/texmap.bin'),
       page7: read(DATA + 'order1/page7.bin'),
       bandTex: read(DATA + 'order3/source.bin'),
       bandMap: words(read(DATA + 'order4/bandmap.bin')),
-      bandSine: read(DATA + 'order7/sine.bin'),
+      bandSine: read(DATA + 'order6/sine.bin'),
       scriptA: read(DATA + 'order7/scriptA.bin'),
       scriptB: read(DATA + 'order7/scriptB.bin'),
       addA: read(DATA + 'order7/addA.bin'),
@@ -62,11 +54,12 @@ export function makeOrder7() {
       plate: read(DATA + 'order7c/plate.bin'),
       mcube: read(DATA + 'order5/mcube.bin'),
       ramp: read(DATA + 'order7c/ramp.bin'),
+      palD8: read(DATA + 'order8/pal_d8.bin'), palDc: read(DATA + 'order8/pal_dc.bin'),
     },
   });
 }
 
-// replay the order from its first pass, keeping the index buffers of the presents in `wanted`
+// replay the order from its first pass, keeping {pixels, palette} of the presents in `wanted`
 export function replayFrames(tl, wanted) {
   const order = makeOrder7();
   const out = new Map();
@@ -75,7 +68,7 @@ export function replayFrames(tl, wanted) {
     const frames = order.pass({ row: m.row, pages: m.pages, t: m.t });
     for (const f of frames) {
       k++;
-      if (wanted.has(k)) out.set(k, Uint8Array.from(f));
+      if (wanted.has(k)) out.set(k, { pixels: Uint8Array.from(f), palette: order.palette(m) });
     }
     if (k >= Math.max(...wanted)) break;
   }
@@ -83,8 +76,8 @@ export function replayFrames(tl, wanted) {
 }
 
 // the player's palette lookup (drawPort): lut[i] = 0xAABBGGRR, so the bytes are R, G, B, A
-export function paletteRGBA() {
-  const p = read(DATA + 'order0/palette.bin');
+export function paletteRGBA(palette) {
+  const p = palette || read(DATA + 'order0/palette.bin');
   const lut = new Uint32Array(256);
   for (let i = 0; i < 256; i++) {
     lut[i] = (0xff000000 | (p[3 * i + 2] << 16) | (p[3 * i + 1] << 8) | p[3 * i]) >>> 0;

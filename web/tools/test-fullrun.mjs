@@ -3,8 +3,10 @@
 //
 //   FULLRUN=~/tmp/claude/ad2/fullrun node web/tools/test-fullrun.mjs
 //
-// The tables come from web/data/scenes.json (written by web/tools/mkfullrun.mjs), and the
-// scenes are built from the archive entries exactly as the player builds them:
+// That run is the emulator's own timing (two presents per 19 ms, 105.3 a second), not the rate the
+// player shows: test-fullrate.mjs checks the player.  This one checks that the scenes also follow
+// the demo at another frame rate.  Row, window, t and order counters come from the run's own
+// record, the frames are compared; the scenes are built from the archive entries exactly as the player builds them:
 //
 //   tunnel   loop 1 (order1, variant 1) then loop 2 (inter2, variant 2): one Order1Scene, so the
 //            rotozoom scan knobs, the scratch frame and the scroll value 0x86510c carry over
@@ -31,7 +33,11 @@ if (!fs.existsSync(DIR + '/meta.json')) {
   process.exit(0);
 }
 const meta = JSON.parse(fs.readFileSync(DIR + '/meta.json', 'utf8'));
-const scenes = JSON.parse(fs.readFileSync(ROOT + 'web/data/scenes.json', 'utf8'));
+const table = (ret) => {
+  const hits = meta.filter((r) => r.ret === ret), col = (c) => hits.map((r) => r[c]);
+  return hits.length ? { first: hits[0].n, row: col('row'), win: col('used'), t: col('t'),
+    pages: col('pages'), cur: col('cur') } : null;
+};
 const arc = new OvlArchive(new Uint8Array(fs.readFileSync(ROOT + 'ad2.dat')));
 const b = (n) => arc.decode(n);
 let bad = 0;
@@ -56,7 +62,7 @@ const dif = (a, c) => {
 
 // ---- the tunnel: order1 + inter2
 {
-  const a = scenes.order1, c = scenes.inter2;
+  const a = table('0x405059'), c = table('0x40523c');
   const hits = meta.filter((r) => r.ret === '0x405059' || r.ret === '0x40523c');
   ok('tunnel tables cover the run', a && c
     && a.first === hits[0].n && c.first === meta.find((r) => r.ret === '0x40523c').n
@@ -90,7 +96,7 @@ const dif = (a, c) => {
 
 // ---- the blur/zoom: order2 + inter4
 {
-  const a = scenes.order2, c = scenes.inter4;
+  const a = table('0x40533d'), c = table('0x4054ca');
   const hits = meta.filter((r) => r.ret === '0x40533d' || r.ret === '0x4054ca');
   const hit4 = meta.find((r) => r.ret === '0x4054ca');
   ok('blur/zoom tables cover the run', a && (c || !hit4)
@@ -119,7 +125,7 @@ const dif = (a, c) => {
 }
 // ---- loops 5 + 6: the two 3D-mesh loops (inter5 + inter6)
 {
-  const a = scenes.inter5, c = scenes.inter6;
+  const a = table('0x405938'), c = table('0x405ce0');
   const hit5 = meta.find((r) => r.ret === '0x405938');
   const hit6 = meta.find((r) => r.ret === '0x405ce0');
   const hits5 = meta.filter((r) => r.ret === '0x405938');

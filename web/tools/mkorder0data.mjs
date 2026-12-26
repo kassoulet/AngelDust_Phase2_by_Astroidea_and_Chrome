@@ -6,8 +6,7 @@
 //   page.bin      archive call 10 (64,000 bytes, the "LIES" page)
 //   palette.bin   archive call 1 (768 bytes, expanded to RPG 0..255 by 0x4010e0/0x409d04)
 //
-// The tracker position table (itpos.json) is written by re/itclock.py from libopenmpt; this
-// tool only regenerates the two binaries.
+// The tracker row of every present is in data/scenes.json (web/tools/mkrate.mjs).
 import fs from 'fs';
 import { OvlArchive } from '../js/data/ovl.js';
 import { Order0Scene } from '../js/scenes/order00.js';

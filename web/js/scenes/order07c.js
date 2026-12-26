@@ -64,6 +64,7 @@
 // the tunnel's rotating ramp 0x42585b and the bytes of [0x8764f4] outside the setup's copy (the
 // rotozoom's scratch page and the tunnel page reads past 64,000).  `start(state)` takes them.
 
+import { paletteFromBlock } from './order00.js';
 import { SCRATCH } from './order01.js';
 import { tunnelScreen, tunnelRotate } from './order06.js';
 import { warpParams, warpPage, FRAME_W } from './order03.js';
@@ -256,6 +257,15 @@ export class Order7PhaseC {
     if (this.c11f === 1) this.dc.fill(0x3f);
     this.c11f = 0;
     for (let k = 0; k < 5; k++) this.paletteWalk();
+  }
+
+  // the display palette of the present the dispatch loop just made (each body calls 0x409d04): the
+  // default picture shows [0x8764d8], the other three picture bodies the walking [0x8764dc], and
+  // the rest the main palette [0x8764e0], for which this returns null
+  displayPalette(row) {
+    const body = dispatchBody(row);
+    if (BODY_NAMES[body] !== 'picture') return null;
+    return paletteFromBlock(body === 0x4083a0 ? this.d8 : this.dc);
   }
 
   // what order 8 inherits from order 7

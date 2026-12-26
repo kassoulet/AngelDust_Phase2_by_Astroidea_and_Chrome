@@ -3126,3 +3126,44 @@ elsewhere. Not built; README, "Motion that could be drawn more finely".
 
 Open for the user: the present rate of the 105/s parts (emulator; the Windows port's ceiling is
 125, the DOS build's 70) and the even spacing.
+
+## Session 48 (2026-12-26): the native refresh rate, a recording of every present
+
+Decision (user): the parts shown at the emulator's 105.3 presents/s go to the native VGA rate.
+
+- **Rate.** Mode 13h (DOS build, `0x256ec`, retrace wait `0x26227`): 25.175 MHz / (800 x 449) =
+  70.086 Hz, 14.268 ms. Derived from the standard mode timing, not measured.
+- **`re/fullrate.py`** replaces `0x409095` by `call timeGetTime; ret`; that call moves the virtual
+  clock by one frame: 14.268 ms at `[0x415f88]` = 16, 33.5 ms at 64, 17.5 ms at 32; other clock
+  reads move nothing. Boot to `0x4087fc`, nothing seeded: 17,593 presents, last at 271,113.98 ms.
+  Every present's inputs + MD5 of pixels and of `0x864a68`; loop-entry memory states.
+  `emu_start(count=...)` makes Unicorn hook every instruction: without the count the
+  whole run took under 20 minutes, with it the first 5,400 presents took about 40; the first 4,001 presents of a run with and
+  of one without the count are identical.
+- **Orders 4-6.** The limiter `[0x415f88]` = 64 / 32 is the Windows port's own; ceiling 31.25 / 62.5
+  presents/s at zero drawing time. Kept: the recorded 2 per 67 and 35 ms (29.85, 57.14), evenly
+  spaced, i.e. what a PC needing 3 ms per frame gives on average. Doubtful: the DOS loops
+  (`0x22188`.., `0x225e7`.., `0x229f4`..) have the same per-frame constants (disassembly compared,
+  the drawing routines' own counters not) and no limiter, so DOS can run them at up to 70/s.
+- **Tables**: `web/tools/mkrate.mjs` (replaces `mkfullrun.mjs`, `mkorder5mode.mjs` and the table
+  half of `mkscenes.mjs`). `web/js/clock.js`: the refresh time and the one time-to-present mapping
+  of player and tests. The all-orders parts start at the run's own times; `musicFollowPart` is gone.
+- **`web/tools/test-fullrate.mjs`**: 17,593/17,593 presents, pixels and palette. First result: order 0
+  10 differing pictures, order 6 739, order 7 about 2,400 and 589 palettes. Causes:
+  - order 0's level: no clamp at 0 (`0x407b72`); flag `0x87650c` makes the base 0 on the next row 0;
+  - orders 6, 7: the sine table `0x843927` is order 4's last one, which depends on its last `t`; order
+    7 had an all-zero table (load state);
+  - `0x402439` writes 257 entries after `inc edx`: the last byte lands on `0x843a28`, word 0 of the
+    rotozoom's column table (0x1940 -> 0x199a in this run);
+  - order 7's scratch page, scan offsets (-18802, 9576) and `row1` come from the tunnel (loops
+    1-2), the band scroll and the ramp from order 6, the metaball phases from order 5; the port had
+    the probe's seeded state (`re/o7seq.py` jumps in from the load);
+  - terrain angle `[0x865100]` = 26.772673: `0x40394d` (metaball field) leaves dx * dx of its last ball
+    there; the port had 0, true only at the load state, where the old probes started;
+  - dispatch loop palettes: picture bodies expand `[0x8764dc]` (default body `[0x8764d8]`), the others
+    `[0x8764e0]`; the player always used `[0x8764e0]`.
+  All of these are computed by the port's scenes (`carry.json`, `scratch.bin`, `sine.bin`).
+- Checks: `test-skip.mjs` all passed (1,807 hops, 120 first jumps, 24 cancelled seeks);
+  `test-fullrun.mjs` (105/s recording, its own inputs) 150/150, 55/55, 134/134; `test-o8join.mjs`
+  passed; `re/musicclock.py` 69 of 17,601 records one row ahead, at most 0.95 ms; `perf.mjs` in the
+  README. The other per-order tests need dumps that are not on disk; they were not run.

@@ -324,6 +324,7 @@ export class Order7Scene {
     this.sA = spriteStart(0);                 // 0x425a34(0x6842e0)
     this.sB = spriteStart(0);                 // 0x425aa5(0x6e9a10)
     this.c11a = 0;
+    this.angle = 0;                           // 0x865100: 0 at load, else order 5's leftover
     this.ec = 0;                              // 0x8650ec, from the load-time 0x402f7e
     this.f0 = 0x280000;                       // 0x8650f0
     this.f8 = 0;                              // 0x8650f8
@@ -528,11 +529,11 @@ export function terrainDraw(sc, ec, f0, t) {
   for (;;) {
     const scale = Math.trunc(B_SCALE / (step + 1));
     const S = Math.imul(step, 0x10000);
-    // 0x402eba: the angle is `[ebp+0x18] +- 0x415fb4`, and [ebp+0x18] is a *constant* 0 (measured
-    // on three presents: it never changes with t), so the ring is a fixed diamond - the terrain
-    // slides with f0, it does not rotate.  cos goes with f0, sin with... see below.
-    const A1 = B_PI4;
-    const B1 = -B_PI4;
+    // 0x402eba: the angle is [0x865100] +- 0x415fb4.  Order 7 never sets [0x865100]: it is what
+    // order 5's metaball left (effects/metaball.js), so the terrain slides with f0 at one fixed
+    // angle and does not rotate.
+    const A1 = sc.angle + B_PI4;
+    const B1 = sc.angle - B_PI4;
     const p1 = Math.trunc(edi + Math.cos(A1) * S);     // ebx, the row side
     const q1 = Math.trunc(f0 + Math.sin(A1) * S);      // ecx, the column side
     const p2 = Math.trunc(edi + Math.cos(B1) * S);     // eax

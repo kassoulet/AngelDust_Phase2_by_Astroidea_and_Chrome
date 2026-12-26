@@ -1,5 +1,5 @@
 // node tools/test-skip.mjs [all|ID,ID] : the player's seeks, in node, on its own port objects.
-// js/player.js is loaded with a stub page.  For every part it draws every present one after the
+// js/player.js is loaded with a stub page (nodeplayer.mjs).  For every part it draws every present one after the
 // other (what playback at the full rate shows) and hashes pixels + palette; then
 //   * a second port hops forward by 1 to 60 presents (what playback at 60 Hz and short seeks
 //     do: the presents in between run skip(), not render()),
@@ -10,28 +10,8 @@
 // SAVE=FILE writes the hashes, AGAINST=FILE compares with another version's (WEB=DIR runs the
 // player of another copy of web/).
 import fs from 'fs';
-import path from 'path';
-import { pathToFileURL } from 'url';
+import { PARTS } from './nodeplayer.mjs';
 
-const WEB = path.resolve(process.env.WEB || new URL('..', import.meta.url).pathname);
-const el = () => ({ addEventListener() {}, setAttribute() {}, style: {}, value: '',
-  textContent: '', getContext: () => ({ putImageData() {} }) });
-globalThis.document = { getElementById: el };
-globalThis.window = globalThis;
-globalThis.addEventListener = () => {};
-globalThis.ImageData = class { constructor(w, h) { this.data = new Uint8ClampedArray(w * h * 4); } };
-globalThis.AudioWorkletNode ||= class {};
-globalThis.fetch = async (url) => {
-  const f = path.join(WEB, url);
-  if (!fs.existsSync(f)) return { ok: false, status: 404 };
-  const b = fs.readFileSync(f);
-  return { ok: true, status: 200, json: async () => JSON.parse(b.toString()),
-    arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) };
-};
-await import(pathToFileURL(path.join(WEB, 'js/player.js')));
-
-const PARTS = ['order0', 'order1', 'order2', 'loops', 'order3', 'order4', 'order5', 'order6',
-  'order7', 'order8'];
 const arg = process.argv[2] || 'all';
 const ids = arg === 'all' ? PARTS : arg.split(',');
 const hash = (p) => {                           // two 32-bit FNV-style sums over the bytes

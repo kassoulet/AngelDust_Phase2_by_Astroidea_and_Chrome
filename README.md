@@ -16,8 +16,9 @@ builds it from `web/` with `.github/workflows/pages.yml` on every push to `main`
 > shared effects in `web/js/effects/`), each checked byte for byte against frames the demo
 > itself presented. The demo's main function is one loop per tracker order: the ported orders
 > 1, 2 and the two 3D-mesh loops 5-6 cover the loops between order 0 and the mosaic order
-> exactly as the original runs them (measured from one continuous run of the demo,
-> `re/fullrun.py`). The site player runs only the JS port and the `all orders` mode runs the
+> exactly as the original runs them. All 17,593 presents of the player equal, pixels and
+> palette, one continuous run of the demo at the shown frame rate (70 a second, the VGA rate; 30
+> and 57 in orders 4 to 6, the program's own limit; `re/fullrate.py`). The site player runs only the JS port and the `all orders` mode runs the
 > whole demo on one timeline (271.1 s) with pause and seek; the captured-frames mode and its
 > PNGs were removed at cut-over. The music plays through libopenmpt (see
 > [Music](#music-the-module-through-libopenmpt)). Everything below marked *measured* was run.
@@ -119,104 +120,152 @@ enumeration callback, dialog procedures) are entered through generated trampolin
 Read from the code of `ad2.exe` (this Windows port) and of the DOS build inside `ad2.dat`
 (session 47). Nothing here was timed on a real PC.
 
+**What limits the DOS build.** All 24 present calls go through `0x258ae` with mode 7, which
+sets BIOS mode 13h and waits for the vertical retrace (`0x26227`, port `0x3da`) before each
+copy: at most one frame per screen refresh. That mode's rate is fixed by the VGA itself: a
+25.175 MHz dot clock over 800 x 449 clocks per frame, **70.086 Hz**, 14.268 ms (the standard
+mode's timing, not measured here). It has no other limit in orders 4 to 6. Its timer adds the
+same steps to `t` at 60.1 Hz (every 16.6 ms; the Windows port every 16 ms).
+
 **What limits the Windows port.** Not the screen: it draws in a window (`BitBlt`, no flip, no
 wait for the vertical refresh). Every present ends in `0x409095`, which spins on `timeGetTime`
 until `last + P` ms, with `P = [0x415f88]`: 16 ms from the start, 64 ms from order 4's setup
 (`0x4060a4`), 32 ms from order 6's (`0x4068fe`), 16 ms again from order 7's (`0x406c57`).
 `last` is the time read when the routine was *entered*, before the wait, so on a fast PC every
 second present does not wait at all: two presents pass per `P + r` ms, where `r` is the time to
-compute and draw one (for `r` below `P`; a slower PC gets `1000 / r` a second). The ceiling is
-therefore 125, 31.25 and 62.5 presents a second, not 62.5, 15.6 and 31.25.
+compute and draw one (for `r` below `P`; a slower PC gets `1000 / r` a second). The ceiling, for
+`r` = 0, is 125, 31.25 (orders 4, 5) and 62.5 (order 6) presents a second.
 
-**What limits the DOS build.** All 24 present calls go through `0x258ae` with mode 7, which
-sets BIOS mode 13h and waits for the vertical retrace (`0x26227`, port `0x3da`) before each
-copy: at most one frame per refresh, 70 a second on a standard VGA. It has no 64 or 32 ms limit
-in orders 4 to 6. Its timer adds the same steps to `t` at 60.1 Hz (every 16.6 ms; the Windows
-port every 16 ms).
+**What the player shows** (since session 48; one rate, no option):
 
-**What the player shows.** The present times recorded in the emulator run, where computing
-costs nothing and each `timeGetTime` call moves the clock 1 ms. That gives two presents per
-`P + 3` ms: 105.3, 29.8 and 57.1 a second. So the rates come from the emulator, not from a
-real PC; the formula above gives the same rates for a PC that needs `r` = 3 ms per frame.
+- **Orders 0 to 3, loops 5-6, orders 7 and 8: one present per refresh, 70.086 a second**, the
+  native rate of the original's video mode. Until session 47 it was 105.3, the emulator's rate.
+- **Orders 4 and 5: 29.85 a second (one per 33.5 ms), order 6: 57.14 (one per 17.5 ms).** The
+  64 and 32 ms limits are the program's own, so 70 is out of reach there in this port. The rate
+  is the one recorded before: `2000/(P + r)` with `r` = 3 ms, the emulator's clock cost, a
+  little under the ceiling. The program shows its presents in pairs, a few ms apart; here they
+  are evenly spaced. **Doubtful:** the DOS build has no such limit in these orders, so there they
+  can run at up to 70 a second, with the motions below up to 2.3 times faster: its three loops
+  have the same constants per frame in the code (compared for the loops, not for the counters
+  inside the star, band and tunnel routines). We follow the Windows port, which is the program that is ported.
 
-| part | presents/s shown (Windows ceiling) | moves per drawn frame | time for one cycle now | at 70/s | at 60/s |
-|---|---|---|---|---|---|
-| order 0 | 105.3 (125) | the clock `t` itself (+0.2; the timer step is 0 here): shimmer of the fade level | 0.60 s | 0.90 s | 1.05 s |
-| order 1 (tunnel) | 105.3 (125) | texture offsets of the rotozoom band, -8 and +4 of 256 | 0.30 and 0.61 s | 0.46 and 0.91 s | 0.53 and 1.07 s |
-| order 2 (blur/zoom) | 105.3 (125) | the page is blurred once more in place: it dissolves | 105 passes/s | 70 | 60 |
-| loops 5-6 (meshes) | 105.3 (125) | background scroll +2 of 256; the second mesh's turn (+0x80 of 0x4000) | 1.22 s each | 1.83 s | 2.13 s |
-| | | flashes -25 from 200 (8 frames); the second mesh's wobble (table index, not periodic) | 0.08 s | 0.11 s | 0.13 s |
-| order 3 (mosaic) | 105.3 (125) | only the grain | | | |
-| order 4 (starfield) | 29.8 (31.25) | the zoom of the star layers (10 frames); band scroll +3/-2 of 256; flashes -25 and -50 | 0.34 s; 2.9 s; 0.27 and 0.13 s | not reached | not reached |
-| order 5 (zooms) | 29.8 (31.25) | text plate 1 pixel; flashes -25; from row 0x38 `t` -0.2, against the timer's +0.01 per 16 ms | 29.8 pixels/s; 0.27 s | not reached | not reached |
-| order 6 (tunnel screen) | 57.1 (62.5) | tunnel depth ramp (255 steps); left strip 1 line; band scroll 2 of 256; flashes -25 | 4.5 s; 57 lines/s; 2.2 s; 0.14 s | not reached | 4.3 s; 60 lines/s; 2.1 s; 0.13 s |
-| order 7 A (lens) | 105.3 (125) | rotozoom texture as in order 1; band scroll 2 of 256; flashes -25 and -50 | 0.30 and 0.61 s; 1.2 s; 0.08 and 0.04 s | 0.46 and 0.91 s; 1.8 s; 0.11 and 0.06 s | 0.53 and 1.07 s; 2.1 s; 0.13 and 0.07 s |
-| order 7 B (terrain) | 105.3 (125) | camera path (its speed follows `t`, its steps are per frame); the zoom's recoil -2 from 200 | recoil 0.95 s | 1.43 s | 1.67 s |
-| order 7 C, loops 1-3 | 105.3 (125) | camera path as in B; tunnel depth ramp | ramp 2.4 s | 3.6 s | 4.3 s |
-| order 7 C, dispatch | 105.3 (125) | rotozoom texture as in order 1 | 0.30 and 0.61 s | 0.46 and 0.91 s | 0.53 and 1.07 s |
-| order 8, rows | 105.3 (125) | the white palette flash fades in at most 13 frames | 0.12 s | 0.19 s | 0.22 s |
-| order 8, endings | 105.3 (125) | nothing | | | |
+Order starts and ends, `t` (the 16 ms timer) and everything tied to the tracker row keep their
+times: the presents are not a thinned-out old table but a new run of the demo's own code at this
+rate (`re/fullrate.py`, below), and the loops end on the tracker position as before.
 
-"Not reached": the limiter keeps the Windows port below that rate; the DOS build can reach it,
-and those motions are then 2.0 to 2.3 times as fast as here, if its
-per-frame steps are the same (compared in the code: the steps of `t` only). In orders 0 to 4 the grain (the
-noise window, +0x367 bytes) also changes once per frame. Everything not in the table goes with
-`t` (the 16 ms timer) or with the tracker row, at the same speed on every PC. `t` runs on from
-order 0 into the tunnel, so on another PC the tunnel also starts at another phase of its path.
+| part | moves per drawn frame | time for one cycle now | at 105/s (before) |
+|---|---|---|---|
+| order 0 | the clock `t` itself (+0.2; the timer step is 0 here): shimmer of the fade level | 0.90 s | 0.60 s |
+| order 1 (tunnel) | texture offsets of the rotozoom band, -8 and +4 of 256 | 0.46 and 0.91 s | 0.30 and 0.61 s |
+| order 2 (blur/zoom) | the page is blurred once more in place: it dissolves | black after 255 presents, 3.62 s | 2.41 s |
+| loops 5-6 (meshes) | background scroll +2 of 256; the second mesh's turn (+0x80 of 0x4000) | 1.83 s each | 1.22 s |
+| order 3 (mosaic) | only the grain | | |
+| order 4 (starfield) | the zoom of the star layers (10 frames); band scroll +3/-2 of 256; flashes -25 and -50 | 0.34 s; 2.9 s; 0.27 and 0.13 s | same |
+| order 5 (zooms) | text plate 1 pixel; flashes -25; from row 0x38 `t` -0.2, against the timer's +0.01 per 16 ms | 29.8 pixels/s; 0.27 s | same |
+| order 6 (tunnel screen) | tunnel depth ramp (255 steps); left strip 1 line; band scroll 2 of 256; flashes -25 | 4.5 s; 57 lines/s; 2.2 s; 0.14 s | same |
+| order 7 A (lens) | rotozoom texture as in order 1; band scroll 2 of 256; flashes -25 and -50 | 0.46 and 0.91 s; 1.8 s; 0.11 and 0.06 s | 0.30 and 0.61 s; 1.2 s; 0.08 and 0.04 s |
+| order 7 B (terrain) | camera path (its speed follows `t`, its steps are per frame); the zoom's recoil -2 from 200 | recoil 1.43 s | 0.95 s |
+| order 7 C, loops 1-3 | camera path as in B; tunnel depth ramp | ramp 3.6 s | 2.4 s |
+| order 7 C, dispatch | rotozoom texture as in order 1 | 0.46 and 0.91 s | 0.30 and 0.61 s |
+| order 8, rows | the white palette flash fades in at most 13 frames | 0.19 s | 0.12 s |
+| order 8, endings | nothing | | |
 
-**Nothing was changed**: no speed shown is one the code rules out. It is a choice, though: this
-is the Windows port on a fast PC. The DOS build never draws more than 70 frames a second, so
-the per-frame motions of the 105/s parts run at least 1.5 times as fast here as there. Showing
-those parts at 70/s means recording the present tables again (row, `t`, noise window, time)
-with 12.6 ms of drawing time per present, and repeating the frame comparisons; the scene code
-does not change.
+In orders 0 to 4 the grain (the noise window, +0x367 bytes) also changes once per frame.
+**Does a slower rate cut anything short?** No motion that has an end loses it. Order 2's page is
+black after 255 presents, now 3.62 s into its first loop of 7.5 s; the flashes and the ending's
+palette fade (at most 13 presents, 0.19 s) end before the next tracker row that restarts them.
+What repeats or runs on gets less far in the same time, two thirds of what it did at 105/s:
 
-## Real-time cost (measured, session 47)
+- order 0 ends with `t` = 280.6 instead of 421.2, and `t` runs on into the tunnel, so the tunnel
+  starts at another phase of its path;
+- the second mesh makes 8.2 turns instead of 12.3;
+- the flight in order 7's three tunnel loops covers 587, 950 and 986 cells of the landscape
+  (which repeats every 256) instead of 880, 1,427 and 1,482, so it passes other ground.
+
+## The recording at the shown rate (session 48)
+
+`re/fullrate.py OUTDIR` runs the whole demo once under the harness, from boot to the `ret` after
+order 8's last loop, with nothing seeded: the limiter `0x409095` is replaced by one clock read
+that moves the virtual clock by one frame (14.268, 33.5 or 17.5 ms, chosen by the demo's own
+`[0x415f88]`). It keeps the inputs and the MD5 of the 64,000 pixels and of the display palette of
+**every** present. `web/tools/mkrate.mjs` writes the player's tables from it, and
+`node web/tools/test-fullrate.mjs` draws every present with the player's own code:
+
+| part | presents | starts at | pictures that differ | palettes that differ |
+|---|---|---|---|---|
+| order 0 | 1,403 | 0 s | 0 | 0 |
+| order 1 (loops 1-2) | 2,364 | 20.018 s | 0 | 0 |
+| order 2 (loops 3-4) | 788 | 53.748 s | 0 | 0 |
+| loops 5-6 | 2,101 | 64.991 s | 0 | 0 |
+| order 3 | 1,051 | 94.969 s | 0 | 0 |
+| order 4 | 448 | 109.964 s | 0 | 0 |
+| order 5 | 448 | 124.972 s | 0 | 0 |
+| order 6 | 855 | 139.980 s | 0 | 0 |
+| order 7 | 4,720 | 154.943 s | 0 | 0 |
+| order 8 | 3,415 | 222.403 s | 0 | 0 |
+| all | **17,593** | to 271.114 s | **0** | **0** |
+
+The parts start at most 24 ms later than before (each starts at the first present after the music
+reaches its order), and the timeline now is the run's own clock, so in "all orders" the module
+plays through without a seek. `re/musicclock.py`: at 69 of 17,601 records the module is already
+on the next row, by at most 0.95 ms (the demo's clock counts whole milliseconds).
+
+Comparing every present, in the real sequence, showed **errors in the versions before**. The older
+tests compared samples, or started an order from the load state; all of these are fixed:
+
+- order 0: its fade level was not clamped at 0, and its last present, already on the next order's
+  row 0, was black instead of bright;
+- order 7 started from a made-up state (a filler pattern in the rotozoom's page, the scan and
+  scroll counters at their load values, an empty sine table). It now starts from what the earlier
+  orders leave (`web/data/order7/carry.json`, `scratch.bin`, computed by the port's own scenes);
+- **order 7's landscape was drawn at the wrong angle**: the angle `[0x865100]` is set by nobody in
+  order 7; it is a left-over of order 5's metaball routine (26.77 radians, the squared x distance
+  of its last grid cell from its last ball);
+- order 7's rotozoom reads a column table whose first byte order 4 overwrites (its sine table is
+  written one byte too far);
+- the pictures of order 7's last loop were shown with the main palette; the demo gives them two
+  others, one of them fading (589 presents of this run).
+
+## Real-time cost (measured, sessions 47 and 48)
 
 `node web/tools/perf.mjs` in muted headless Firefox on the development machine, 3 s of play per
-scene, 60 Hz refresh, load average 4 to 7 from other jobs. **Every scene reaches 60 pictures a
-second** (59.3 to 60.3), before and after the changes below. Mean time per picture on the page's
-thread: 0.7 to 4.9 ms (order 7's tunnel loops the slowest in the last run; two runs differ by up
-to 1.8 ms on code that did not change), 95 % of the pictures under 11.3 ms (order 5). About 50 of
-the 60 pictures are different ones in the 105/s parts, because the recorded presents come in
-pairs 2 and 17 ms apart (order 0, evenly spaced, shows 59); 31 in order 6 and 16 in orders 4 and 5. Slower machines, other browsers
-and real screens were not measured.
+scene, 60 Hz refresh, load average about 5 from other jobs (one run, session 48). **Every scene
+reaches 60 pictures a second** (59.7 to 60.0). Mean time per picture on the page's thread: 0.6 to
+4.2 ms, 95 % of the pictures under 7.8 ms (order 5 the slowest). Pictures that differ from the one
+before: 52 to 54 of the 60 in the 70/s parts, 49 in order 6, 30 in orders 4 and 5. An ideal clock
+would give 60, 57 and 30: the audio clock the player follows moves in steps, so now and then a
+picture stays for two refreshes. Slower machines, other browsers and real screens were not
+measured.
 
 First jump on a fresh page to the end of each part (one run each, 80 ms of it the slider's delay):
-
-| part | before | now | | part | before | now |
-|---|---|---|---|---|---|---|
-| order 1 | 12,336 ms | 1,532 ms | | order 5 | 4,221 ms | 104 ms |
-| order 2 | 5,438 ms | 313 ms | | order 6 | 1,754 ms | 1,015 ms |
-| loops 5-6 | 16,920 ms | 446 ms | | order 7 | 21,493 ms | 1,206 ms |
-| order 3 | 2,623 ms | 90 ms | | order 8 | 6,092 ms | 129 ms |
-| order 4 | 3,716 ms | 92 ms | | order 0 | 91 ms | 90 ms |
+order 1 1,310 ms, order 6 1,015, order 7 709, loops 5-6 329, order 2 266, the others 90 to 117
+(up to 21.5 s before session 47).
 
 A seek still replays its part from the start, but the presents nobody sees now run a scene's
 `skip()`, which updates the state and draws nothing (order 6 has none: its frame is never
 cleared). The crossfade reads two 256-entry rows, the band's carry is integer arithmetic, and
 the slices of a long seek no longer wait for the browser's 4 ms timer minimum. No pixel
-changed: `node web/tools/test-skip.mjs` with `AGAINST=` the hashes of the previous version gives
-0 differences on all 25,546 presents (pixels and palette, 64-bit hashes), and 0 on 2,603 forward
-hops, 120 first jumps and 24 seeks after a cancelled one.
+changed by that. `node web/tools/test-skip.mjs` compares seeks with playing from the start: 0 of
+1,807 forward hops, 120 first jumps and 24 seeks after a cancelled one differ (session 48).
 
 ### Motion that could be drawn more finely (assessed, not built)
 
-Presents come in pairs (2 ms apart, then 65, 33 or 17 ms), and the player shows each at its
-recorded time. Computed from the shipped tables for a 60 Hz screen: orders 4 and 5 show 16.9 new
-pictures a second, order 6 31.4, the other parts about 59.
-
-- **Even spacing.** Spreading the same presents evenly gives 29.8, 57.0 and 60 new pictures a
-  second. Every picture is still one of the demo's; it appears at most 31 ms (orders 4, 5),
-  16 ms (order 6) or 8 ms (elsewhere) away from its recorded time. It takes a change of the time
-  mapping (`kAt`, and its copies in the tests), no scene code; order 7 has to be spaced loop by
-  loop, because one of its loops skips a tracker row.
-- **New pictures in between.** Only what depends on `t` alone could be drawn at any time: order
-  5's six zooms and metaballs, the wave in order 4's band, order 6's ring position. The star
-  layers, plates, bands and flashes in the same pictures count drawn frames in whole steps, so
-  each needs a separate clock. No such picture exists in the original, so none could be checked.
+Orders 4 to 6 show 29.85 and 57.14 pictures a second. Only what depends on `t` alone could be
+drawn in between: order 5's six zooms and metaballs, the wave in order 4's band, order 6's ring
+position. The star layers, plates, bands and flashes in the same pictures count drawn frames in
+whole steps, so each would need a separate clock. No such picture exists in the original, so none
+could be checked.
 
 ## What is exact / what is not
+
+- **Exact, the whole player**: every one of its 17,593 presents, pixels and palette, against one
+  uninterrupted run of the demo's own code at the same frame rate (`node
+  web/tools/test-fullrate.mjs`, table above). That run is one valid run under a virtual clock,
+  not a recording of a real PC.
+- The entries below are the history of how each part was ported. Their numbers of presents and
+  passes come from **earlier recordings at the emulator's 105 presents a second**; the scene code
+  is the same, the player's tables are not. `test-fullrun.mjs` still checks the tunnel, blur/zoom
+  and mesh loops against that rate, with the inputs of that run.
 
 - **Exact:** the unpacked `ad2.dat` DOS image (`re/unpack.py`) and its strings; the
   `ad2.dat` archive layout above (cross-checked against the port's own file calls); the
@@ -286,13 +335,10 @@ pictures a second, order 6 31.4, the other parts about 59.
   state and prints `stateful run: 120/120 frames exact`.  The level uses the `0x40a698`
   truncation helper,
   not rounding (verified: level 251 at t 6.6, where `10*sin(t/2)` is -1.58).
-- **Exact, the player's clock**: the original presents twice per 19 ms tick during order 0,
-  i.e. one present every 9.5 ms, so present *k* is the one at *k*\*9.5 ms and the whole scene
-  state is a function of the time: `t = ts[k]` (float32 sum of 0.2, *k* times),
-  `window = advance^k(0)`, row from the module. `web/tools/test-scene0.mjs` now checks that
-  mapping itself against both oracle sets and prints `port clock (present k at k*9.5 ms):
-  50/50 frames exact` and `120/120 frames exact` (measured 2026-12-09) - the clock the site
-  player uses in port mode, measured over 0-16.3 s, not extrapolated past it.
+- **Exact, order 0's state**: it is a function of the present number: `t = ts[k]` (float32 sum of
+  0.2, *k* times), `window = advance^k(0)`, row from the recorded table. In the older recordings
+  present *k* came at *k*\*9.5 ms (`web/tools/test-scene0.mjs`: 50/50 and 120/120 frames exact,
+  measured 2026-12-09); the player shows it at *k*\*14.268 ms (all 1,403 exact, session 48).
 - **Exact, order 1's frame chain** (`0x404efe`..`0x4050b0`, `re/NOTES.md` sessions 9-10): per
   frame it slides a window of page 7 through a 240,000-byte scratch allocation (`0x41a0e0`),
   draws a rotozoomed band of texture 6 into it (`0x41a1ba`: 320 columns x 5 scanlines per texel
@@ -351,9 +397,7 @@ pictures a second, order 6 31.4, the other parts about 59.
   web/tools/test-fullrun.mjs` prints `ok   tunnel tables cover the run - 2104 + 1446 presents,
   run has 3550`, `ok   tunnel: level matches the run on every present - 3550 presents, 0
   differ`, `ok   tunnel: dumped frames byte for byte (loop 1 2104 + loop 2 1446) - 150/150
-  exact`.  `web/tools/mkfullrun.mjs` writes the two tables (`scenes.order1`, `scenes.inter2`)
-  from the run's meta; the player's `order 1` mode runs both loops (3,550 presents, 0:33.7) on
-  the measured clock, one scene across the seam.
+  exact`.  The player's `order 1` mode runs both loops (0:33.7), one scene across the seam.
 - **Exact, order 2's chain** (loop `0x4052b2`, sessions 10-11): per present `0x41872a` clears
   the frame (`rep stosd`), `0x41a454` blurs the page at `0x7b2a28` in place, `0x401180` dithers
   it into the frame, and `0x419a75` adds archive entry 14 zoomed **on every frame** - with
@@ -409,8 +453,8 @@ pictures a second, order 6 31.4, the other parts about 59.
   counter 0x80 per present, and projects with the previous present's `trunc(sin t * 550 *
   65536)`. Ports: `web/js/scenes/loop05.js`, `loop06.js` + `web/js/effects/mesh.js` (models
   `web/data/order5/mesh.bin`, `order6/mesh.bin` from `re/mkmesh5data.py`/`mkmesh6data.py`,
-  pages `order5/{page8,flag}.bin`, `order6/{page3,page9,flag}.bin`), driven by the run's
-  tables `scenes.inter5`/`scenes.inter6` (`web/tools/mkfullrun.mjs`). `FULLRUN=~/tmp/claude/ad2/fullrun
+  pages `order5/{page8,flag}.bin`, `order6/{page3,page9,flag}.bin`), driven by the
+  tables `scenes.inter5`/`scenes.inter6`. `FULLRUN=~/tmp/claude/ad2/fullrun
   node web/tools/test-fullrun.mjs` replays both loops from loop 5's first present: the level
   matches the run on all 3,156 presents and **134 of 134 dumped frames are byte for byte**
   (67 + 67, seam included); the five page assets equal archive entries 3, 8, 9, 12, 13 and
@@ -422,7 +466,7 @@ pictures a second, order 6 31.4, the other parts about 59.
   `0x2002d000`) is **blank** at Lock, Unlock and Blt, and a 12 M instruction write histogram
   shows no writes into either surface buffer, so the surface path is not the one that gets the
   picture. The Win32 port's frame timing on a real machine is not measured: the code gives its
-  limiter (see "Motion and speed"), the rates shown are the emulator's.
+  limiter, and the shown rates are explained in "Motion and speed".
   Nothing has been compared against DOSBox or a real PC. `AD2.IT` is played through
   libopenmpt in the player, but not compared with fmod's mix (fmod is not run). Orders 0-8
   are ported and exact against the harness, the main loop chain included: loops 5 and 6
@@ -477,9 +521,8 @@ pictures a second, order 6 31.4, the other parts about 59.
   **whole order**: `re/o5run.py` runs the demo's own timeline to order 5 and records every
   present (row, `t`, the plate's patched scroll, the metaball mode byte, the harness clock),
   **448 presents over 15.0 s**, and the port replays **50/50 dumped frames byte for byte**
-  (`O5RUN=~/tmp/claude/ad2/o5run2 node web/tools/test-order5run.mjs`). `scenes.order5` is that run
-  (`web/tools/mkorder5mode.mjs` merges it into the shipped table), and the mode's seek goes by
-  the measured millisecond table. The warp's last row reads 640 bytes past the 128,000-byte
+  (`O5RUN=~/tmp/claude/ad2/o5run2 node web/tools/test-order5run.mjs`). The mode's seek goes by the recorded
+  millisecond table. The warp's last row reads 640 bytes past the 128,000-byte
   map; they are shipped as `data/order5/map_tail.bin` (the run's `maptail.bin`), which makes
   the last row exact too. The warp map and the plate are shipped as `data/order5/map.bin` and
   `plate.bin`.
@@ -837,38 +880,26 @@ is not reproduced.
   | mode | module order | offset (ms) |
   |---|---|---|
   | order 0 | 0 | 0 |
-  | order 1 | 1 | 20,008.0 |
-  | order 2 | 3 | 53,733.0 |
-  | loops 5-6 | 5 | 64,981.0 |
-  | order 3 | 9 | 94,963.0 |
-  | order 4 | 11 | 109,954.0 |
-  | order 5 | 13 | 124,962.0 |
-  | order 6 | 15 | 139,970.0 |
-  | order 7 | 17 | 154,919.0 |
-  | order 8 | 26 | 222,383.0 |
+  | order 1 | 1 | 20,018.2 |
+  | order 2 | 3 | 53,748.1 |
+  | loops 5-6 | 5 | 64,991.4 |
+  | order 3 | 9 | 94,968.7 |
+  | order 4 | 11 | 109,964.5 |
+  | order 5 | 13 | 124,972.5 |
+  | order 6 | 15 | 139,980.5 |
+  | order 7 | 17 | 154,943.0 |
+  | order 8 | 26 | 222,402.7 |
 
-  Orders 1-6 use the harness clock of the scene's **first present** (`start_ms` in
-  `scenes.json`, recorded by `re/clockrun.py`; order 1's 20,008.0 ms is from session 42's
-  continuous run `re/fullrun.py`), and orders 7 and 8 use their continuous runs'
-  own first-present time (154,919 and 222,383 ms); the offset is that time, rounded up to
-  0.1 ms. The all-orders sequence takes each part's offset **plus the local time inside that
-  part** (session 45 fixed it using the global timeline time), so the music jumps where the
-  picture cuts and stays on that part's section.
+  Each offset is the time of the part's first present in the recorded run (`re/fullrate.py`),
+  rounded up to 0.1 ms. The all-orders sequence takes each part's offset **plus the local time inside that
+  part**; since session 48 the parts start at the run's own times, so the module plays through
+  without a jump.
 - **Level**: a mute button and a volume slider (`M`) scale the module's gain; the measured
   peak is 0.8334 at unity, so the default is full scale and does not clip.
 - **Checked, the position**: `re/musicclock.py` asks libopenmpt for the row at the player's
-  module time for every present of every ported order and compares it with the harness's row.
-  **15 of 23,518 presents differ**, each by one row at a row boundary: order 0 **64/64**,
-  order 1 + its loop 2 **3/3,550** (the first present and the two seam rows), order 2 + its
-  loop 4 **0/1,184**, loops 5-6 **0/3,156**, orders 3-6 **exact** (1,578/1,578, 448/448,
-  448/448, 856/856), order 7 **7,095/7,103** and order 8 **5,127/5,131**; the module order
-  matches every present.
-  Orders 2-6 used to fake their clock with `present x 9.5 ms`; session 39's one-pass
-  `re/clockrun.py` recorded the harness clock of every present (13,326 of them to the end of
-  order 6), and `web/tools/mkscenes.mjs` now takes each table's `ms`/`start_ms` from it after
-  checking the rows present by present (0 mismatches). Order 4's real span is **15.0 s**, not
-  the 4.2 s the synthetic clock gave it (it presented every ~33.5 ms, not 9.5), and order 6's
-  is 15.0 s rather than 8.1 s.
+  module time for every record of every part and compares it with the row the demo read:
+  **69 of 17,601 differ**, all of them on the next row already, by at most 0.95 ms (session 48;
+  the demo's clock counts whole milliseconds).
 - **Not exact / not checked**: fmod's mixer, its row timing and its playback quirks are not
   reproduced or compared; the positions are libopenmpt's. The audio was not heard in this
   environment (no speakers): `web/tools/fftest.mjs` checks that the module loads, its
@@ -878,7 +909,7 @@ is not reproduced.
 ## State
 
 - The port is complete: all nine music orders (0-8) and the two 3D-mesh loops 5-6 are
-  readable JS, the whole-demo chain has no gap (session 42's continuous run, `re/fullrun.py`),
+  readable JS, the whole-demo chain has no gap (session 42's continuous run, `re/fullrun.py`, and session 48's, `re/fullrate.py`),
   and the site player runs only the JS port on one 271.1 s timeline with pause and seek.
   Session 42's run mapped the loops (one per tracker order): loop 1 + loop 2 are the ported
   "order 1" (orders 1-2), loop 3 + loop 4 the ported "order 2" (orders 3-4), **loop 5**

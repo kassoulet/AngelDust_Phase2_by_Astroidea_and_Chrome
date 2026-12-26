@@ -1,7 +1,8 @@
 // web/tools/o8frame.mjs - order 8 as the player builds it, from the data web/ ships, so a
 // browser frame can be compared with a node one pixel for pixel.  Same assets as makeOrder8()
-// in js/player.js; the timeline is web/data/order8/timeline.json (re/o8probe.py).
+// in js/player.js; the timeline is web/data/order8/timeline.json (re/fullrate.py).
 import fs from 'fs';
+import { presentAt } from '../js/clock.js';
 import { Order8Rows } from '../js/scenes/order08.js';
 import { Order8Ending } from '../js/scenes/ending08.js';
 import { order7PaletteAfter } from '../js/scenes/order07c.js';
@@ -20,16 +21,7 @@ export function loadOrder8() {
   return { tl, ms, end: ms[ms.length - 1] };
 }
 
-// the same mapping as order8Port().kAt: the last pass at or before t
-export function kAt(ms, t) {
-  if (t <= ms[0]) return 0;
-  let lo = 0, hi = ms.length - 1;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (ms[mid] <= t) lo = mid; else hi = mid - 1;
-  }
-  return lo;
-}
+export const kAt = presentAt;
 
 // the palette state order 7 leaves its successor: the same computation the player does
 // (order7PaletteAfter over the measured order-7 timeline)

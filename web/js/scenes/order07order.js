@@ -29,8 +29,10 @@
 // (web/js/scenes/order07c.js).
 
 import { Order7Scene, lensTable } from './order07.js';
+import { SCRATCH } from './order01.js';
 import { Order7PhaseC } from './order07c.js';
 
+export const CARRY_ROWS = 33;                // the rows the rotozoom's band draws above the scratch
 export const ORDER7_SETUP = 0x406c57;
 export const ORDER7_FIRST_PAGE = 17;         // the page order 6 leaves, 0x406c61 stores it
 export const PHASE_A_END = 0x4072c6;
@@ -38,12 +40,25 @@ export const PHASE_B_END = 0x407539;
 export const PHASE_C_END = 0x407ff9;         // order 8's setup
 
 export class Order7Order {
-  constructor({ a, c }) {
+  // `carry` is what the earlier orders leave in the globals order 7 never sets: the rotozoom's
+  // scratch page and scan knobs (the tunnel, orders 1-2), one byte of its column table (order 4), the metaball phases and the terrain's angle (order 5), the
+  // band scroll and the tunnel ramp (order 6).  Without it the order starts as the probe
+  // re/o7seq.py does, from the load state with a seeded scratch.
+  constructor({ a, c, carry = null }) {
     this.world = new Order7Scene(a);
     this.c = new Order7PhaseC(this.world, c);
     this.phase = null;
     this.passIndex = 0;
     this.start();
+    if (!carry) return;
+    this.world.f4.set(carry.scratch, SCRATCH - CARRY_ROWS * 320);
+    Object.assign(this.world.rot, carry.rot);          // ax78, ax7c, row0, row1
+    Object.assign(this.world.band, carry.band);        // dl, dh
+    Object.assign(this.c.mb, carry.metaball);          // g74, g80
+    this.world.angle = carry.angle;                    // 0x865100
+    const { words } = this.world.rot;                  // 0x843a28, one byte overwritten by order 4
+    words[0] = (words[0] & 0xff00) | carry.spill;
+    this.c.tunnel.ramp.set(carry.ramp);
   }
 
   // 0x406c57: EAX is the order counter order 6 leaves, and the setup stores it in [0x8764cc]
@@ -53,6 +68,11 @@ export class Order7Order {
     this.phase = 'A';
     this.passIndex = 0;
     this.done = false;
+  }
+
+  // the display palette of the pass just made, or null for the main one (all but dispatch)
+  palette({ phase, row }) {
+    return phase === 'dispatch' ? this.c.displayPalette(row) : null;
   }
 
   // one pass of the phase the demo is in; returns the frames it presented (0, 1 or 2)

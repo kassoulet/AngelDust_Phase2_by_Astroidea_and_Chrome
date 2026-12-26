@@ -54,8 +54,8 @@
   module position the demo enters that scene on, and a mute button and volume slider control it.</p>
 
   <p class="note">Orders 1 and 2 each cover <em>two</em> consecutive loops of the original's main loop chain:
-  order 1 is the tunnel (music orders 1 and 2, 3,550 presents, 0:33.7) and order 2 the blur/zoom (music
-  orders 3 and 4, 1,184 presents, 0:11.2), both on their measured per-present clocks. The two 3D-mesh loops
+  order 1 is the tunnel (music orders 1 and 2, 0:33.7) and order 2 the blur/zoom (music
+  orders 3 and 4, 0:11.2). The two 3D-mesh loops
   between order 2 and the mosaic order (music orders 5-8, 30.0 s) are their own part
   (<b>Loops 5-6</b> in the <b>Part</b> list). Order 7 is one sequence of loop passes - its three phases and the
   fall-throughs between them - with the timeline measured from one continuous harness run of the order:
@@ -71,7 +71,7 @@
 
   <h2>What is done</h2>
   <table>
-    <tr><th>Orders</th><td>all nine music orders (0-8) ported to readable JavaScript in <code>web/js/scenes/</code>, the ending included: order 0 50/50 sampled and 120/120 consecutive frames, order 1 both tunnel loops (3,550 presents, level 3,550/3,550, 150/150 dumped frames), order 2 both blur/zoom loops (1,184 presents, 55/55 dumped frames), loops 5-6 both 3D-mesh loops (3,156 presents, level 3,156/3,156, 134/134 dumped frames), order 3 1,578/1,578 (the whole order), orders 4 and 5 the whole order (448 presents each, 40/40 and 50/50 dumped frames), order 6 856/856, order 7 7,103 passes / 7,089 presents with 307/307 sampled frames, order 8 5,131 passes with the rows 162/162 and the ending 367/367 sampled frames, 2,368/2,368 vertex arrays. The all-orders mode runs them back to back with pause and seek over the whole demo (271.1 s).</td></tr>
+    <tr><th>Orders</th><td>all nine music orders (0-8) ported to readable JavaScript in <code>web/js/scenes/</code>, the ending included. All 17,593 presents of the player, pixels and palette, equal one run of the demo's own code at the same frame rate: 70 a second, the VGA rate, and 30 and 57 in orders 4 to 6, the program's own limit (<a href="porting.html#speed">why</a>). Earlier recordings, at 105 a second: order 0 50/50 sampled and 120/120 consecutive frames, order 1 both tunnel loops (3,550 presents, level 3,550/3,550, 150/150 dumped frames), order 2 both blur/zoom loops (1,184 presents, 55/55 dumped frames), loops 5-6 both 3D-mesh loops (3,156 presents, level 3,156/3,156, 134/134 dumped frames), order 3 1,578/1,578 (the whole order), orders 4 and 5 the whole order (448 presents each, 40/40 and 50/50 dumped frames), order 6 856/856, order 7 7,103 passes / 7,089 presents with 307/307 sampled frames, order 8 5,131 passes with the rows 162/162 and the ending 367/367 sampled frames, 2,368/2,368 vertex arrays. The all-orders mode runs them back to back with pause and seek over the whole demo (271.1 s).</td></tr>
     <tr><th>Archive decoder</th><td>readable JS (<code>web/js/data/ovl.js</code>), byte-exact on all 38 decoder calls of <code>ad2.dat</code> against dumps from the demo's own code</td></tr>
     <tr><th>Harness</th><td><code>re/emu.py</code>: Win32 + DirectDraw + fmod stubs, virtual clock, frame capture - a reference tool, not part of the site</td></tr>
     <tr><th>Music</th><td><code>AD2.IT</code> through libopenmpt (the chiptune3 AudioWorklet in <code>vendor/</code>, not the original fmod): starts on Play, follows pause and seek, has a mute button and volume slider, and each mode starts at the module position of the music order that scene begins on (<code>data/music.json</code>, <code>re/mkmusicmap.py</code>)</td></tr>

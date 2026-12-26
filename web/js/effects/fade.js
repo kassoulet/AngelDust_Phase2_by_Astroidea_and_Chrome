@@ -4,7 +4,7 @@
 // 0x8764f0 every frame (0x41872a), so the crossfade of a black buffer and the dithered frame
 // is the demo's fade.  Its level is
 //
-//   level = 256 - 4 * row + trunc(10 * sin(t / 2))       clamped at 255
+//   level = 256 - 4 * row + trunc(10 * sin(t / 2))       clamped to 0..255
 //
 // read from 0x87654c (the tracker row, 0x4010b3) and the frame time 0x8764b0, which advances
 // by 0.2 (as a float) per frame.  `trunc` is the 0x40a698 helper before every `fistpl` in the
@@ -24,9 +24,11 @@
 //
 //   out = table[(255 - level) * 256 + dithered] = trunc((255 - level) / 255 * dithered)
 
-export function levelForRow(row, t) {
-  const v = 256 - 4 * row + Math.trunc(10 * Math.sin(0.5 * t));
-  return v > 255 ? 255 : v;
+// The base is 0 instead of 256 once the row has left 0 (flag 0x87650c, set at 0x404dba): the last
+// present of order 0 already reads the next order's row 0, and stays bright instead of black.
+export function levelForRow(row, t, pastRow0 = row > 0) {
+  const base = row === 0 && pastRow0 ? 0 : 256 - 4 * row;
+  return Math.max(0, Math.min(255, base + Math.trunc(10 * Math.sin(0.5 * t))));
 }
 
 // the frame time is a float32 (flds/fadds/fstps at 0x402187); 0.2 per frame

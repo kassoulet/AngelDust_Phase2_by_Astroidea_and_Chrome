@@ -110,7 +110,7 @@ def main():
             with open(p) as f:
                 tl = json.load(f)
             if tl:
-                offsets[scene] = round(tl[0]['ms'], 1)
+                offsets[scene] = math.ceil(tl[0]['ms'] * 10.0) / 10.0
     peak = peak_of(path)
     doc = {
         'module': 'assets/ad2.it',

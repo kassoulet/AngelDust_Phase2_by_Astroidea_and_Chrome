@@ -76,7 +76,7 @@ if (consecutive) {
 } else {
   console.log('stateful run: skipped (oracle set is not consecutive presents)');
 }
-// The player's clock (web/js/player.js): the original runs 2 presents per 19 ms tick during
+// The clock of these recordings (not the player's, web/js/clock.js): 2 presents per 19 ms tick in
 // order 0, i.e. one present every 9.5 ms, so present k is the one at k * 9.5 ms and the whole
 // state is a function of the time: t = ts[k], window = advance^k(0), row from the module.  On a
 // consecutive set this must reproduce the same frames as the stepping run above.
@@ -93,6 +93,6 @@ for (const m of meta) {
   if (first < 0) clock++;
   else { clockBad++; console.log(`clock ${m.file} (ms ${m.ms}, present ${k}): first byte ${first}`); }
 }
-console.log(`port clock (present k at k*9.5 ms): ${clock}/${meta.length} frames exact`);
+console.log(`recording clock (present k at k*9.5 ms): ${clock}/${meta.length} frames exact`);
 
 process.exit(levelBad || stepBad || bad || seqBad || clockBad ? 1 : 0);

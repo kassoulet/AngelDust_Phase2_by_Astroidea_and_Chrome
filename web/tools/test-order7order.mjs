@@ -62,7 +62,7 @@ const data = {
     page7: read(DATA + 'order1/page7.bin'),
     bandTex: read(DATA + 'order3/source.bin'),
     bandMap: words(read(PROBE + '/band_map.bin')),
-    bandSine: read(DATA + 'order7/sine.bin'),
+    bandSine: new Uint8Array(257),           // the probe's load state: order 4 never ran
     scriptA: read(DATA + 'order7/scriptA.bin'),
     scriptB: read(DATA + 'order7/scriptB.bin'),
     addA: read(DATA + 'order7/addA.bin'),

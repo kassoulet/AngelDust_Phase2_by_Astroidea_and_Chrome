@@ -93,6 +93,7 @@ export class Metaball {
     this.inside = new Uint8Array(GRID_LEN);       // 0x445340
     this.g74 = 0;                                 // 0x865074, 0x4040a6
     this.g80 = 20;                                // 0x865080
+    this.dx2 = 0;                                 // 0x865100, see fieldAt
   }
 
   // 0x40394d
@@ -108,6 +109,10 @@ export class Metaball {
       v += BALL_RADIUS / (dx * dx + dy * dy + dz * dz);
     }
     this.field[i] = v;
+    // 0x40394d also leaves its last ball's dx * dx in 0x865100, which order 7's terrain takes
+    // for its view angle (the setup 0x402f7e only zeroes it at load)
+    const dx = Math.fround(x) - balls[2][0];
+    this.dx2 = Math.fround(dx * dx);
     return this.field[i];
   }
 

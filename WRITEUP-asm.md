@@ -258,6 +258,10 @@ its bugs, where the bug is visible in the output:
 
 - the additive zooms and the lens read past the ends of their source pages (`0x419a75`'s 256-byte stride), so the
   ports ship those bytes;
+- order 4's sine builder (`0x402439`) stores 257 entries after `inc edx`, one more than its table at `0x843927`
+  holds; the last lands on the first byte of the rotozoom's column table (`0x843a28`), so in order 7 the texture's
+  first texel is drawn 90 pixels off its place (its offset is 6554 instead of 6464);
+- the terrain's view angle is a scratch variable of order 5's metaball (`0x865100`, last written at `0x403a5a`);
 - the terrain's `edi` clobber by `0x418718`'s `rep movs` is why the terrain is drawn around `0x4abd38`;
 - the band's carry (section 2) and the crossfade's 53-bit rounding (section 3) are part of the picture, not
   float noise.

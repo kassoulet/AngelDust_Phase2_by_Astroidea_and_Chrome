@@ -3,22 +3,22 @@
 // part list (each order on its own, plus the all-orders timeline of the whole demo, 271.1 s).
 // No captured frames, original executable or recompiled x86 code are shipped here.
 //
-// data/scenes.json carries, for every present of the ported orders, the tracker row the demo
-// used and the noise window it was at (measured from the harness - re/frame_oracle.py SKIP=1
-// for order 1, re/o2probe.py for order 2), so a scene seek is a replay from the order's first
+// data/scenes.json and data/order7, order8/timeline.json carry the time, the tracker row and the
+// other inputs of every present, recorded from one run of the demo's own code at the shown frame
+// rate (re/fullrate.py, web/tools/mkrate.mjs), so a seek is a replay from the part's first
 // present and lands on the same state.
 //
-// Order 0 is a pure function of the present clock: the frame routine advances its time 0.2 per
-// present and the harness runs 2 presents per 19 ms tick, so
+// The clock is one present per refresh of the original's video mode (js/clock.js); orders 4 to 6
+// have the slower, even clock of the Windows build's own limiter.  Order 0 is a pure function of
+// the present number k: the frame routine advances its time 0.2 per present, so
 //
-//   k = floor(ms / 9.5),  t = ts[k] (float32 sum of 0.2, k times),  window = advance^k(0)
+//   shown at k * REFRESH_MS,  t = ts[k] (float32 sum of 0.2, k times),  window = advance^k(0)
 //
-// with the tracker row from the libopenmpt position table in data/order0/itpos.json; that clock
-// reproduces the harness's 120 consecutive presents 350..469 frame for frame and order 0 runs
-// 2,106 presents, to t = 421.2073.  Orders 1 and 2 keep their own rolling buffers, so they are
-// replayed present by present from the order's first present (fast: ~1 ms a present).
+// The other parts keep rolling buffers, so they are replayed present by present from their first
+// present (skip() for the ones that are not shown).
 
 import { ChiptuneJsPlayer } from '../vendor/chiptune3.js';
+import { REFRESH_MS, presentAt, passPresentTimes } from './clock.js';
 import { levelForRow, stepTime, crossfade } from './effects/fade.js';
 import { dither, advance, watcomNoise } from './effects/noise.js';
 import { Order0Scene } from './scenes/order00.js';
@@ -55,8 +55,6 @@ const PORT_ORDERS = ['order0', 'order1', 'order2', 'loops', 'order3', 'order4', 
   'order7', 'order8'];
 
 const W = 320, H = 200, NPIX = W * H;
-const PORT_PRESENT_MS = 9.5;      // the original's present clock (2 presents per 19 ms tick)
-const PORT_KMAX = 2106;           // order 0's length in presents
 
 let playing = false;
 let pos = 0;              // current time in ms: inside the selected order, or on the all-orders timeline
@@ -80,11 +78,11 @@ const fmt = (ms) => {
 // mixer.  Audio starts on the first Play press, because browsers only start it from a gesture.
 // Each mode has an offset into the module (data/music.json, re/mkmusicmap.py): the position of
 // the music order the demo is on when that scene begins, measured from the module through
-// libopenmpt.  The all-orders sequence takes each part's own offset, so the music jumps where
-// the picture cuts.  The picture clock (below) never follows the module; the module is
+// libopenmpt.  In the all-orders sequence the parts start at the same times, so the module plays
+// through without a seek.  The picture clock (below) never follows the module; the module is
 // re-seeked when it drifts more than 0.4 s from its own baseline.
 let musicMap = null;             // data/music.json
-let music = null;                // {cp, ac, buf, ended, part, seekAt, bias}
+let music = null;                // {cp, ac, buf, ended, seekAt, bias}
 let musicLoading = null;
 // The picture clock runs at a fixed rate on every machine: the audio context's own clock
 // when the module is playing (so the picture and the module cannot drift apart), and the
@@ -147,7 +145,7 @@ async function initMusic() {
     ac.close();
     return;
   }
-  const m = music = { cp, ac, buf, ended: false, part: null, seekAt: -1e9, lastProg: 0, bias: null };
+  const m = music = { cp, ac, buf, ended: false, seekAt: -1e9, lastProg: 0, bias: null };
   cp.onEnded(() => { m.ended = true; });
   cp.onProgress((msg) => {
     const t = performance.now();
@@ -181,7 +179,6 @@ async function musicPlay() {
   else music.cp.unpause();
   music.seekAt = performance.now();
   music.bias = null;
-  music.part = partAt(pos).id;
   music.cp.setPos(musicTarget());
 }
 const musicPause = () => { if (music) music.cp.pause(); };
@@ -189,16 +186,7 @@ function musicSeek() {
   if (!music) return;
   music.seekAt = performance.now();
   music.bias = null;
-  music.part = partAt(pos).id;
   music.cp.setPos(musicTarget());
-}
-// the all-orders timeline cuts between orders: move the module to the new part's section
-function musicFollowPart() {
-  if (!music || mode !== 'seq') return;
-  const id = partAt(pos).id;
-  if (!id || id === music.part) return;
-  music.part = id;
-  if (playing) musicSeek();
 }
 // for the tests: the all-orders timeline's parts ({id, start, dur} in ms)
 window.__seqParts = () => (port && port.parts) || null;
@@ -210,17 +198,6 @@ window.__music = () => music && {
   local: partAt(pos).local, bias: music.bias,
   gain: music.cp.gain.gain.value, volume, muted,
 };
-
-// the tracker row at a time, from the libopenmpt table ([[ms, row], ...], ascending)
-function rowAt(ms) {
-  const rows = assets.rows;
-  let lo = 0, hi = rows.length - 1;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (rows[mid][0] <= ms) lo = mid; else hi = mid - 1;
-  }
-  return rows[lo][1];
-}
 
 // Hand the thread back between two slices of a long seek.  A message is not subject to the 4 ms
 // minimum of nested timers, which cost a third of the time of an 8 ms slice.
@@ -235,25 +212,27 @@ const breathe = () => new Promise((r) => { waiting.push(r); breath.port2.postMes
 
 function order0Port() {
   const scene = Order0Scene.fromBuffers(assets.page, assets.palette);
-  const ts = new Float32Array(PORT_KMAX + 1);        // 0x8764b0 after k presents
-  const offsets = new Int32Array(PORT_KMAX + 1);     // noise window after k presents
-  for (let k = 1; k <= PORT_KMAX; k++) {
+  const rows = assets.scenes.order0.row, total = rows.length;
+  const pastRow0 = rows.findIndex((r) => r > 0);
+  const ts = new Float32Array(total);                // 0x8764b0 after k presents
+  const offsets = new Int32Array(total);             // noise window after k presents
+  for (let k = 1; k < total; k++) {
     ts[k] = stepTime(ts[k - 1]);
     offsets[k] = advance(offsets[k - 1]);
   }
-  const p = {
-    id: 'order0', total: PORT_KMAX, msAt: (k) => k * PORT_PRESENT_MS, pixels: scene.pixels,
+  return {
+    id: 'order0', total, startMs: 0, pixels: scene.pixels,
+    msAt: (k) => k * REFRESH_MS,
+    kAt: (t) => Math.min(total - 1, Math.floor(t / REFRESH_MS)),
     seek(k) {
-      const row = rowAt(Math.min(k * PORT_PRESENT_MS, assets.rows[assets.rows.length - 1][0]));
-      const t = ts[k];
-      const level = levelForRow(row, t);
+      const row = rows[k], t = ts[k];
+      const level = levelForRow(row, t, k > pastRow0);
       dither(scene.page, scene.noise, offsets[k], 1, scene.dithered);
       crossfade(scene.dithered, level, scene.pixels);
       this.note = 'order 0, present ' + k + ', row ' + row + ', level ' + level
         + ' (t ' + t.toFixed(3) + ')';
     },
   };
-  return p;
 }
 
 // Present k needs a replay from the start: it is behind the scene's state, or it is the state's
@@ -264,20 +243,9 @@ function replayPort(id, makeScene, table) {
   let scene = null;
   const p = {
     id, scene: null, k: -1, total: table.row.length, pixels: null,
-    msAt: (k) => (table.ms ? table.ms[k] : k * PORT_PRESENT_MS),
-    // the present on screen at a measured time: the orders whose presents are not evenly
-    // spaced ship a per-present ms table, so seek to the last present at or before t
-    kAt(t) {
-      if (!table.ms) return Math.round(t / PORT_PRESENT_MS);
-      const ms = table.ms;
-      let lo = 0, hi = ms.length - 1;
-      if (t <= ms[0]) return 0;
-      while (lo < hi) {
-        const mid = (lo + hi + 1) >> 1;
-        if (ms[mid] <= t) lo = mid; else hi = mid - 1;
-      }
-      return lo;
-    },
+    startMs: table.start_ms,
+    msAt: (k) => table.ms[k],
+    kAt: (t) => presentAt(table.ms, t),
     seek(k) {                                        // synchronous: forward steps are cheap
       token++;
       if (!scene || behind(p, k)) restart();         // replay from the order's first present
@@ -419,33 +387,26 @@ function makeOrder3() {
   };
 }
 
-// All ported orders on one timeline.  Each order keeps its own clock (order 0 is a function of
-// the present number, the others replay from their first present), so the sequence is a list of
-// [start, duration) spans in milliseconds and a time in the span maps to the present that order
-// shows then (kAt over its measured ms table; order 0: round(local / 9.5)).  Seeking backwards
-// replays the order from the top, in slices (see longJump), as the individual modes do.  Gaps
-// between the orders in the original (the tracker rows between one order's last present and the
-// next order's first) are not modelled.
+// All ported orders on one timeline: the recorded run's own, so every part starts at the time its
+// first present had in the run and lasts until the next part's.  A time in a part maps to the
+// present on screen then (kAt).  Seeking backwards replays the part from its first present, in
+// slices (see longJump), as the individual modes do.
 function sequencePort() {
-  const parts = [];
-  let at = 0;
-  for (const id of PORT_ORDERS) {
-    const port = selectPort(id);
-    if (!port || !port.total) continue;
-    const dur = port.msAt(port.total - 1);
-    parts.push({ id, port, start: at, dur });
-    at += dur;
-  }
+  const parts = PORT_ORDERS.map((id) => ({ id, port: selectPort(id) })).filter((p) => p.port);
+  parts.forEach((p, i) => {
+    p.start = p.port.startMs - parts[0].port.startMs;
+    p.dur = (parts[i + 1] ? parts[i + 1].port.startMs : p.port.startMs + p.port.msAt(p.port.total - 1))
+      - p.port.startMs;
+  });
   if (!parts.length) return null;
   return {
-    id: 'all orders', pixels: null, endMs: at,
+    id: 'all orders', pixels: null, endMs: parts.at(-1).start + parts.at(-1).dur,
     parts: parts.map((p) => ({ id: p.id, start: p.start, dur: p.dur })),
     seekTime(ms) {
       let part = parts[0];
       for (const p of parts) if (ms >= p.start) part = p;
       const local = Math.max(0, Math.min(part.dur, ms - part.start));
-      const k = Math.min(part.port.total - 1,
-        part.port.kAt ? part.port.kAt(local) : Math.round(local / PORT_PRESENT_MS));
+      const k = part.port.kAt(local);
       const done = () => {
         this.pixels = part.port.pixels;
         this.palette = part.port.palette;         // order 8 displays its own palette
@@ -509,14 +470,14 @@ function makeOrder6() {
 
 // Order 7 is played as a sequence of loop passes, not presents: loop 3's row 0x30 pass presents
 // nothing but still advances the terrain, the tunnel ramp and the scroll.  data/order7/timeline.json
-// is measured from the demo's own order 7 (re/o7seq.py: one continuous run of 0x406c57..0x407ff9
-// with the tracker from libopenmpt and the demo's 16 ms timer), one record per pass.
+// holds one record per pass of the recorded run (re/fullrate.py).
 function makeOrder7() {
   const o = assets.o7;
   return new Order7Order({
+    carry: o.carry,
     a: {
       tex6: assets.tex, texmap: assets.texmap, page7: assets.page7,
-      bandTex: assets.o3source, bandMap: assets.o4bandmap, bandSine: o.sine,
+      bandTex: assets.o3source, bandMap: assets.o4bandmap, bandSine: assets.o6sine,
       scriptA: o.scriptA, scriptB: o.scriptB, addA: o.addA, addB: o.addB,
       plateA: o.plateA, plateB: o.plateB, zoomPage: assets.o5source, sheet: o.sprite,
       terrainField: o.terrain.subarray(0x10000), terrainShade: o.terrain.subarray(0, 0x10000),
@@ -532,12 +493,7 @@ function makeOrder7() {
 
 function order7Port() {
   const seq = assets.o7seq;
-  const total = seq.reduce((a, m) => a + m.presents, 0);
-  const ms = new Float64Array(total);
-  let n = 0;
-  for (const m of seq) {
-    for (let j = 0; j < m.presents; j++) ms[n++] = m.ms - seq[0].ms;
-  }
+  const ms = passPresentTimes(seq), total = ms.length;
   let scene = null;
   let pass = 0, frames = null, f = 0;
   let token = 0;                                 // a newer seek invalidates a sliced one
@@ -548,6 +504,7 @@ function order7Port() {
         const m = seq[pass++];
         p.drawn = p.k + m.presents >= to;          // draw only a pass that is shown
         frames = scene.pass(m, p.drawn);
+        p.palette = p.drawn ? scene.palette(m) : null;
         f = 0;
         if (!frames.length) { frames = null; continue; }
       }
@@ -571,18 +528,9 @@ function order7Port() {
   };
   const p = {
     id: 'order 7', total, pixels: null, k: -1,
-    msAt: (k) => ms[Math.min(k, total - 1)],
-    // the passes are not evenly spaced (a pass presents 0, 1 or 2 frames), so the timeline
-    // maps a measured millisecond to the present the demo is showing then
-    kAt(t) {
-      if (t <= ms[0]) return 0;
-      let lo = 0, hi = total - 1;
-      while (lo < hi) {
-        const mid = (lo + hi + 1) >> 1;
-        if (ms[mid] <= t) lo = mid; else hi = mid - 1;
-      }
-      return lo;
-    },
+    startMs: seq[0].ms,
+    msAt: (k) => ms[k],
+    kAt: (t) => presentAt(ms, t),
     seek(k) {                                     // synchronous: forward steps are cheap
       token++;
       if (!scene || behind(p, k)) restart();      // replay from the order's first pass
@@ -609,8 +557,7 @@ function order7Port() {
   return p;
 }
 
-// Order 8 (the ending): 5,131 passes, one present each, from re/o8probe.py's continuous run -
-// 1,579 row passes and the three ending loops (end-a and end-b draw the mesh, end-c moves the
+// Order 8 (the ending), one present per pass: the row passes and the three ending loops (end-a and end-b draw the mesh, end-c moves the
 // two credit pages).  web/js/scenes/order08.js and ending08.js replay them.
 // `entry` is the state order 7 leaves (order7PaletteAfter of its measured timeline): the
 // palette pair, the page flag and the row history order 8's rows loop starts from.
@@ -640,23 +587,15 @@ function makeOrder8(entry) {
 function order8Port() {
   const seq = assets.o8seq;
   const total = seq.length;
-  const ms = new Float64Array(total);
-  for (let i = 0; i < total; i++) ms[i] = seq[i].ms - seq[0].ms;
+  const ms = seq.map((m) => m.ms - seq[0].ms);
   let sc = null;
   let pass = 0;
   let token = 0;
   const p = {
     id: 'order 8', total, pixels: null, k: -1,
-    msAt: (k) => ms[Math.min(k, total - 1)],
-    kAt(t) {
-      if (t <= ms[0]) return 0;
-      let lo = 0, hi = total - 1;
-      while (lo < hi) {
-        const mid = (lo + hi + 1) >> 1;
-        if (ms[mid] <= t) lo = mid; else hi = mid - 1;
-      }
-      return lo;
-    },
+    startMs: seq[0].ms,
+    msAt: (k) => ms[k],
+    kAt: (t) => presentAt(ms, t),
     // one pass; it presents exactly one frame.  Without `draw` it only leaves its state.
     next(draw = true) {
       const m = seq[pass];
@@ -753,8 +692,7 @@ const longJump = (p, k) => behind(p, k) || k - Math.max(p.k, 0) > 400;
 
 // a seek that would replay hundreds of passes is deferred: returns a promise, else null
 function seekAt(p, t) {
-  const k = Math.min(p.total - 1, Math.max(0,
-    p.kAt ? p.kAt(t) : Math.round(t / PORT_PRESENT_MS)));
+  const k = p.kAt(t);
   // backwards always replays from the order's first pass, and a long forward jump costs the
   // same: both go through the sliced path
   if (p.seekSlow && longJump(p, k)) return p.seekSlow(k);
@@ -823,7 +761,6 @@ function tick() {
   lastFromAudio = fromAudio;
   if (pos >= rangeEnd()) { pos = rangeEnd(); setPlaying(false); }
   draw();
-  musicFollowPart();
   if (playing) requestAnimationFrame(tick);
 }
 
@@ -860,7 +797,7 @@ async function loadAssets() {
     if (!r.ok) throw new Error(url + ' ' + r.status);
     return r.arrayBuffer();
   }).then((b) => new Uint8Array(b));
-  const [page, palette, tex, page7, texmap, zoom, o3source, o3warp1, o3warp2, o3strip, itpos, scenes,
+  const [page, palette, tex, page7, texmap, zoom, o3source, o3warp1, o3warp2, o3strip, scenes,
     o4s15, o4s16, o4star, o4map, o5map, o5blit, o5source, o5plate, o5mcube, o2page,
     l5mesh, l5page8, l5flag, l6mesh, l6page3, l6page9, l6flag]
     = await Promise.all([
@@ -874,7 +811,6 @@ async function loadAssets() {
       getBin('data/order3/warp1.bin'),
       getBin('data/order3/warp2.bin'),
       getBin('data/order3/strip.bin'),
-      fetch('data/order0/itpos.json').then((r) => r.json()),
       fetch('data/scenes.json').then((r) => (r.ok ? r.json() : {})),
       getBin('data/order4/source15.bin'),
       getBin('data/order4/source16.bin'),
@@ -897,7 +833,7 @@ async function loadAssets() {
   }
   const img = new ImageData(W, H);
   assets = {
-    page, palette, tex, page7, texmap, zoom, rows: itpos.rows, scenes, lut, img,
+    page, palette, tex, page7, texmap, zoom, scenes, lut, img,
     rgba: new Uint32Array(img.data.buffer), noise2: null, noise3: null,
     o3source, o3strip, o2page,
     o3map: new Uint16Array(o3warp1.buffer, o3warp1.byteOffset, o3warp1.length >> 1),
@@ -941,13 +877,13 @@ async function loadAssets() {
     assets.o6glowB = o6glowB;
     assets.o6sine = o6sine;                            // 0x843927, order 4's last table
   }
-  // order 7's sequence (one continuous run of the demo's order 7, re/o7seq.py) and the blocks
-  // its three phases read; its own band sine table is 0x843927 at the load state
-  const [o7seq, o7sprite, o7terrain, o7sine, o7sA, o7sB, o7aA, o7aB, o7pA, o7pB,
+  // order 7's sequence and the blocks
+  // its three phases read; scratch.bin and carry.json are what the earlier orders leave to it
+  const [o7seq, o7sprite, o7terrain, o7scratch, o7carry, o7sA, o7sB, o7aA, o7aB, o7pA, o7pB,
     o7page17, o7picA, o7picB, o7picC, o7picD, o7plate, o7ramp] = await Promise.all([
     fetch('data/order7/timeline.json').then((r) => (r.ok ? r.json() : null)),
     getBin('data/order7/sprite.bin'), getBin('data/order7/terrain.bin'),
-    getBin('data/order7/sine.bin'),
+    getBin('data/order7/scratch.bin'), fetch('data/order7/carry.json').then((r) => r.json()),
     getBin('data/order7/scriptA.bin'), getBin('data/order7/scriptB.bin'),
     getBin('data/order7/addA.bin'), getBin('data/order7/addB.bin'),
     getBin('data/order7/plateA.bin'), getBin('data/order7/plateB.bin'),
@@ -959,14 +895,14 @@ async function loadAssets() {
   if (o7seq && o7seq.length) {
     assets.o7seq = o7seq;
     assets.o7 = {
-      sprite: o7sprite, terrain: o7terrain, sine: o7sine,
+      sprite: o7sprite, terrain: o7terrain, carry: { ...o7carry, scratch: o7scratch },
       scriptA: o7sA, scriptB: o7sB, addA: o7aA, addB: o7aB,
       plateA: o7pA, plateB: o7pB,
       page17: o7page17, picA: o7picA, picB: o7picB, picC: o7picC, picD: o7picD,
       plate: o7plate, ramp: o7ramp,
     };
   }
-  // order 8's ending: its own continuous run (re/o8probe.py), the two mesh tables, the two
+  // order 8's ending: its sequence, the two mesh tables, the two
   // credit pages and their palettes
   const [o8seq, o8meshA, o8meshB, o8textA, o8textB, o8tailA, o8tailB, o8palD8, o8palDc]
     = await Promise.all([

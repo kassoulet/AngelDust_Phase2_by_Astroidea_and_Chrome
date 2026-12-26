@@ -1,13 +1,14 @@
 // web/tools/o12frame.mjs - the tunnel (order 1: loops 1 + 2) and blur/zoom (order 2: loops 3 +
 // 4) modes as the player builds them from the data web/ ships, so a browser frame can be
 // compared with a node one pixel for pixel.  The tables are the combined per-present tables
-// of js/player.js (combineTables), read from web/data/scenes.json (web/tools/mkfullrun.mjs).
+// of js/player.js (combineTables), read from web/data/scenes.json (web/tools/mkrate.mjs).
 // `render(k)` replays from the first present when needed, like the player's replayPort.seek.
 import fs from 'fs';
 import { Order1Scene, T_FROZEN } from '../js/scenes/order01.js';
 import { Order2Scene } from '../js/scenes/order02.js';
 import { Loop5Scene } from '../js/scenes/loop05.js';
 import { Loop6Scene } from '../js/scenes/loop06.js';
+import { presentAt } from '../js/clock.js';
 import { buildSinTable, buildTimeTable } from '../js/effects/mesh.js';
 
 const DATA = new URL('../data/', import.meta.url).pathname;
@@ -28,18 +29,7 @@ export function combineTables(a, b) {
   };
 }
 
-// the present the player's replayPort.kAt shows at local time t (ms)
-export function kAt(table, t) {
-  const ms = table.ms;
-  if (!ms) return Math.round(t / 9.5);
-  let lo = 0, hi = ms.length - 1;
-  if (t <= ms[0]) return 0;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (ms[mid] <= t) lo = mid; else hi = mid - 1;
-  }
-  return lo;
-}
+export const kAt = (table, t) => presentAt(table.ms, t);
 
 export function tunnelPort() {
   const table = combineTables(scenes.order1, scenes.inter2);

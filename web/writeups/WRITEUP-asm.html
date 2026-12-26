@@ -463,6 +463,14 @@ including its bugs, where the bug is visible in the output:</p>
 <li>the additive zooms and the lens read past the ends of their source
 pages (<code>0x419a75</code>'s 256-byte stride), so the ports ship those
 bytes;</li>
+<li>order 4's sine builder (<code>0x402439</code>) stores 257 entries
+after <code>inc edx</code>, one more than its table at
+<code>0x843927</code> holds; the last lands on the first byte of the
+rotozoom's column table (<code>0x843a28</code>), so in order 7 the
+texture's first texel is drawn 90 pixels off its place (its offset is
+6554 instead of 6464);</li>
+<li>the terrain's view angle is a scratch variable of order 5's metaball
+(<code>0x865100</code>, last written at <code>0x403a5a</code>);</li>
 <li>the terrain's <code>edi</code> clobber by <code>0x418718</code>'s
 <code>rep movs</code> is why the terrain is drawn around
 <code>0x4abd38</code>;</li>
