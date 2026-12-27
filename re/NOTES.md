@@ -3219,3 +3219,5 @@ Decision (user): the parts shown at the emulator's 105.3 presents/s go to the na
   with 5 s (26 ms of work in node); at 198 s 0.98 only with 10 s (74 ms). Not used: it would block the sound's thread.
 - Not checked: Chrome, a real sound card's delay, nobody listened.
 - `fftest.mjs` 107/107 (103 before + 4 of the music's), `test-musicseek.mjs` and `test-skip.mjs` all passed.
+
+x87 control word (audit of 2026-12-27): right. The program's own start-up sets 0x127f (53 bits, to nearest; the same precision and rounding as the 0x027f written above), and fullrate.py has it. Seen in a run of its first 150 pictures.
