@@ -911,6 +911,10 @@ is not reproduced.
   Notes that began before the jump and still ring are partly missing after it, with libopenmpt's own
   jump as well: likeness (correlation) 0.41 to 1.00, lowest between 174 and 198 s. Starting 5 to 20 s
   earlier brings them back, but is 30 to 140 ms of work in the sound's thread; not done.
+  The timeline holds libopenmpt's times at 48 kHz. A tick is a whole number of samples, so at 44.1 kHz the same
+  row comes up to 43 ms later (rendered at both rates, 1,988 rows). The player used the computer's own rate until
+  2026-12-27, so there the music fell behind by that much towards the end; it now always asks for 48 kHz.
+  Not tried on such a computer.
   The way from the worklet to the
   loudspeaker is not in these numbers: the sound is later than the picture by that unmeasured delay.
 - **Each mode starts at its own section**: the demo switches scene when the tracker reaches a

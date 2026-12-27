@@ -3221,3 +3221,10 @@ Decision (user): the parts shown at the emulator's 105.3 presents/s go to the na
 - `fftest.mjs` 107/107 (103 before + 4 of the music's), `test-musicseek.mjs` and `test-skip.mjs` all passed.
 
 x87 control word (audit of 2026-12-27): right. The program's own start-up sets 0x127f (53 bits, to nearest; the same precision and rounding as the 0x027f written above), and fullrate.py has it. Seen in a run of its first 150 pictures.
+
+## Session 51 (2026-12-27): 48 kHz everywhere
+
+- The timeline's times are libopenmpt's at 48 kHz. Rendered at 44.1 kHz by the page's worklet in node, the 1,988 rows come up to
+  42.6 ms later (row 31:31; 40 ms at the last one). `player.js` now makes its AudioContext with `sampleRate: 48000`; the browser
+  converts for the sound card. Nothing else in `web/js` reads or assumes the device's rate (searched for sampleRate, 44100, 48000).
+- `fftest.mjs --music` (16 jumps: -1.6 to +0.7 ms), `test-musicseek.mjs`, `test-skip.mjs` passed. Pictures untouched. Not tried on a 44.1 kHz device.

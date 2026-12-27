@@ -141,7 +141,9 @@ const musicTarget = (ms = pos) => {
 };
 
 async function initMusic() {
-  const ac = new AudioContext();                 // created in the click's own task
+  // created in the click's own task; 48 kHz because the timeline was made with libopenmpt's times at that rate: a tick is a whole
+  // number of samples, and at 44.1 kHz the module would be 43 ms off by the end
+  const ac = new AudioContext({ sampleRate: 48000 });
   ac.resume().catch(() => {});
   if (!musicMap) {
     try { musicMap = await (await fetch('data/music.json')).json(); } catch { musicMap = null; }
