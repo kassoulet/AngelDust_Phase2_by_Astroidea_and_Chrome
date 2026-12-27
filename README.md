@@ -866,7 +866,7 @@ Read from the disassembly and, where stated, measured in the harness.
 plays it with Firelight FMOD (`fmod.dll`, `_FMUSIC_LoadSong@4("ad2.it")`); the web player ships
 the same module (`web/assets/ad2.it`) and plays it with **libopenmpt**, through the chiptune3
 AudioWorklet in `web/vendor/` (`chiptune3.js`, `chiptune3.worklet.js`,
-`libopenmpt.worklet.js`, MIT - the same files `acme_303` ships). fmod is not run and its mix
+`libopenmpt.worklet.js`, MIT - the files `acme_303` ships, with the jump described below added). fmod is not run and its mix
 is not reproduced.
 
 - **Measured, the module**: libopenmpt reports 279.851 s and 32 orders; rendering the whole
@@ -878,15 +878,30 @@ is not reproduced.
   page's monotonic clock otherwise. The pictures follow it without its steps (`SmoothClock` in
   `web/js/clock.js`: the time of the refreshes, pulled towards the audio clock): 2.6 ms from the audio clock on
   average over all scenes, 9.2 ms at worst, 0.0 ms at the start and at the end of 40 s of play,
-  20.1 ms at worst when the sound stops for 1.5 s, never backwards while playing. The player does not move the picture to follow the module's
-  reported position (that jumped with each machine's audio latency); it only re-seeks the module
-  when its position drifts by more than 0.4 s from its own baseline, or when the sound starts late or
-  again after an interruption (session 49; before, a late start stayed as far behind as it was late).
-- **After a jump the module is up to 0.25 s from the picture** (measured in session 49 at 15 places, -35 to
-  +246 ms by its own reported position, before that session -13 to +247; it stays that far until
-  the next jump). libopenmpt starts at a row, not at the asked time; which one was not
-  studied and nothing was changed about it. Played from 0:00 without a jump it
-  is 18 to 87 ms ahead (3 runs).
+  20.1 ms at worst when the sound stops for 1.5 s, never backwards while playing. The player does not move the picture to follow the
+  module; it puts the module where the picture is, at a jump, after a pause and when the sound starts
+  late or again, and again if it is ever more than 30 ms away.
+- **The music fits the picture to 2 ms** (session 50). Measured on the samples the player's worklet
+  really puts out, found again in an uninterrupted rendering of the module, against the picture clock
+  at every refresh (`node web/tools/fftest.mjs --music`, headless Firefox, 60 Hz; one run before, two now):
+
+  | music minus picture | before | now |
+  |---|---|---|
+  | played from 0:00 | +133 ms | -0.4, -0.1 ms |
+  | after 16 jumps | -7 to +248 ms | -1.6 to +0.4 ms |
+  | after a pause | +35 ms | -0.3, -0.8 ms |
+
+  libopenmpt sets a position to the first row that starts at or after the asked time (0 to 299 ms
+  late in 35 jumps), and the picture went on while the message was on its way. The worklet now starts from an
+  earlier row, renders up to the asked time unheard, and adds the time that has passed on the audio
+  clock (`setPosAt` in `web/vendor/chiptune3.worklet.js`, our change, marked there; in
+  `web/vendor/chiptune3.js` one line). `node web/tools/test-musicseek.mjs` runs that worklet in node: 35 jumps at 48 and at 44.1 kHz,
+  at most 0.75 ms from the asked time (0.11 on average). The work of a jump is up to 8 ms, once.
+  Notes that began before the jump and still ring are partly missing after it, with libopenmpt's own
+  jump as well: likeness (correlation) 0.41 to 1.00, lowest between 174 and 198 s. Starting 5 to 20 s
+  earlier brings them back, but is 30 to 140 ms of work in the sound's thread; not done.
+  The way from the worklet to the
+  loudspeaker is not in these numbers: the sound is later than the picture by that unmeasured delay.
 - **Each mode starts at its own section**: the demo switches scene when the tracker reaches a
   given music order (`[0x876550]`), measured at each scene's first present. libopenmpt's start
   time for that order is the mode's offset:

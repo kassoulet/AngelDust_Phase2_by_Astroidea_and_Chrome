@@ -2,6 +2,7 @@
 // refresh of a stretch of play, the picture on the canvas, that clock and the audio clock.
 import fs from 'fs';
 import os from 'os';
+import { musicChecks, NEAR } from './ff-music.mjs';
 
 const read = (f) => JSON.parse(fs.readFileSync(new URL('../data/' + f, import.meta.url), 'utf8'));
 const sc = read('scenes.json'), o7 = read('order7/timeline.json'), o8 = read('order8/timeline.json');
@@ -59,7 +60,7 @@ function summary(rows) {
 const text = (s) => `clock ${s.mean.toFixed(1)} ms from the audio clock (worst ${s.worst.toFixed(1)}),`
   + ` ${s.back} steps back`;
 
-export async function clockChecks({ ev, send, ctx, url, check, sleep, logs }) {
+export async function clockChecks({ ev, send, ctx, url, check, sleep, logs, musicOnly }) {
   const json = async (e) => {
     const v = await ev(`(async () => JSON.stringify(await ${e}))()`);
     if (typeof v !== 'string') throw new Error(e.slice(0, 60) + ': ' + JSON.stringify(v));
@@ -71,12 +72,13 @@ export async function clockChecks({ ev, send, ctx, url, check, sleep, logs }) {
     while (!await ev('!!(window.__seqParts && window.__seqParts())')) await sleep(200);
     await ev(PAGE);
   };
-  // how far the module is from where the picture is, in ms (it is a block or so ahead)
-  const apart = async () => { const m = await json('window.__music()'); return (m.pos - m.target) * 1000; };
   await open();
   const parts = await json('__seqParts()');
   await click();
   await sleep(3000);
+  // music minus picture in ms, by the samples really played (ff-music.mjs)
+  const music = await musicChecks({ json, ev, click, check, sleep }), apart = async () => (await music()).off;
+  if (musicOnly) return;
 
   // every scene: a new present at every refresh, as far as the demo has one; some again as jumps
   console.log(`     load ${os.loadavg()[0].toFixed(1)}`);
@@ -102,9 +104,9 @@ export async function clockChecks({ ev, send, ctx, url, check, sleep, logs }) {
   await ev('__jump(20000)'); await sleep(1500);
   const a0 = await apart(), long = await json('__watch(40)'), a1 = await apart(), n = long.length >> 3;
   const from = signed(long.slice(0, n)), to = signed(long.slice(-n));
-  check(Math.abs(from) < 10 && Math.abs(to) < 10 && Math.abs(to - from) < 5 && Math.abs(a1 - a0) < 60,
+  check(Math.abs(from) < 10 && Math.abs(to) < 10 && Math.abs(to - from) < 5 && Math.abs(a0) < NEAR && Math.abs(a1) < NEAR,
     `40 s of play: ${from.toFixed(1)} ms from the audio clock at first, ${to.toFixed(1)} ms at the end;`
-    + ` ${text(summary(long))}; module minus picture ${a0.toFixed(0)} -> ${a1.toFixed(0)} ms`);
+    + ` ${text(summary(long))}; music minus picture ${a0.toFixed(1)} -> ${a1.toFixed(1)} ms`);
 
   // pause holds the picture of its time, play goes on, a jump lands
   await click();
@@ -117,9 +119,9 @@ export async function clockChecks({ ev, send, ctx, url, check, sleep, logs }) {
     ['after a jump ahead', '__jump(200000)'], ['after a jump back', '__jump(50000)']]) {
     const rows = await json(`(async () => { await ${act}; return __watch(2); })()`), s = summary(rows);
     const gone = rows.at(-1)[1] - rows[0][1], wall = rows.at(-1)[0] - rows[0][0], m = await apart();
-    check(s.back === 0 && s.worst < 60 && Math.abs(gone - wall) < 50 && Math.abs(m) < 150,
+    check(s.back === 0 && s.worst < 60 && Math.abs(gone - wall) < 50 && Math.abs(m) < NEAR,
       `${what}: ${(gone / 1000).toFixed(2)} s in ${(wall / 1000).toFixed(2)} s, ${text(s)},`
-      + ` module minus picture ${m.toFixed(0)} ms`);
+      + ` music minus picture ${m.toFixed(1)} ms`);
   }
 
   // a page nobody looks at gets hardly any refreshes: afterwards picture and module must agree
@@ -130,15 +132,15 @@ export async function clockChecks({ ev, send, ctx, url, check, sleep, logs }) {
   await send('browsingContext.activate', { context: ctx });
   let rows = await json('__watch(2)'), s = summary(rows), m = await apart();
   await send('browsingContext.close', { context: other });
-  check(hidden === true && s.back === 0 && Math.abs(signed(rows.slice(-30))) < 25 && Math.abs(m) < 150,
-    `6 s behind another tab (at ${(t0 / 1000).toFixed(1)} s): ${text(s)}, module minus picture ${m.toFixed(0)} ms`);
+  check(hidden === true && s.back === 0 && Math.abs(signed(rows.slice(-30))) < 25 && Math.abs(m) < NEAR,
+    `6 s behind another tab (at ${(t0 / 1000).toFixed(1)} s): ${text(s)}, music minus picture ${m.toFixed(1)} ms`);
 
   // the sound stops and comes back: the picture goes on by the computer's clock, the module follows
   rows = await json(`(async () => { const w = __watch(4); await __audio.suspend();
     setTimeout(() => __audio.resume(), 1500); return w; })()`);
   s = summary(rows); m = await apart();
-  check(s.back === 0 && s.worst < 130 && Math.abs(m) < 150,
-    `the sound stops for 1.5 s: ${text(s)}, module minus picture ${m.toFixed(0)} ms`);
+  check(s.back === 0 && s.worst < 130 && Math.abs(m) < NEAR,
+    `the sound stops for 1.5 s: ${text(s)}, music minus picture ${m.toFixed(1)} ms`);
 
   // the sound starts 3 s late
   await open();
@@ -149,9 +151,9 @@ export async function clockChecks({ ev, send, ctx, url, check, sleep, logs }) {
   const state = await ev('__audio.state');
   rows = await json('(() => { __holdAudio = false; __audio.resume(); return __watch(3); })()');
   s = summary(rows); m = await apart();
-  check(state === 'suspended' && rows[0][1] > 32000 && s.back === 0 && s.worst < 60 && Math.abs(m) < 150,
+  check(state === 'suspended' && rows[0][1] > 32000 && s.back === 0 && s.worst < 60 && Math.abs(m) < NEAR,
     `the sound starts 3 s late (${state} at ${(rows[0][1] / 1000).toFixed(2)} s): ${text(s)},`
-    + ` module minus picture ${m.toFixed(0)} ms`);
+    + ` music minus picture ${m.toFixed(1)} ms`);
   await click();
   check(logs.filter((l) => /^error/.test(l)).length === 0, "no console errors in the clock's checks");
 }

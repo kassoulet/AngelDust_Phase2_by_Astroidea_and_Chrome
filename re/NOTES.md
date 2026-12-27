@@ -3195,3 +3195,27 @@ Decision (user): the parts shown at the emulator's 105.3 presents/s go to the na
   presents the same pixels again).
 - `fftest.mjs` before the change 73/73, after it 103/103 (the 73 and 30 of the clock's); `--clock --hz=144` all passed.
   Not run: a live page, Chrome, a real screen; nobody listened.
+
+## Session 50 (2026-12-27): the music where the picture is
+
+- **Cause, measured**: `openmpt_module_set_position_seconds` goes to the first row that starts at or
+  after the time, never before it: 35 jumps, +0.01 to +299 ms, 93 on average (`ROUGH=1 node
+  web/tools/test-musicseek.mjs`); the position it returns and reports is true (equal to the counted
+  samples to 1e-9 s over the whole module). So from 0:00 it also began a row late in time (+133 ms),
+  because the picture's clock was already past 0 when the message was sent. The smaller part is the
+  message's way to the worklet, during which the picture goes on (that is where the negative values
+  come from). The old `bias` took the first report as the baseline, so nothing corrected it.
+- **Fix**: `setPosAt {pos, at}` in the worklet: at the next block it adds `currentTime - at`, starts
+  from a row at least 0.25 s before and renders up to the time unheard. The player sends the audio
+  clock's reading that belongs to the position (`musicSeek`), before `unpause`. `bias` is gone: each
+  report carries the audio clock's time, and more than 30 ms from the picture is a new jump.
+- **Measured by samples**: `web/tools/ff-music.mjs` (part of `fftest.mjs`; alone with `--music`)
+  connects a recorder to the player's worklet node and finds the samples in the uninterrupted
+  rendering of `nodemusic.mjs` (the same worklet in node). Old player +133 ms from the start, -7 to
+  +248 after 16 jumps, -22 after one at 80 s and still 20 s later, +35 after a pause; new -0.1, -1.5 to +0.4, +0.4 and -0.1, -0.8;
+  after another tab, a stop of the sound and a sound 3 s late -0.1 to +0.2.
+- `ff-clock.mjs` now measures the music by samples too (limit 8 ms; it was 150 by its own report).
+- **Notes that ring over a jump**: likeness 0.50 at 174.3 s with 0.25 s of run-up, 0.92 with 2 s, 1.00
+  with 5 s (26 ms of work in node); at 198 s 0.98 only with 10 s (74 ms). Not used: it would block the sound's thread.
+- Not checked: Chrome, a real sound card's delay, nobody listened.
+- `fftest.mjs` 107/107 (103 before + 4 of the music's), `test-musicseek.mjs` and `test-skip.mjs` all passed.

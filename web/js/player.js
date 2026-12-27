@@ -80,15 +80,14 @@ const fmt = (ms) => {
 // Each mode has an offset into the module (data/music.json, re/mkmusicmap.py): the position of
 // the music order the demo is on when that scene begins, measured from the module through
 // libopenmpt.  In the all-orders sequence the parts start at the same times, so the module plays
-// through without a seek.  The picture clock (below) never follows the module; the module is
-// re-seeked when it drifts more than 0.4 s from its own baseline.
+// through without a seek.  The picture clock (below) never follows the module; the module is put
+// where the picture is (musicSeek), to the sample, and again if it is ever more than 30 ms away.
 let musicMap = null;             // data/music.json
-let music = null;                // {cp, ac, buf, ended, seekAt, bias}
+let music = null;                // {cp, ac, buf, ended, seekAt, off}
 let musicLoading = null;
 // The picture clock runs at a fixed rate on every machine: the audio context's own clock
 // when the module is playing (so the picture and the module cannot drift apart), and the
-// page's monotonic clock otherwise.  The module never moves the picture clock; the player
-// only re-seeks the module if it is more than 0.4 s away from its own drift-free baseline.
+// page's monotonic clock otherwise.  The module never moves the picture clock.
 const audioRunning = () => !!(music && music.ac && music.ac.state === 'running');
 const clockMs = () => (audioRunning() ? music.ac.currentTime * 1000 : performance.now());
 const smooth = new SmoothClock();
@@ -160,28 +159,23 @@ async function initMusic() {
     ac.close();
     return;
   }
-  const m = music = { cp, ac, buf, ended: false, seekAt: -1e9, lastProg: 0, bias: null };
+  const m = music = { cp, ac, buf, ended: false, seekAt: -1e9, lastProg: 0, off: null };
   cp.onEnded(() => { m.ended = true; });
   cp.onProgress((msg) => {
     const t = performance.now();
     if (t - m.lastProg < 100) return;              // the worklet posts every render quantum
     m.lastProg = t;
     if (!playing || m.ended || t - m.seekAt < 300) return;
-    // `msg.pos` is the module position just rendered, so it sits ahead of the heard audio by
-    // the machine's audio latency.  That latency is a constant bias; compare the module with
-    // its own bias instead of with the picture clock, and only correct a real drift.
-    const want = musicTarget(readClock()), drift = msg.pos - want;
-    if (m.bias === null) { m.bias = drift; return; }
-    if (Math.abs(drift - m.bias) > 0.4) {
-      m.bias = null;
-      m.seekAt = t;
-      m.cp.setPos(want);
-    }
+    // the module is at msg.pos when the audio clock is at msg.at: where is the picture then?
+    readClock();
+    if (!lastFromAudio) return;
+    m.off = msg.pos - musicTarget(heard + msg.at * 1000 - last);
+    if (Math.abs(m.off) > 0.03) musicSeek();
   });
   // sound that starts late, or again after an interruption, starts where the picture is by then
   ac.onstatechange = () => { if (playing && ac.state === 'running') musicSeek(); };
   cp.play(buf);
-  cp.setPos(musicTarget());
+  musicSeek();
   if (!playing) cp.pause();                       // paused while the module was loading
 }
 
@@ -193,17 +187,18 @@ async function musicPlay() {
   if (!music) return;
   if (playing) music.ac.resume().catch(() => {});
   if (music.ended) { music.ended = false; music.cp.play(music.buf); }
-  else music.cp.unpause();
-  music.seekAt = performance.now();
-  music.bias = null;
-  music.cp.setPos(musicTarget());
+  musicSeek();
+  music.cp.unpause();
 }
 const musicPause = () => { if (music) music.cp.pause(); };
+// Put the module where the picture is.  The worklet gets the message some blocks later, so it is told
+// which time of the audio clock the position belongs to and adds what has passed since.
 function musicSeek() {
   if (!music) return;
   music.seekAt = performance.now();
-  music.bias = null;
-  music.cp.setPos(musicTarget());
+  music.off = null;
+  if (playing) readClock();
+  music.cp.setPosAt(musicTarget(heard), lastFromAudio ? last / 1000 : music.ac.currentTime);
 }
 // for the tests: the all-orders timeline's parts ({id, start, dur} in ms)
 window.__seqParts = () => (port && port.parts) || null;
@@ -214,7 +209,7 @@ window.__newPort = (id) => loadAssetsOnce().then(() => selectPort(id));
 window.__music = () => music && {
   duration: music.cp.duration, pos: music.cp.currentTime, state: music.ac.state,
   target: musicTarget(), offset: musicOffset(), mode, part: partAt(pos).id,
-  local: partAt(pos).local, bias: music.bias,
+  local: partAt(pos).local, off: music.off,
   gain: music.cp.gain.gain.value, volume, muted,
 };
 

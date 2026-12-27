@@ -11,9 +11,10 @@
 //     function of the time, play moves it and pause freezes it,
 //   * the all-orders timeline ends in order 7,
 //   * the clock the pictures follow (ff-clock.mjs),
+//   * the music against the pictures, by the samples really played (ff-music.mjs),
 //   * no console errors.
 //
-// Options: a live URL; --clock: the clock's checks only; --hz=144: a screen of that refresh rate.
+// Options: a live URL; --clock: the clock's and the music's checks only; --music: only the music's; --hz=144: a screen of that refresh rate.
 //
 // The expected pass for a time is computed from web/data/order7/timeline.json (re/fullrate.py),
 // the same table the player reads.
@@ -25,6 +26,7 @@ import http from 'http';
 import { loadTimeline, kAt as nodeKAt, replayFrames, paletteRGBA, frameRGBA } from './o7frame.mjs';
 import { loadOrder8, kAt as o8kAt, replayOrder8, frameRGBA as o8frameRGBA } from './o8frame.mjs';
 import { clockChecks, AUDIO_HOOK } from './ff-clock.mjs';
+import { RECORD_HOOK } from './ff-music.mjs';
 import { tunnelPort, blurzoomPort, loopsPort, kAt as o12kAt } from './o12frame.mjs';
 
 const ROOT = new URL('../', import.meta.url).pathname;
@@ -97,6 +99,7 @@ const send = (method, params = {}) => new Promise((r) => {
 await send('session.new', { capabilities: {} });
 await send('session.subscribe', { events: ['log.entryAdded'] });
 await send('script.addPreloadScript', { functionDeclaration: AUDIO_HOOK });
+await send('script.addPreloadScript', { functionDeclaration: RECORD_HOOK });
 const ctx = (await send('browsingContext.getTree', {})).result.contexts[0].context;
 const ev = async (expr) => {
   const r = await send('script.evaluate', {
@@ -139,8 +142,9 @@ const clock = () => ev("document.getElementById('tcur').textContent");
 const pickPart = (id) => ev(`(() => { const s = document.getElementById('part'); s.value = '${id}';`
   + ` s.dispatchEvent(new Event('change')); })()`);
 
-if (!option('clock')) await siteChecks();
-await clockChecks({ ev, send, ctx, url: BASE + 'index.html', check, sleep, logs });
+if (!option('clock') && !option('music')) await siteChecks();
+await clockChecks({ ev, send, ctx, url: BASE + 'index.html', check, sleep, logs,
+  musicOnly: !!option('music') });
 
 async function siteChecks() {
 // ---- 1. the site pages ------------------------------------------------------------
